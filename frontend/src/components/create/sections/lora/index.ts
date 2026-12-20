@@ -23,7 +23,7 @@ function problems(model: ModelCard | undefined): Problem[] {
   if (speed) {
     const state = useCreate.getState();
     const issue = !matchesProfile(model, speed) || phase !== "ready" || !installed(speed.profile, assets)
-      ? "lora.speed.unavailable" : restriction(model.family, sizeNow(model, state), !!state.mode, useGrid.getState().on);
+      ? "lora.speed.unavailable" : restriction(model.family, sizeNow(model, state), state.mode, useGrid.getState().on);
     if (issue) found.push({
       id: "lora.speed", blocks: true, words: { key: issue },
       fix: { words: { key: "lora.speed.normal" }, run: () => useLora.setState({ speed: null }) },
@@ -38,7 +38,8 @@ function problems(model: ModelCard | undefined): Problem[] {
   }
   for (const entry of on) {
     const asset = entry.asset;
-    if (speedOf(asset)) {
+    // Keep imported custom weights and samplers. Only a second accelerator conflicts.
+    if (speed && speedOf(asset)) {
       found.push({
         id: `lora.${asset}.managed`, blocks: true, words: { key: "lora.speed.managed" },
         fix: { words: { key: "lora.fix.remove" }, run: () => useLora.getState().remove(asset) },
@@ -52,7 +53,7 @@ function problems(model: ModelCard | undefined): Problem[] {
       });
       continue;
     }
-    const fit = fitOf(model, entry.family);
+    const fit = fitOf(model, entry.family, entry.alsoFits);
     if (fit === "wrong_family") {
       found.push({
         id: `lora.${asset}.family`, blocks: true, words: { key: "lora.problem.wrongFamily", values: { name: entry.name, base: entry.base ? entry.base : entry.family ? entry.family : "", model: model.name } },
@@ -83,7 +84,9 @@ export const section: Section = {
     const loras = lorasOf(entries);
     const prompt = recipe.prompt === undefined ? undefined : withTriggers(recipe.prompt, triggersOf(entries)).prompt;
     const base = loras.length ? { ...recipe, prompt, loras } : recipe;
-    if (!speed || useGrid.getState().on || useCreate.getState().mode || useLora.getState().phase !== "ready") return base;
+    if (!speed || useGrid.getState().on || useLora.getState().phase !== "ready") return base;
+    const state = useCreate.getState();
+    if (restriction(model.family, sizeNow(model, state), state.mode, false)) return base;
     return withSpeed(base, model, speed, assets);
   },
   summary: () => {

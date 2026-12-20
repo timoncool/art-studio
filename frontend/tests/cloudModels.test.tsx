@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { art, type ModelCard } from "../src/lib/art";
-import { cloudPriceUsd, cloudRank, sortCloudModels, type CloudForm } from "../src/lib/cloudModels";
+import { sortCloudModels, type CloudForm } from "../src/lib/cloudModels";
 import { preferredCloudChoice, rememberCloudChoice } from "../src/components/create/cloudChoices";
 import i18n from "../src/lib/i18n";
 import { generationModels } from "../src/components/create/generationModels";
@@ -96,15 +96,37 @@ it("renders provider choices, sends even an explicit default and restores the re
   expect(settingsFrom(made, model, undefined).raw).toEqual(made.raw);
 });
 
+it("leaves provider defaults unset, drops stale fields and does not leak a hidden seed", async () => {
+  const auto = { ...cloud, params: [{ ...cloud.params[0], default: null }] };
+  const catalogue = generationModels([auto], remote, [form]);
+  const model = catalogue.models[0];
+  useCreate.setState({ ...catalogue, modelId: model.id, prompt: "test", seed: "143", seedMode: "locked",
+    raw: { aspect_ratio: "9:21", resolution: "1K" } });
+  function Options() {
+    const schema = useCloudForm(catalogue.models, model);
+    return <CloudOptions model={model} schema={schema} open={false} toggle={() => {}} />;
+  }
+  await act(async () => root.render(<Options />));
+  const select = host.querySelector("select")!;
+  const recipe = () => formRecipe(useCreate.getState(), model);
+  expect(select.value).toBe("-1");
+  expect(recipe().raw).toBeUndefined();
+  expect(recipe().seed).toBeUndefined();
+  await act(async () => { select.value = "1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(recipe().raw).toEqual({ aspect_ratio: "16:9" });
+  await act(async () => { select.value = "-1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(recipe().raw).toBeUndefined();
+});
+
 it("finds full cloud names by the provider id, showing image input rather than a local quant", async () => {
   const { models } = generationModels([cloud], remote, [form]);
   await act(async () => root.render(<ModelPicker models={models} current={undefined} onPick={vi.fn()} />));
   expect(host.textContent).toContain(form.name);
   expect(host.textContent).toContain(i18n.t("create.cloudControls.accepts"));
   expect(host.textContent).not.toContain("Q8");
-  expect(host.textContent).toContain("#3");
-  expect(host.textContent).toMatch(/0[.,]018/);
-  expect(host.querySelector('a[href="https://openrouter.ai/rankings"]')?.textContent).toContain("2026-12-17");
+  expect(host.textContent).not.toContain("#3");
+  expect(host.textContent).not.toMatch(/0[.,]018/);
+  expect(host.querySelector('a[href="https://openrouter.ai/rankings"]')).toBeNull();
   const input = host.querySelector("input")!;
   const search = (query: string) => act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
@@ -138,7 +160,7 @@ it("returns to the local sampler, CFG, prompt and exact size after a hot policy 
 
 function reviewButton() {
   const reviews = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')]
-    .filter(button => button.textContent?.trim() === i18n.t("create.cloudControls.review"));
+    .filter(button => button.textContent?.includes(i18n.t("partsBrowser.generate")));
   expect(reviews).toHaveLength(1);
   return reviews[0];
 }
@@ -180,6 +202,13 @@ it("opens an edit draft without sending, then submits the selected work as the s
   await act(async () => root.render(<CloudEdit work="pic" />));
   await act(async () => host.querySelector("button")!.click());
   expect(queue).not.toHaveBeenCalled();
+  const ratio = document.querySelector<HTMLSelectElement>('select[name="aspect_ratio"]')!;
+  expect(Array.from(ratio.options, o => o.text)).toEqual(["1:1", "16:9"]);
+  expect(document.querySelector('input[name="seed"]')).toBeNull();
+  await act(async () => {
+    ratio.value = "1";
+    ratio.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   const text = document.querySelector("textarea")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(text, "make it blue");
@@ -189,29 +218,22 @@ it("opens an edit draft without sending, then submits the selected work as the s
   await act(async () => reviewButton().click());
   expect(queue).toHaveBeenCalledOnce();
   expect(queue).toHaveBeenCalledWith(expect.objectContaining({ operation: "edit", model: cloud.id,
-    source: { work: "pic" }, prompt: "make it blue" }), expect.anything());
+    source: { work: "pic" }, prompt: "make it blue", raw: { aspect_ratio: "16:9" } }), expect.anything());
   expect(useCreate.getState().prompt).toBe("local");
 });
 
-it("ranks known, affordable weekly leaders before expensive or unpriced cards, without mutating the snapshot", () => {
-  const expensive = { ...form, model: "pro", rank: 1, price: { rates: [{ unit: "output", amount: 0.25 }] } };
-  const unknown = { ...form, model: "unknown", rank: 2, price: { rates: [{ unit: "image_input", amount: 0 }] } };
-  const cheap = { ...form, model: "light", rank: 30, price: { rates: [{ unit: "output", amount: 0.007 }] } };
-  const blocked = { ...cheap, model: "hidden", rank: 1, display_only_reason: "No schema" };
-  const snapshot = [blocked, unknown, expensive, cheap, form];
-  expect(sortCloudModels(snapshot)).toEqual([form, cheap, expensive, unknown, blocked]);
-  expect(snapshot[0]).toBe(blocked);
-  expect(cloudPriceUsd(form)).toBe(0.018);
-  expect(cloudPriceUsd(unknown)).toBeNull();
-  expect(cloudPriceUsd({ ...form, price: { rates: [{ unit: "output", amount: 0.01 }, { unit: "token_in", amount: 0.02 }] } })).toBeNull();
-  expect(cloudPriceUsd({ ...form, price: { rates: [{ unit: "output", amount: 0 }] } })).toBe(0);
-  expect(cloudRank({ ...form, rank: 51 })).toBeNull();
-  expect(cloudRank({ ...form, rank: 0 })).toBeNull();
+it("groups available models by name regardless of ranking or price without mutating the input", () => {
+  const second = { ...form, name: "V2", rank: 1 };
+  const first = { ...form, name: "V1", rank: null, price: { rates: [] } };
+  const unavailable = { ...form, name: "A", display_only_reason: "Unsupported" };
+  const input = [unavailable, second, first];
+  expect(sortCloudModels(input)).toEqual([first, second, unavailable]);
+  expect(input).toEqual([unavailable, second, first]);
 });
 
 it("keeps independent manual preferences; a missing model or unknown price never forces the other operation", () => {
   const alt = { ...cloud, id: "other", family: "cloud:openrouter:studio/other" };
-  const extra = { ...form, family: alt.family, model: "studio/other", rank: 4 };
+  const extra = { ...form, family: alt.family, model: "studio/other", name: "Zebra Paint", rank: 4 };
   const { models, cloudEditors } = generationModels([local, alt, cloud], remote, [extra, form]);
   const editors = cloudEditors.map(e => e.card);
   const createKey = "art-studio:openrouter:preferred:create";
@@ -228,10 +250,22 @@ it("keeps independent manual preferences; a missing model or unknown price never
     expect(preferredCloudChoice("edit", [editors[0]])?.id).toBe(cloud.id);
     expect(preferredCloudChoice("edit", editors)?.id).toBe(alt.id);
     const missing = generationModels([cloud], remote, [{ ...form, price: { rates: [] } }]);
-    expect(preferredCloudChoice("create", missing.models)).toBeUndefined();
-    expect(preferredCloudChoice("edit", missing.cloudEditors.map(e => e.card))).toBeUndefined();
+    expect(preferredCloudChoice("create", missing.models)?.id).toBe(cloud.id);
+    expect(preferredCloudChoice("edit", missing.cloudEditors.map(e => e.card))?.id).toBe(cloud.id);
   } finally {
     localStorage.removeItem(createKey);
     localStorage.removeItem(editKey);
+  }
+});
+
+it("keeps cloud marks first, puts selection last and never renders a duplicate fallback title", async () => {
+  const { models } = generationModels([cloud], remote, [form]);
+  for (const current of [undefined, cloud.id]) {
+    await act(async () => root.render(<ModelPicker models={models} current={current} onPick={vi.fn()} />));
+    const tile = host.querySelector(".cr-cloud-tile")!;
+    expect(tile.querySelector(".md-marks > :first-child .lucide-cloud")).not.toBeNull();
+    expect(!!tile.querySelector(".md-marks > :last-child .lucide-check")).toBe(!!current);
+    expect(tile.querySelector(".md-ph")).toBeNull();
+    expect(tile.textContent!.split(form.name)).toHaveLength(2);
   }
 });

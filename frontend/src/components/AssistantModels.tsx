@@ -13,8 +13,6 @@ function ModelSummary({ model, recommended }: { model: RouterChatModel; recommen
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
       <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-medium">
-        {model.rank != null && model.rank > 0 && <span className="mono text-[var(--color-muted)]"
-          aria-label={t("assistant.router.popular") + " " + model.rank}>#{model.rank}</span>}
         <span className="min-w-0 break-words">{model.name}</span>
         {recommended && <span className="text-[11px] text-[var(--color-accent)]">{t("assistant.router.recommended")}</span>}
       </span>
@@ -95,11 +93,6 @@ export function AssistantModels({ model, data, disabled, open, setOpen, attached
             <option value="price">{t("assistant.router.price")}</option>
             <option value="provider">{t("assistant.router.provider")}</option>
           </select>
-        {data?.models.some(m => m.rank != null && m.rank > 0) &&
-          <p className="ml-auto text-[10px] text-[var(--color-muted)]">
-            <a href="https://openrouter.ai/rankings" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{t("assistant.router.rankSource")}</a>
-            {data.rankings_as_of && <> · <time dateTime={data.rankings_as_of}>{data.rankings_as_of.slice(0, 10)}</time></>}
-          </p>}
           <span className="sr-only">{t("assistant.router.notice")}</span>
         </div>
         <p className="text-[11px] text-[var(--color-muted)]" title={t("assistant.router.notice")}>{t("assistant.router.cloud")}</p>

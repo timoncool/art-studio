@@ -14,7 +14,7 @@ use super::{
 };
 use super::area::dilated_data;
 use super::cut::plan_cut_bounds;
-use crate::app::Localize;
+use crate::app::{cloud_generation::{self, Permit}, Localize};
 use crate::create::{self, CreateError, Deps};
 use crate::jobs::{self, JobKind, JobMeta, ProgressFn};
 use crate::library::{self, Library, LibraryError, NewWork, Origin, Parent};
@@ -62,6 +62,7 @@ fn file_size(path: &Path) -> Result<(u32, u32), RegionError> {
 }
 
 pub(crate) struct QueuedMask {
+    pub(crate) permits: Vec<Permit>,
     mask: Mask,
     input: Option<String>,
     source_input: Option<String>,
@@ -69,7 +70,7 @@ pub(crate) struct QueuedMask {
 
 impl From<Mask> for QueuedMask {
     fn from(mask: Mask) -> Self {
-        Self { mask, input: None, source_input: None }
+        Self { mask, input: None, source_input: None, permits: Vec::new() }
     }
 }
 
@@ -85,7 +86,7 @@ pub(crate) fn read_selection(library: &Library, input: String) -> Result<QueuedM
     let size = file_size(&path)?;
     let mask = library::read_pixels(&path, 1)?;
     require_size((mask.width, mask.height), size)?;
-    Ok(QueuedMask { mask: Mask::new(mask.width, mask.height, mask.data)?, input: Some(input), source_input: None })
+    Ok(QueuedMask { mask: Mask::new(mask.width, mask.height, mask.data)?, input: Some(input), source_input: None, permits: Vec::new() })
 }
 
 fn supported(
@@ -282,6 +283,7 @@ fn plan_areas<'a>(
         plans.push((bounds, cut));
     }
     let strength = spec.options.strength;
+    let blend_strength = matches!(step, Step::ReferenceOnly) || model.place == Place::Cloud;
     Ok(plans.into_iter().enumerate().map(move |(index, (bounds, cut))| {
         let halo = expanded(bounds, canvas, settings.softness * 3);
         let (left, top, width, height) = halo;
@@ -301,7 +303,7 @@ fn plan_areas<'a>(
         let picked = if halo == bounds { padded } else { cropped_mask(&padded, local)? };
         let redraw = area(&picked, &settings);
         // Source-backed requests apply strength at inference. Reference-only uses opacity.
-        if matches!(step, Step::ReferenceOnly) {
+        if blend_strength {
             for weight in &mut weights.data {
                 *weight *= strength;
             }
@@ -378,6 +380,27 @@ fn marked_prompt(spec: &RegionSpec, graded: bool) -> String {
     format!("{instruction} The reference marks the region in magenta; do not reproduce the mark.{gradations} {}", spec.options.prompt)
 }
 
+// Single-image editors cannot see the reference overlay. Describe the actual
+// selection in the input crop, not the full canvas or the feathered paste area.
+fn single_input_prompt(spec: &RegionSpec, (x, y, w, h): Rect, (left, top, width, height): Rect) -> String {
+    let action = match spec.operation {
+        RegionOperation::Remove => "Remove the object there and reconstruct the background.",
+        RegionOperation::Refine => "Refine existing details without changing the subject.",
+        RegionOperation::Fill | RegionOperation::Extend => "Continue the surrounding scene into this area.",
+        RegionOperation::Add | RegionOperation::Replace | RegionOperation::Edit => "Fit the entire change inside this area.",
+    };
+    let cx = (f64::from(x - left) + f64::from(w) / 2.0) * 100.0 / f64::from(width);
+    let cy = (f64::from(y - top) + f64::from(h) / 2.0) * 100.0 / f64::from(height);
+    let span_x = f64::from(w) * 100.0 / f64::from(width);
+    let span_y = f64::from(h) * 100.0 / f64::from(height);
+    format!(
+        "Edit only the area centered {cx:.1}% from the left and {cy:.1}% from the top, \
+         {span_x:.1}% of image width by {span_y:.1}% of image height. {action} \
+         Keep framing, lighting and everything else unchanged. {}",
+        spec.options.prompt
+    )
+}
+
 fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: &Resolved, step: Step, seed: u64) -> Result<Request, RegionError> {
     let options = &spec.options;
     let cut = &patch.cut;
@@ -393,7 +416,13 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
             options.prompt.clone()
         }
     };
+    let cloud = model.place == Place::Cloud;
     let (operation, prompt, mask) = match step {
+        Step::MarkedReference if cloud && model.family.caps.references < 2 => {
+            let (x, y, w, h) = patch.picked.bounds().ok_or_else(RegionError::empty_selection)?;
+            let region = (patch.bounds.0 + x, patch.bounds.1 + y, w, h);
+            (Operation::Edit, single_input_prompt(spec, region, cut.rect), None)
+        }
         Step::NativeMask => {
             let mask = coverage(&patch.picked, patch.bounds, cut, spec.settings.expansion, step)?;
             (Operation::Fill, local_prompt(), Some(mask))
@@ -429,13 +458,37 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
         _ => {}
     }
     if !matches!(step, Step::ReferenceOnly) {
-        request.source = Some(Source { image: canonical, strength: options.strength });
+        request.source = Some(Source { image: canonical, strength: if cloud { 1.0 } else { options.strength } });
     }
     request.negative = options.negative.clone();
     request.guidance = options.guidance;
     request.sampler = options.sampler.clone();
     request.scheduler = options.scheduler.clone();
     request.raw = options.raw.clone();
+    if cloud {
+        // Keep the crop's aspect and choose only tiers declared by this model.
+        for param in &model.family.params {
+            let distance = |v: &str| -> Option<f64> {
+                let (actual, wanted) = match param.key.as_str() {
+                    "aspect_ratio" => {
+                        let (w, h) = v.split_once(':')?;
+                        (w.parse::<f64>().ok()? / h.parse::<f64>().ok()?, f64::from(width) / f64::from(height))
+                    }
+                    // Auto leaves the provider tier unset. The input crop grid
+                    // is not a request for the same output resolution.
+                    "resolution" if spec.settings.target_long_side.is_some() => {
+                        let side = if let Some(n) = v.strip_suffix('K') { n.parse::<f64>().ok()? * 1024.0 } else { v.parse::<f64>().ok()? };
+                        (side, f64::from(width.max(height)))
+                    }
+                    _ => return None,
+                };
+                (actual.is_finite() && actual > 0.0).then(|| (actual / wanted).ln().abs())
+            };
+            if let Some((value, _)) = param.choices.iter().filter_map(|v| Some((v, distance(v)?))).min_by(|a,b| a.1.total_cmp(&b.1)) {
+                request.raw.entry(param.key.clone()).or_insert_with(|| json!(value));
+            }
+        }
+    }
     Ok(request)
 }
 
@@ -532,8 +585,37 @@ impl Sink for RegionProgress<'_> {
     fn preview(&mut self, _: &Pixels) {}
 }
 
+/// Materialize the same crop, optional second (marked) image and settings as the queue.
+/// Only hashes and prices survive this pass, not a second copy of the pixels.
+pub(crate) fn cloud_inputs(
+    deps: &Deps, work: &str, selection: &QueuedMask, spec: &RegionSpec, session: &cloud_generation::Session,
+) -> Result<Vec<(cloud_generation::Item, art_engine_cloud::ConfirmedRequestQuote)>, RegionError> {
+    let original = deps.library.image(work)?;
+    let size = file_size(&original)?;
+    let (model, step) = supported(deps, &selection.mask, size, spec)?;
+    if model.place != Place::Cloud || !spec.options.loras.is_empty() { return Err(RegionError::invalid("cloud edit")); }
+    let path = if let Some(input) = &selection.source_input { deps.library.input(input)? } else { original };
+    require_size(file_size(&path)?, size)?;
+    let source = library::read_pixels(&path, 4)?;
+    require_rgba(&source)?;
+    let seed = spec.options.seed.ok_or_else(|| RegionError::invalid("seed"))?;
+    let mut items = Vec::new();
+    for patch in plan_areas(&source, &selection.mask, spec, &model, step, &|| Ok(()))? {
+        let mut request = region_request(&source, &patch?, spec, &model, step, seed)?;
+        create::prepare_canvas_request(deps, &spec.options.model, &mut request, &[])?;
+        items.push(cloud_generation::priced(session, &request).ok_or_else(|| RegionError::invalid("cloud_price_unknown"))?);
+    }
+    Ok(items)
+}
+
 pub(crate) fn run_region(
     deps: &Deps, source: &Pixels, selection: &Mask, spec: &RegionSpec, progress: &ProgressFn,
+) -> Result<RegionRun, RegionError> {
+    run_approved(deps, source, selection, spec, progress, &[])
+}
+
+fn run_approved(
+    deps: &Deps, source: &Pixels, selection: &Mask, spec: &RegionSpec, progress: &ProgressFn, permits: &[Permit],
 ) -> Result<RegionRun, RegionError> {
     let cancel = CancelFlag::new();
     let told = cancel.clone();
@@ -546,15 +628,19 @@ pub(crate) fn run_region(
     progress(json!({ "stage": "preparing" }));
     let (model, step) = supported(deps, selection, (source.width, source.height), spec)?;
     let patches = plan_areas(source, selection, spec, &model, step, &check_cancel)?;
+    if (model.place == Place::Cloud && permits.len() != patches.len()) || (model.place != Place::Cloud && !permits.is_empty()) {
+        return Err(RegionError::invalid("cloud_confirmation_required"));
+    }
     let mut union = vec![0; selection.data().len()];
     let loras: Vec<_> = spec.options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
     let base_seed = spec.options.seed.map_or_else(create::new_seed, |seed| create::seed_of(seed, 0));
     let mut engine_result = None;
+    let mut billed = Some(0_u64);
     let mut timings = Timings::default();
     let mut sink = RegionProgress { progress, pass: 0, passes: patches.len(), step };
     let mut merged = source.clone();
     let mut best = vec![0.0; selection.data().len()];
-    for patch in patches {
+    for (index, patch) in patches.enumerate() {
         let patch = patch?;
         check_cancel()?;
         // Dilation distributes over union: no full-canvas distance map is needed.
@@ -572,17 +658,26 @@ pub(crate) fn run_region(
         }
         progress(json!({ "stage": "waiting_card", "region_step": step.name() }));
         deps.engines.plan(&model.model, &request).map_err(CreateError::from)?;
-        let (output, version) = deps.engines.run_phased_with_build(&model.model, &request, &cancel, &mut sink, &|| {
-            progress(json!({ "stage": "starting_engine", "region_step": step.name() }));
-        }).map_err(CreateError::from)?;
+        let started = || progress(json!({ "stage": "starting_engine", "region_step": step.name() }));
+        let (output, version) = if let Some(permit) = permits.get(index) {
+            started();
+            permit.run(&model.model.set, &request, &cancel, &mut sink)
+        } else {
+            deps.engines.run_phased_with_build(&model.model, &request, &cancel, &mut sink, &started)
+        }.map_err(CreateError::from)?;
         check_cancel()?;
+        billed = billed.and_then(|sum| sum.checked_add(output.settings.get("actual_microusd")?.as_u64()?));
         engine_result = Some((version, output.seed, output.settings));
         timings.load_ms += output.timings.load_ms;
         timings.steps_ms += output.timings.steps_ms;
         timings.decode_ms += output.timings.decode_ms;
 
         let original = pixels_in_rect(source, patch.bounds);
-        let generated = redraw_pixels(output.image, &patch.cut, patch.bounds)?;
+        // Providers return their own resolution tier. Map it directly to the
+        // original crop, never rescale the rest of the user's canvas.
+        let mut cut = patch.cut;
+        if model.place == Place::Cloud { cut.target = (output.image.width, output.image.height); }
+        let generated = redraw_pixels(output.image, &cut, patch.bounds)?;
         let matched = match_patch_colour(&original, generated, &patch.redraw, &patch.picked)?;
         let stitched = stitch(&original, &matched, &patch.weights)?;
         merge_patch(&mut merged, &stitched, &patch, &mut best);
@@ -605,7 +700,13 @@ pub(crate) fn run_region(
         "operation": spec.operation, "options": options, "area": spec.settings, "point": spec.point,
         "ladder_lora": spec.ladder_lora, "attempts": attempts,
     });
-    let (engine_version, seed, settings) = engine_result.ok_or_else(|| RegionError::failed("engine result"))?;
+    let (engine_version, seed, mut settings) = engine_result.ok_or_else(|| RegionError::failed("engine result"))?;
+    // A partial charge for the last patch is not the cost of the work.
+    if let Some(total) = billed {
+        settings.insert("actual_microusd".into(), json!(total));
+    } else {
+        settings.remove("actual_microusd");
+    }
     let origin = Origin {
         engine: model.model.engine, engine_version, model: spec.options.model.clone(), family: model.family.id,
         place: match model.place { Place::Local => "local", Place::Cloud => "cloud" }.into(), seed, settings,
@@ -622,7 +723,7 @@ pub(crate) async fn enqueue_region(
 pub(crate) async fn enqueue_region_request(
     deps: &Deps, source_work: String, pid: Option<String>, selection: QueuedMask, spec: RegionSpec, feed_task: Option<String>, first: bool,
 ) -> Result<String, RegionError> {
-    let QueuedMask { mask: selection, input, source_input } = selection;
+    let QueuedMask { mask: selection, input, source_input, permits } = selection;
     let preflight = deps.clone();
     let work_id = source_work.clone();
     let (path, size, selection, spec, input, source_input) = tokio::task::spawn_blocking(crate::app::carry(move || {
@@ -661,7 +762,7 @@ pub(crate) async fn enqueue_region_request(
     let work = move |progress: ProgressFn| {
         let pixels = library::read_pixels(&path, 4)?;
         require_size((pixels.width, pixels.height), size)?;
-        let mut run = super::run_region(&deps, &pixels, &selection, &spec, &progress)?;
+        let mut run = run_approved(&deps, &pixels, &selection, &spec, &progress, &permits)?;
         run.recipe["mask_input"] = json!(input);
         if let Some(input) = source_input {
             run.recipe["source_input"] = json!(input);

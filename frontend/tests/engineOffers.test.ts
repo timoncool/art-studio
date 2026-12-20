@@ -223,7 +223,8 @@ describe("engine offers in the window", () => {
     const rollback = () => button("shell.engines.rollback", { commit: previousCommit });
     expect(host.textContent).toContain(i18n.t("shell.engines.onDisk", { commit: installedCommit }));
     expect(host.querySelector(`[title="${url}"]`)?.textContent).toContain(sha);
-    expect(button("shell.engines.current")?.disabled).toBe(true);
+    expect(button("shell.engines.current")).toBeFalsy();
+    expect(host.textContent).toContain(i18n.t("shell.engines.current"));
     expect(host.textContent).toContain(reason);
     expect(writes).toEqual([]);
     expect(rollback()?.disabled).toBe(false);

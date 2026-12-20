@@ -35,7 +35,7 @@ await i18n.init({
     ...en, a11y: { ...en.a11y, fieldHelp: "Field help" },
     create: { ...en.create, form: { ...en.create.form, help: {
       defaultValue: "Default: {{value}}.", range: "Range: {{min}} to {{max}}.", enabledWhen: "Available when {{name}} is set to {{value}}.",
-      requiredField: "Required: {{name}}",
+      requiredField: en.create.form.help.requiredField,
     } } },
   } } },
 });

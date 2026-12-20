@@ -1,0 +1,57 @@
+name: 错误 (中文)
+description: 发生了什么？ · Art Studio
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: 此议题将在 GitHub 上公开。请勿填写密钥或个人信息。
+- type: textarea
+  id: what
+  attributes:
+    label: 发生了什么？
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: 重现步骤
+- type: textarea
+  id: expected
+  attributes:
+    label: 预期结果
+- type: input
+  id: version
+  attributes:
+    label: Art Studio 版本
+- type: dropdown
+  id: package
+  attributes:
+    label: 系统和安装包
+    options:
+    - Windows — .exe
+    - Windows — .zip
+    - macOS — .dmg
+    - Linux — AppImage
+    - Linux — .deb
+    - …
+- type: input
+  id: os
+  attributes:
+    label: 系统版本
+- type: input
+  id: gpu
+  attributes:
+    label: 显卡和驱动程序
+- type: input
+  id: model
+  attributes:
+    label: 模型
+- type: textarea
+  id: log
+  attributes:
+    label: 诊断日志
+- type: textarea
+  id: attachments
+  attributes:
+    label: 截图或附件

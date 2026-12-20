@@ -29,6 +29,7 @@ enum Order {
     Batch(Request, Vec<u64>),
     Abort,
     Ping,
+    Shutdown,
 }
 #[derive(Serialize, Deserialize)]
 enum Reply {
@@ -149,6 +150,10 @@ fn serve(engine: Arc<dyn Engine>) {
                 .run_batch(&request, &seeds, &cancel, &mut Relay)
                 .map(|items| Reply::Done(items.into_iter().map(Picture::from).collect())),
             Order::Ping => Ok(Reply::Ready(std::process::id())),
+            Order::Shutdown => {
+                engine.unload();
+                return;
+            }
             Order::Abort => unreachable!(),
         };
         Relay::tell(reply.unwrap_or_else(Reply::Failed))
@@ -200,7 +205,9 @@ struct Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = child.kill();
+        if !matches!(child.try_wait(), Ok(Some(_))) {
+            let _ = child.kill();
+        }
         match child.wait() {
             Ok(status) => tracing::info!(pid = child.id(), parent = std::process::id(), ?status, "ART_WORKER_REAPED"),
             Err(error) => tracing::warn!(pid = child.id(), parent = std::process::id(), %error, "ART_WORKER_WAIT_FAILED"),
@@ -246,6 +253,23 @@ pub(super) fn probe_joint_batch(root: &Path, extended: bool) -> u32 {
 }
 
 impl Worker {
+    /// Only for an idle worker. Hard cancellation, protocol failures and device
+    /// loss go directly to Drop; they must not call back into a broken driver.
+    fn shutdown(&mut self) {
+        use std::time::{Duration, Instant};
+        if self.reset.load(Ordering::Acquire)
+            || send(&mut *self.input.lock().unwrap(), &Order::Shutdown).is_err()
+        {
+            return;
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Drop reaps the child, killing it first if native teardown got stuck.
+    }
+
     fn start(root: &Path) -> io::Result<Self> {
         let mut child = worker_command(root)?
             .stdin(Stdio::piped())
@@ -430,8 +454,12 @@ impl Engine for Isolated {
         self.start(set, b, true)
     }
     fn unload(&self) {
-        if self.state.lock().unwrap().take().is_some() {
-            self.worker.lock().unwrap().take();
+        if self.state.lock().unwrap().take().is_none() {
+            return;
+        }
+        let mut slot = self.worker.lock().unwrap();
+        if let Some(mut worker) = slot.take() {
+            worker.shutdown();
         }
     }
     fn library_in_use(&self) -> bool {
@@ -534,6 +562,7 @@ mod tests {
             panic!("missing terminal error")
         };
         assert!(bytes.is_empty() && sink.0.is_empty());
+        assert_eq!(error.code(), "device_lost");
         let mut slot = Some(1);
         let state = Mutex::new(Some("loaded"));
         retire_lost_device(&error, &mut slot, &state);
@@ -549,6 +578,33 @@ mod tests {
         assert!(worker.is_some() && state.lock().unwrap().is_some());
         retire_lost_device(&error("device_lost"), &mut worker, &state);
         assert!(worker.is_none() && state.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn idle_unload_allows_worker_to_finish_before_reaping_it() {
+        const CHILD: &str = "ART_TEST_IDLE_WORKER";
+        if std::env::var_os(CHILD).is_some() {
+            // Isolated test executable: do not boot a server or initialise a GPU.
+            let shutdown = matches!(read::<Order>(&mut io::stdin().lock()), Ok(Order::Shutdown));
+            std::process::exit(if shutdown { 42 } else { 2 });
+        }
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", concat!(module_path!(), "::idle_unload_allows_worker_to_finish_before_reaping_it")
+                .split_once("::").unwrap().1])
+            .env(CHILD, "1")
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let input = Arc::new(Mutex::new(BufWriter::new(child.stdin.take().unwrap())));
+        let output = BufReader::new(child.stdout.take().unwrap());
+        let child = Arc::new(Mutex::new(child));
+        let engine = Isolated {
+            local: Arc::new(art_engine_mock::MockEngine::new(std::time::Duration::ZERO)),
+            root: PathBuf::new(),
+            worker: Mutex::new(Some(Worker { child: child.clone(), input, output, reset: Arc::default() })),
+            state: Mutex::new(Some((Loaded { set: String::new(), family: String::new(), vram_bytes: None }, String::new()))),
+        };
+        engine.unload();
+        assert!(engine.loaded().is_none() && engine.worker.lock().unwrap().is_none());
+        assert_eq!(child.lock().unwrap().try_wait().unwrap().unwrap().code(), Some(42));
     }
 
     #[test]

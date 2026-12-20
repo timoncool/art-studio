@@ -159,6 +159,8 @@ pub(crate) struct Asset {
     pub(crate) sub_kind: Option<String>,
     /// The program's family; none when it is not known, and such a LoRA is offered to every model.
     pub(crate) family: Option<String>,
+    /// Additional targets confirmed for this exact file; not an alias of the entire family.
+    pub(crate) also_fits: &'static [&'static str],
     /// The base as the site, a sidecar or the header names it.
     pub(crate) base: Option<String>,
     /// Under the data folder, with `/`.
@@ -270,6 +272,15 @@ fn catalogue_lora<'a>(doc: &'a crate::families::Doc, bytes: u64, hash: &str) -> 
     matches.next().is_none().then_some(first)
 }
 
+// Civitai 3012015 / 3492213: the author also specifies P-H3. All 208 pairs
+// address the fused H3 projections. Split-QKV adapters are not interchangeable.
+fn extra_lora_targets(source: Option<&str>, sha256: &str) -> &'static [&'static str] {
+    match (source, sha256) {
+        (Some("minimax-h3-image"), "1ff65dc8e810abfc282c7dcbfb60906645e7ce5756c7af62ed2998ba21f87186") => &["p-h3-image"],
+        _ => &[],
+    }
+}
+
 fn describe(root: &Path, found: &scan::Found) -> Asset {
     let mut problems: Vec<String> = found.known.header_error.iter().cloned().collect();
     let own = noted(&mut problems, sidecar::read(&found.path)).flatten().filter(|own| {
@@ -287,14 +298,12 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
     let kind = own.as_ref().map_or(found.kind, |own| own.kind);
     let listed = (kind == Kind::Lora)
         .then(|| catalogue_lora(crate::families::doc(), found.known.bytes, &found.known.sha256)).flatten();
-    // The family, most certain first: the site's word (the program's own record, then another program's site
-    // record beside the file); for a file no site speaks for, what the names of a LoRA's tensors say (the
-    // record in a header is often wrong); then the folder, and last the base a record or a header names.
+    // A repo can contain adapters for several derivatives (e.g. Qwen and Omni).
+    // An exact, unique signed catalogue match describes the file, not the repository.
+    // For other files prefer the site's record, then the tensor names, folder and base metadata.
     let named = |base: Option<&str>| base.and_then(|base| crate::families::doc().family_of_base(base)).map(|family| family.id.clone());
-    let family = own
-        .as_ref()
-        .and_then(|own| own.family.clone())
-        .or_else(|| listed.map(|(family, _)| family.to_owned()))
+    let family = listed.map(|(family, _)| family.to_owned())
+        .or_else(|| own.as_ref().and_then(|own| own.family.clone()))
         .or_else(|| named(foreign.and_then(|foreign| foreign.base.as_deref())))
         .or_else(|| (kind == Kind::Lora).then(|| found.known.tensor_family.clone()).flatten())
         .or_else(|| found.folder_family.clone())
@@ -306,8 +315,9 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
         .filter(|source| own.is_none() || source.file_hashes.is_empty() || source.file_hashes.iter().any(|hash| hash.eq_ignore_ascii_case(&found.known.sha256)))
         .map_or(&[], |foreign| &foreign.triggers);
     Asset {
+        also_fits: if kind == Kind::Lora { extra_lora_targets(family.as_deref(), &found.known.sha256) } else { &[] },
         triggers: merge_triggers(site_words, sidecar_words, &from_header),
-        name: own.as_ref().map(|own| own.name.clone()).or_else(|| listed.map(|(_, name)| name.to_owned())).or_else(|| foreign.and_then(|foreign| foreign.name.clone())).or(title).unwrap_or(stem),
+        name: listed.map(|(_, name)| name.to_owned()).or_else(|| own.as_ref().map(|own| own.name.clone())).or_else(|| foreign.and_then(|foreign| foreign.name.clone())).or(title).unwrap_or(stem),
         kind,
         sub_kind: own.as_ref().and_then(|own| own.sub_kind.clone()).or_else(|| foreign.and_then(|foreign| foreign.sub_kind.clone())),
         family,

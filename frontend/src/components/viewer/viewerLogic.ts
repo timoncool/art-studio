@@ -1,5 +1,5 @@
 import type { ParseKeys, TFunction } from "i18next";
-import { ArtError, type Work } from "../../lib/art";
+import { ArtError, type Asset, type Work } from "../../lib/art";
 
 /** Pair identifiers shared by the thumbnail badges, strip controls and picker. */
 export const COMPARE_SIDES = { primary: "A", secondary: "B" } as const;
@@ -115,7 +115,7 @@ export function pngText(bytes: Uint8Array): PngTexts {
 }
 
 export type AppliedRow =
-  | { key: "model" | "family" | "engine" | "place" | "hash" | "size" | "seed" | "steps" | "guidance" | "sampler" | "scheduler" | "loras" | "time"; value: string }
+  | { key: "model" | "family" | "engine" | "place" | "hash" | "size" | "seed" | "steps" | "guidance" | "sampler" | "scheduler" | "loras" | "time" | "cost"; value: string }
   | { key: "peak"; value: number; source: "engine" | "process" | "card" };
 export type AppliedKey = AppliedRow["key"];
 
@@ -124,7 +124,7 @@ const finite = (value: unknown): number | null => (typeof value === "number" && 
 const word = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
 /** The values the engine says it really worked with, from the work's record; a value it did not report has no row. */
-export function appliedRows(work: Work): AppliedRow[] {
+export function appliedRows(work: Work, assets: readonly Pick<Asset, "id" | "name" | "file">[] = []): AppliedRow[] {
   const rows: AppliedRow[] = [];
   const add = (key: Exclude<AppliedKey, "peak">, value: string | null) => { if (value !== null) rows.push({ key, value }); };
   const settings = record(work.origin.settings) ?? {};
@@ -158,9 +158,20 @@ export function appliedRows(work: Work): AppliedRow[] {
       return file ? [{ name: file, weight: finite(lora?.weight) }] : [];
     })
     : [];
-  const loras = (fromResolved.length ? fromResolved : fromAdapter).map(({ name, weight }) => (weight === null ? name : `${name} × ${weight}`));
+  const used = fromResolved.length ? fromResolved : fromAdapter;
+  const loras = used.map(({ name, weight }, index) => {
+    // Different adapters ship as pytorch_lora_weights.safetensors. Require both
+    // the recipe asset id and the reported file before displaying a title.
+    const ref = work.recipe?.loras?.length === used.length ? work.recipe.loras[index] : undefined;
+    const file = name.split(/[\\/]/).pop() || name;
+    const asset = ref && assets.find(a => a.id === ref.asset && a.file.split("/").pop() === file);
+    const label = asset?.name || file;
+    return weight === null ? label : label + " × " + Number(weight.toFixed(4));
+  });
   add("loras", loras.length ? loras.join(", ") : null);
   const total = work.timings.load_ms + work.timings.steps_ms + work.timings.decode_ms;
+  const paid = finite(settings.actual_microusd);
+  if (paid !== null && Number.isSafeInteger(paid) && paid >= 0) add("cost", String(paid));
   add("time", total > 0 ? `${(total / 1000).toFixed(1)} s` : null);
   const { peak_vram_bytes: bytes, peak_source: source } = settings;
   if (work.origin.place === "local" && typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes > 0

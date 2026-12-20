@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "art-studio",
-  "sequence": 10,
+  "sequence": 12,
   "published": "2026-12-20",
   "files": [
     {
@@ -869,6 +869,24 @@
       "bytes": 671148320,
       "sha256": "9d46f2cfcf01d6980017b72e2ea11ab6ca937cd9495cb9185665e352fba543fc",
       "dest": "models/lora/chatrlabs-omni-turbo-4step-fp32.safetensors"
+    },
+    {
+      "id": "image-lora-qwen21-omni-turbo-8step",
+      "name": "Qwen-Image 2.1 Omni 8-step Turbo",
+      "role": "lora",
+      "url": "https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1/resolve/63a5339deed64c829baef5600c8c199c64d18a58/chatrlabs-omni-turbo-8step-fp32.safetensors",
+      "bytes": 671148320,
+      "sha256": "77e8863bed85e7baebd31e242810a708e11071674e42b7c21b0ff9c88cd94b43",
+      "dest": "models/lora/chatrlabs-omni-turbo-8step-fp32.safetensors"
+    },
+    {
+      "id": "image-lora-p-h3-pdmd-2step",
+      "name": "P-H3-Image pDMD 2-step",
+      "role": "lora",
+      "url": "https://huggingface.co/akhaliq/p-h3-image-pdmd-2step/resolve/3df35e3e8609570603bc79dbe73f154d3fea285a/minimax_h3_pdmd_2nfe_comfyui.safetensors",
+      "bytes": 1956194168,
+      "sha256": "5feaeef13df31f98f36364a95e7ce9e8ff0afd71570d1c53d7c3be599e3a0f22",
+      "dest": "models/lora/minimax_h3_pdmd_2nfe_comfyui.safetensors"
     },
     {
       "id": "image-moss-image-sft-q4_k_m",
@@ -3016,6 +3034,10 @@
         {
           "file": "image-lora-qwen21-omni-turbo-4step",
           "default": false
+        },
+        {
+          "file": "image-lora-qwen21-omni-turbo-8step",
+          "default": false
         }
       ],
       "recipe": {
@@ -3748,7 +3770,13 @@
           "hires": true,
           "cache": true
         }
-      }
+      },
+      "extras": [
+        {
+          "file": "image-lora-p-h3-pdmd-2step",
+          "default": false
+        }
+      ]
     },
     {
       "id": "ming-image",
@@ -5678,6 +5706,31 @@
           "dest": "models/cuda12-runtime/_cublas.whl",
           "unpack": "libs",
           "marker": "models/cuda12-runtime/cublas64_12.dll"
+        },
+        {
+          "id": "cuda12-cudart-win",
+          "label": {
+            "en": "CUDA 12 · cudart (Windows)",
+            "ru": "CUDA 12 · cudart (Windows)",
+            "zh": "CUDA 12 · cudart (Windows)",
+            "es": "CUDA 12 · cudart (Windows)",
+            "fr": "CUDA 12 · cudart (Windows)",
+            "pt": "CUDA 12 · cudart (Windows)"
+          },
+          "purpose": {
+            "en": "CUDA runtime library the picture engine needs on Windows NVIDIA cards",
+            "ru": "Библиотека CUDA runtime для движка картинок на видеокартах NVIDIA под Windows",
+            "zh": "图片引擎在 Windows NVIDIA 显卡上所需的 CUDA 运行库",
+            "es": "Biblioteca de ejecución CUDA para el motor de imágenes en tarjetas NVIDIA en Windows",
+            "fr": "Bibliothèque d'exécution CUDA nécessaire au moteur d'images sur cartes NVIDIA sous Windows",
+            "pt": "Biblioteca de execução CUDA necessária ao motor de imagens em placas NVIDIA no Windows"
+          },
+          "url": "https://files.pythonhosted.org/packages/59/df/e7c3a360be4f7b93cee39271b792669baeb3846c58a4df6dfcf187a7ffab/nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl",
+          "bytes": 3591604,
+          "sha256": "8e018af8fa02363876860388bd10ccb89eb9ab8fb0aa749aaf58430a9f7c4891",
+          "dest": "models/cuda12-runtime/_cudart_win.whl",
+          "unpack": "libs",
+          "marker": "models/cuda12-runtime/cudart64_12.dll"
         },
         {
           "id": "cuda12-cudart-linux",

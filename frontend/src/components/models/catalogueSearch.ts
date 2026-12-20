@@ -1,3 +1,4 @@
+import { editionKeywords } from "./editionIndex";
 import type { FamilyView, SetView } from "../../lib/families";
 
 type SearchSet = Pick<SetView, "id" | "name" | "role" | "category_labels">;
@@ -11,7 +12,7 @@ export function matchesCatalogue(set: SearchSet, families: FamilyView[], text: s
   if (!text.trim()) return true;
   const words = [set.name, set.id, set.role, category, ...Object.values(set.category_labels ?? {})];
   for (const family of families) {
-    words.push(family.id, family.name, family.engine, ...(family.search_names ?? []), ...family.can);
+    words.push(editionKeywords(family), family.id, family.name, family.engine, ...(family.search_names ?? []), ...family.can);
     for (const preset of family.presets ?? []) {
       words.push(preset.name, preset.sampler ?? "", preset.scheduler ?? "");
     }

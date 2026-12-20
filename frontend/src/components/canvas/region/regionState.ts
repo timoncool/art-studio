@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { ApiError, JobCancelledError } from "../../../lib/api";
 import { art, type ModelCard, type Sides, type Size, type SizeRule } from "../../../lib/art";
+import { acceptsSeed } from "../../create/cloudChoices";
 import { ratioOf } from "../../create/form/size";
 import { useCanvas } from "../canvasStore";
 import type { CanvasHost } from "../canvasTypes";
@@ -32,7 +33,8 @@ export function areaForModel(area: Area, model: ModelCard): Area {
   const side = area.target_long_side;
   if (side === undefined) return area;
   const { step, min, max } = patchGrid(model.size);
-  if (Number.isInteger(side) && side >= min && side <= max && side % step === 0) return area;
+  if (Number.isInteger(side) && side >= min && side <= max && side % step === 0 &&
+      (model.place !== "cloud" || patchSizes(model).sides.includes(side))) return area;
   const next = { ...area };
   delete next.target_long_side;
   return next;
@@ -41,6 +43,12 @@ export function areaForModel(area: Area, model: ModelCard): Area {
 export function patchSizes(model: ModelCard, current?: number) {
   const { step, min, max } = patchGrid(model.size);
   const native = Math.max(model.defaults.width, model.defaults.height, step);
+  if (model.place === "cloud") {
+    const sizes = model.params?.find(p => p.key === "resolution")?.choices ?? [];
+    const sides = sizes.map(s => s.endsWith("K") ? Number(s.slice(0, -1)) * 1024 : Number(s))
+      .filter(n => Number.isInteger(n) && n >= min && n <= max && n % step === 0);
+    return { native, sides };
+  }
   const common = [min, 512, 768, 1024, 1280, 1536, 2048, 3072, 4096, max, native];
   if (current !== undefined) common.push(current);
   const sides = common.map(n => Math.round(n / step) * step).filter(n => n >= min && n <= max);
@@ -162,6 +170,8 @@ export function regionMethod(caps: ModelCard["caps"]) {
 }
 
 export function inpaintReady(card: ModelCard) {
+  if (card.place === "cloud") return card.id.startsWith("cloud:openrouter:") && card.caps.edit_by_words
+    && card.caps.references > 0 && !card.unavailable;
   if (card.place !== "local" || card.unavailable ||
     card.model_parts?.missing.some(part => part.requirement !== "optional" || part.reason === "saved_choice_unavailable")) return false;
   const method = regionMethod(card.caps);
@@ -172,7 +182,7 @@ export function inpaintReady(card: ModelCard) {
 
 /** Resolve once before submission. Never try another model in response to a failed job. */
 export function inpaintChoice(cards: ModelCard[], selected: string | null, manual = "") {
-  if (manual) return cards.find(card => card.id === manual && card.place === "local");
+  if (manual) return cards.find(card => card.id === manual && (card.place === "local" || inpaintReady(card)));
   const ready = cards.filter(inpaintReady);
   const current = ready.find(card => card.id === selected);
   if (current?.inpaint === "dedicated") return current;
@@ -669,6 +679,7 @@ export function regionSampling(model: ModelCard, draft: Draft): Sampling {
   const overrides = draft.sampling;
   if (overrides?.model !== model.id) return {};
   const { steps, guidance, seed } = overrides;
+  if (model.place === "cloud") return acceptsSeed(model) && seed !== undefined ? { seed } : {};
   return {
     ...(steps !== undefined && { steps }),
     ...(model.defaults.guidance != null && guidance !== undefined && { guidance }),

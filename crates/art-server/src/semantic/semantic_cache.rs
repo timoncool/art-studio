@@ -583,8 +583,8 @@ fn decode_vector(
         return Err(CacheError::CorruptRecord);
     }
     let components: Vec<_> = payload
-        .chunks_exact(4)
-        .map(|chunk| f32::from_le_bytes(chunk.try_into().expect("four-byte f32 chunk")))
+        .as_chunks::<4>().0.iter().copied()
+        .map(f32::from_le_bytes)
         .collect();
     if components.iter().any(|value| !value.is_finite())
         || (squared_norm(&components) - 1.0).abs() > UNIT_NORM_TOLERANCE

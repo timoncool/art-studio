@@ -3,7 +3,7 @@ export const OPEN_SETTINGS_EVENT = "art:open-settings";
 export const OPEN_HELP_EVENT = "art:open-help";
 export const OPEN_KEYS_EVENT = "art:open-keys";
 
-export const SETTINGS_SECTIONS = ["models", "cloud", "network", "engines", "interface", "library", "detectors", "voice", "keys", "agent", "privacy", "quality", "about"] as const;
+export const SETTINGS_SECTIONS = ["models", "engines", "cloud", "network", "library", "detectors", "voice", "interface", "keys", "agent", "privacy", "quality", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The name and the hint of every section, as keys of the window's texts. */

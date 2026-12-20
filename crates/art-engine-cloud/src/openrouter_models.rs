@@ -67,11 +67,46 @@ impl CloudCatalog {
         if body["id"].as_str() != Some(id) || body["endpoints"].as_array().is_none_or(Vec::is_empty) {
             return Err(CloudError::Invalid);
         }
+        let routes = body["endpoints"].as_array().ok_or(CloudError::Invalid)?;
+        // /images/models includes both style references and editable sources.
+        // The definitive input role and limits are per endpoint, not per vendor.
+        let mut editable = true;
+        let mut flat_edit = true;
+        for route in routes {
+            let role = route.get("input_image_role");
+            let edits = role.and_then(Value::as_str) == Some("edit");
+            let refs = &route["supported_parameters"]["input_references"];
+            let images = modalities(route, "input_modalities").iter().any(|v| v == "image");
+            let limit = refs["max"].as_u64().and_then(|n| u32::try_from(n).ok());
+            let one_source = images && limit.is_some_and(|n| n >= 1) && refs["min"].as_u64().is_some_and(|n| n <= 1);
+            editable &= role.is_none() || (edits && one_source);
+            flat_edit &= edits && one_source && route["pricing"].as_array().is_some_and(|lines| lines.len() == 1);
+            if let Some(limit) = limit {
+                for field in &mut row.form.fields {
+                    if field.key == "input_references" {
+                        if let FieldKind::Media { max, .. } = &mut field.kind {
+                            *max = (*max).min(limit);
+                        }
+                    }
+                }
+            }
+        }
+        let mut tariff = verified_openrouter_tariff(endpoints, 0);
+        // A complete, uniform output-only image schedule on an explicit edit
+        // route bills per result. Never infer this from the general model list,
+        // a missing endpoint, a token/variant price, or a reference-only role.
+        if let Some(rate) = tariff.as_mut().filter(|r| flat_edit && r.usd_per_input.is_none()) {
+            rate.usd_per_input = Some("0".into());
+        }
+        if !editable || tariff.as_ref().is_none_or(|r| r.usd_per_input.is_none()) {
+            row.operations.retain(|op| *op != Operation::Edit);
+        }
         (row.form.price, row.openrouter_uniform_price, row.exact_tariff) =
-            openrouter_price_rows(id, &body, verified_openrouter_tariff(endpoints, 0))?;
+            openrouter_price_rows(id, &body, tariff)?;
         if row.exact_tariff.as_ref().is_some_and(|rate| !rate.valid_for(&row.form)) {
             row.exact_tariff = None;
         }
+        model.family = model.make_family(model.family_id());
         Ok(())
     }
 
@@ -143,6 +178,18 @@ impl CloudCatalog {
                 status: "live".into(), created: None, price: None, rates: Vec::new(), thumbnail: None,
             };
             let mut form = image_form(&entry)?;
+            // Generic /models defaults often contain only chat options. Only retain
+            // explicit defaults for fields in this image schema, never the first option.
+            let mut defaults = Map::new();
+            for key in ENUMS {
+                if let Some(value) = params[key].get("default")
+                    .or_else(|| detail["default_parameters"].get(key))
+                    .or_else(|| row["default_parameters"].get(key))
+                    .filter(|v| v.is_string() && is_public_value(v)) {
+                    defaults.insert(key.to_owned(), value.clone());
+                }
+            }
+            form.source["image_defaults"] = Value::Object(defaults);
             form.source["or_meta"] = json!({"inputs":inputs,"outputs":outputs,"images":image_route,"vector_only":vector_only,"canonical":row["canonical_slug"].as_str()});
             out.insert(SnapshotModel {
                 name: entry.name, description: entry.description, form, operations, schema: None,
@@ -150,6 +197,23 @@ impl CloudCatalog {
             })?;
         }
         Ok(out)
+    }
+}
+
+// Applies equally to fresh discovery and older snapshots. BytePlus' Image
+// Generation tutorial specifies >= 3,686,400 pixels for 4.5 and 5.0 Lite.
+// OpenRouter's image list AND endpoint list advertised 1K for 4.5; a live
+// 4:3 request failed at 1K and succeeded at 2K. Never add unadvertised tiers.
+pub(super) fn normalize_image_options(form: &mut ModelForm) {
+    let large = matches!(form.id.as_str(), "bytedance-seed/seedream-4.5" | "bytedance-seed/seedream-5-0-lite");
+    for field in &mut form.fields {
+        if !ENUMS.contains(&field.key.as_str()) { continue; }
+        let FieldKind::Select { options } = &mut field.kind else { continue; };
+        if large && field.key == "resolution" {
+            options.retain(|o| !matches!(o.value.as_str(), Some("512" | "768" | "1K" | "1.5K")));
+        }
+        field.default = form.source["image_defaults"].get(&field.key)
+            .filter(|v| options.iter().any(|o| &o.value == *v)).cloned();
     }
 }
 
@@ -185,6 +249,7 @@ impl Model {
 
     pub(crate) fn or_provider_dimensions(&self, request: &Request) -> bool {
         self.or_image_route() && (!self.form().fields.iter().any(|f| f.key == "size")
+            || self.form().fields.iter().any(|f| matches!(f.key.as_str(), "aspect_ratio" | "resolution"))
             || request.raw.contains_key("aspect_ratio") || request.raw.contains_key("resolution"))
     }
 
@@ -199,16 +264,11 @@ impl Model {
             let FieldKind::Select { options } = &field.kind else { return None };
             let choices: Vec<_> = options.iter().filter(|o| is_public_value(&o.value))
                 .filter_map(|o| o.value.as_str()).map(str::to_owned).collect();
-            let preferred = match field.key.as_str() {
-                "aspect_ratio" => "1:1",
-                "resolution" => "1K",
-                "output_format" => "png",
-                _ => "auto",
-            };
-            let default = choices.iter().find(|s| s.as_str() == preferred).or_else(|| choices.first())?;
+            if choices.is_empty() { return None; }
+            let default = field.default.clone().unwrap_or(Value::Null);
             Some(ParamSpec {
                 key: field.key.clone(), kind: ParamKind::Choice,
-                min: None, max: None, step: None, default: json!(default), choices,
+                min: None, max: None, step: None, default, choices,
             })
         }).collect()
     }

@@ -1,4 +1,3 @@
-import { offerLabel } from "./cloudChoices";
 import { Check, Cloud } from "lucide-react";
 import { useFamilies } from "../models/familiesStore";
 import { modelLabel, modelQuant } from "./modelLabel";
@@ -20,7 +19,7 @@ export function ModelCover({ model }: { model: ModelCard | undefined }) {
 export function QuantLine({ card, status, error, tip }: {
   card: ModelCard; status?: string | null; error?: boolean; tip?: string;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const quant = modelQuant(card);
   const family = useFamilies(s => familyOf(s.overview, card.family));
   const installed = quant && family
@@ -28,7 +27,6 @@ export function QuantLine({ card, status, error, tip }: {
     : [];
   const ready = card.place === "cloud" ? [
     card.family.startsWith("cloud:openrouter:") ? "OpenRouter" : card.engine_name || t("create.pick.cloud"),
-    offerLabel(card, t, i18n.language),
     card.caps.create && t("create.cloudControls.text"),
     (card.caps.edit_by_words || card.caps.references > 0) && t("create.cloudControls.accepts"),
     card.caps.upscale && t("create.cloudControls.upscale"),

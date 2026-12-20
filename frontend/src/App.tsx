@@ -206,7 +206,7 @@ export default function App() {
         {stage === "ready" ? (
           <>
             <Rail />
-            <main data-help-workspace data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
+            <main data-help-workspace data-section={section} data-mcp-page={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
               <ProjectBars />
               <MiniPaintEditor active={!projectsPage && section === "editor"} />
               {section !== "editor" && <GettingStarted />}

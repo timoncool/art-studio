@@ -8,10 +8,7 @@ import { savePipelineSteps, type Pipeline, type Step } from "../src/components/s
 import { WINDOW_ID } from "../src/lib/api";
 import en from "../src/locales/en.json";
 
-const editor = {
-  edit: "Edit steps", moveUp: "Move up", moveDown: "Move down", stepLabel: "Step label",
-  invalid: "Check the step labels and order.", save: "Save steps", reviewConflict: "Review changes",
-};
+const editor = en.scenarios.editor;
 const draftRecipe = String.raw`{"seed":18446744073709551615, "model":"offline", "raw":{"label":"Nested ] and \"quote\""}}`;
 const finishRecipe = String.raw`{"seed":9007199254740993,"model":"offline"}`;
 const draftStep = `{"id":"draft","recipe":${draftRecipe},"kind":"recipe","labe\\u006c":"Draft"}`;
@@ -77,7 +74,7 @@ function seed(body: string) {
 
 async function openEditor() {
   const i18n = createInstance();
-  await i18n.init({ resources: { en: { translation: { ...en, scenarios: { ...en.scenarios, editor } } } }, lng: "en" });
+  await i18n.init({ resources: { en: { translation: en } }, lng: "en" });
   await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(PipelineIndex))));
   await activate(button("Print"));
   await activate(button(editor.edit));

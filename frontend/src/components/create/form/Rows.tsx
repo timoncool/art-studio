@@ -2,7 +2,6 @@ import PromptVoice from "../../voice/PromptVoice";
 import { choiceName, isPromptParam, paramName } from "./paramNames";
 import { useBatch } from "./useBatch";
 import { useState, type ReactNode } from "react";
-import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, Dices, Lock, Minus, Plus, Scaling, X } from "lucide-react";
 import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
@@ -441,7 +440,7 @@ export function AdvancedRow({ model }: { model: ModelCard | undefined }) {
   const changed = shown.filter(({ param, state }) => state === "active" && changedFieldsNow.includes(`raw.${param.key}`)).length;
   return (
     <Row name={t("create.form.advanced")} summary={changed > 0 ? t("create.form.changedN", { n: changed }) : t("create.form.asModel")}
-      collapsedSummary={firstMissing && t("create.form.help.requiredField" as ParseKeys, { name: firstMissing.label })} changed={changed > 0}>
+      collapsedSummary={firstMissing && t("create.form.help.requiredField", { name: firstMissing.label })} changed={changed > 0}>
       <div className="cr-label">{t("create.form.advanced")} <Hint text={t("create.form.hint.advanced")} /></div>
       {shown.map((entry) => <Param key={model.id + ":" + entry.param.key} model={model} {...entry} />)}
     </Row>

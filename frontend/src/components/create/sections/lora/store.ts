@@ -116,7 +116,7 @@ export const useLora = create<State>((set, get) => ({
     if (speedOf(asset.id)) return { key: "lora.speed.managed" };
     const { models, modelId } = useCreate.getState();
     const model = models.find((card) => card.id === modelId);
-    if (model && stops(fitOf(model, asset.family))) {
+    if (model && stops(fitOf(model, asset.family, asset.also_fits))) {
       return model.caps.lora
         ? { key: "lora.reason.wrongFamily", values: { base: asset.base || asset.family || "", model: model.name } }
         : { key: "lora.reason.unsupported", values: { model: model.name } };
@@ -124,7 +124,7 @@ export const useLora = create<State>((set, get) => ({
     const recent = [asset.id, ...get().recent.filter((id) => id !== asset.id)].slice(0, RECENT_KEPT);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (problem) { console.warn("[lora] the recent LoRAs were not kept:", problem); }
     const family = useFamilies.getState().overview?.families.find((one) => one.id === asset.family);
-    set((state) => ({ recent, entries: state.entries.some((entry) => entry.asset === asset.id) ? state.entries : [...state.entries, entryOf(asset, recommendedWeight(asset, family?.lora_weight))] }));
+    set((state) => ({ recent, entries: state.entries.some((entry) => entry.asset === asset.id) ? state.entries : [...state.entries, entryOf(asset, recommendedWeight(asset, family?.lora_weight, model?.family))] }));
     return null;
   },
   toggle: (id) => set((state) => ({ entries: patch(state.entries, id, (entry) => ({ ...entry, enabled: !entry.enabled, autoOff: false })) })),

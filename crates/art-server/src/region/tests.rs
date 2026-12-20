@@ -232,7 +232,7 @@ fn only_pixels_outside_the_permitted_area_must_be_preserved() {
     let mask = mask(32, 20, |x, _| x >= 16);
     let source = Pixels::filled(32, 20, 4, 0);
     let mut edit = source.clone();
-    for row in edit.data.chunks_exact_mut(32 * 4) {
+    for row in edit.data.as_chunks_mut::<{ 32 * 4 }>().0 {
         row[16 * 4..].fill(255);
     }
     assert!(untouched_outside(&source, &edit, &mask).unwrap().passed);

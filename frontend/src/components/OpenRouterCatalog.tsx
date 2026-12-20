@@ -10,7 +10,6 @@ function restriction(reason?: string | null) {
     case "noApi": return "cloudList.noApi";
     case "vector": return "cloudList.vector";
     case "noPrompt": return "cloudList.noPrompt";
-    case "noPrice": return "cloudList.noPrice";
     default: return "cloudList.unsupported";
   }
 }
@@ -31,11 +30,11 @@ export default function OpenRouterCatalog({ onAssistant }: { onAssistant?: () =>
   }, [attempt]);
   const forms = sortCloudModels(snapshot?.models ?? []);
   const shown = forms.filter(m => (m.name + " " + m.model).toLowerCase().includes(query.trim().toLowerCase()));
-  const priced = forms.filter(m => !m.display_only_reason).length;
+  const available = forms.filter(m => !m.display_only_reason && !m.restriction).length;
   return <section className="mt-3 space-y-2 text-xs">
     <div className="flex flex-wrap items-center gap-2">
       <span role="status" className="flex-1 basis-48">
-        {busy ? t("cloudList.loading") : snapshot && t("cloudList.status", { total: forms.length, priced })}
+        {busy ? t("cloudList.loading") : snapshot && t("cloudList.status", { total: forms.length, available })}
       </span>
       <button type="button" className="cr-chip cr-small" disabled={busy || snapshot?.offline}
         onClick={() => { setBusy(true); setFailed(false); setAttempt(a => a + 1); }}>
@@ -61,7 +60,7 @@ export default function OpenRouterCatalog({ onAssistant }: { onAssistant?: () =>
               </div>)}
             </div>
           </details>
-          <p className="mt-1 text-[11px] text-[var(--color-muted)]">{m.display_only_reason ? t(restriction(m.restriction)) : t("cloudList.priced")}</p>
+          {(m.display_only_reason || m.restriction) && <p className="mt-1 text-[11px] text-[var(--color-muted)]">{t(restriction(m.restriction))}</p>}
         </li>)}
         {!shown.length && <li className="py-2">{t("cloudList.none")}</li>}
       </ul>

@@ -6,6 +6,7 @@
 /// A family of the program and its names on the sites.
 pub(crate) struct Family {
     pub(crate) id: &'static str,
+    pub(crate) name: &'static str,
     /// Values of Civitai's `baseModel` (its `/api/v1/enums` `BaseModel`).
     pub(crate) civitai: Vec<&'static str>,
     /// The original repository on Hugging Face, the target of `base_model:` tags.
@@ -13,7 +14,11 @@ pub(crate) struct Family {
 }
 
 fn all() -> impl Iterator<Item = Family> {
-    crate::families::doc().families.iter().map(|family| Family { id: &family.id, civitai: family.base.civitai.iter().map(String::as_str).collect(), hf: &family.base.hf })
+    crate::families::doc().families.iter().map(|family| Family { id: &family.id, name: &family.name, civitai: family.base.civitai.iter().map(String::as_str).collect(), hf: &family.base.hf })
+}
+
+pub(crate) fn name_only_families() -> Vec<&'static str> {
+    all().filter(|family| family.civitai.is_empty()).map(|family| family.id).collect()
 }
 
 pub(crate) fn is_family(id: &str) -> bool {
@@ -29,8 +34,15 @@ pub(crate) fn of_civitai(base: &str) -> Option<&'static str> {
     all().find(|family| family.civitai.contains(&base)).map(|family| family.id)
 }
 
+// HF redirects the old repository URL, but its filter matches the new tag only.
+// Keep both forms readable without rewriting an already signed family document.
+pub(crate) const PRUNA_REPO: &str = "PrunaAI/P-Image-OSS";
+
 /// The family of a Hugging Face repository named as a base.
 pub(crate) fn of_hf(repo: &str) -> Option<&'static str> {
+    if repo.eq_ignore_ascii_case(PRUNA_REPO) {
+        return family("p-h3-image").map(|item| item.id);
+    }
     all().find(|family| family.hf.eq_ignore_ascii_case(repo)).map(|family| family.id)
 }
 

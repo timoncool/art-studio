@@ -116,6 +116,14 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
   const picks = usePicks((s) => s.picks);
   const seen = shownJob(install.status?.active, aside);
   const batch = picksSum(picks.filter(ofPage(entry)), free);
+  const requested = useModels(s => s.opened?.focusFiles);
+  const [showAll, setShowAll] = useState(false);
+  const selectedFiles = requested ? version.files.filter(file => requested.includes(file.name)) : [];
+  const exact = !!requested?.length && selectedFiles.length === requested.length;
+  const files = exact && !showAll ? selectedFiles : version.files;
+  const selectable = selectedFiles.filter(file => fileVerdict(file, source) === "ready" &&
+    !picks.some(one => one.key === fileKey(entry.source, entry.id, version.id, file.name)));
+  const allAvailable = selectedFiles.every(file => file.installed || fileVerdict(file, source) === "ready");
 
   const toCreate = (example: Example) => {
     cancelExampleDownload();
@@ -192,7 +200,16 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
       <div className="md-right">
         <section className="md-block">
           <span className="md-kick">{t("models.page.download")}</span>
-          {version.files.map((file) => {
+          {requested && !exact && <p className="md-quiet" role="status">{t("editions.changed")}</p>}
+          {exact && selectedFiles.length < version.files.length && <button type="button" className="md-btn"
+            aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+            {t(showAll ? "editions.only" : "editions.all")}
+          </button>}
+          {exact && selectedFiles.length > 1 && allAvailable && selectable.length > 0 &&
+            <button type="button" className="md-btn" onClick={() => {
+              for (const file of selectable) usePicks.getState().toggleFile(entry, version.id, file);
+            }}>{t("editions.selectParts", { n: selectable.length })}</button>}
+          {files.map((file) => {
             const id = fileJobId({ source: entry.source, entry: entry.id, version: version.id, file: file.name });
             const job = seen && seen.ids.includes(id) ? seen : null;
             const row = waiting.find((one) => fileJobId(one.ask) === id);

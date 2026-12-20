@@ -48,7 +48,7 @@ function savedFilters(): Record<string, unknown> {
   return kept && typeof kept === "object" ? (kept as Record<string, unknown>) : {};
 }
 
-export type Opened = { source: string; id: string };
+export type Opened = { source: string; id: string; preferredVersion?: string; focusFiles?: string[] };
 type Phase = "idle" | "loading" | "ready" | "failed";
 
 type State = {
@@ -370,7 +370,10 @@ export const useModels = create<State>((set, get) => {
       set({ opened, entry: null, entryPhase: "loading", entryProblem: null, rereadProblem: null, version: null, installing: null });
       try {
         const entry = await catalog.entry(opened.source, opened.id, adultFor(state, opened.source));
-        if (mine === entryAsk) set((now) => ({ entry, entryPhase: "ready", version: entry.versions[0]?.id ?? null, ...learned(now, entry) }));
+        if (mine === entryAsk) {
+          const version = entry.versions.find(v => v.id === opened.preferredVersion) ?? entry.versions[0];
+          set((now) => ({ entry, entryPhase: "ready", version: version?.id ?? null, ...learned(now, entry) }));
+        }
       } catch (problem) {
         if (mine === entryAsk) set({ entryPhase: "failed", entryProblem: failureView(problem) });
       }

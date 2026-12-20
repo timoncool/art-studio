@@ -1,0 +1,57 @@
+name: Error (Español)
+description: ¿Qué ha ocurrido? · Art Studio
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: El texto será público en GitHub. No incluyas claves ni datos personales.
+- type: textarea
+  id: what
+  attributes:
+    label: ¿Qué ha ocurrido?
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Pasos para reproducirlo
+- type: textarea
+  id: expected
+  attributes:
+    label: ¿Qué esperabas?
+- type: input
+  id: version
+  attributes:
+    label: Versión de Art Studio
+- type: dropdown
+  id: package
+  attributes:
+    label: Sistema y paquete
+    options:
+    - Windows — .exe
+    - Windows — .zip
+    - macOS — .dmg
+    - Linux — AppImage
+    - Linux — .deb
+    - …
+- type: input
+  id: os
+  attributes:
+    label: Versión del sistema
+- type: input
+  id: gpu
+  attributes:
+    label: Tarjeta gráfica y controlador
+- type: input
+  id: model
+  attributes:
+    label: Modelo
+- type: textarea
+  id: log
+  attributes:
+    label: Registro de diagnóstico
+- type: textarea
+  id: attachments
+  attributes:
+    label: Capturas o archivos

@@ -317,7 +317,7 @@ async fn live_inpaint_cutout_composite() {
     assert_eq!(done["result"]["status"], "accepted");
     let id = done["result"]["work"].as_str().unwrap();
     assert_ne!(id, parent);
-    let output = crate::library::open_picture(&state.library.image(id).unwrap()).unwrap();
+    let output = crate::library::open_picture(state.library.image(id).unwrap()).unwrap();
     let mut out = std::fs::File::create_new(dir.join("result.png")).unwrap();
     output.write_to(&mut out, image::ImageFormat::Png).unwrap();
 }

@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
+import { acceptsSeed } from "../../create/cloudChoices";
 import { MAX_SEED } from "../../create/form/seed";
 import type { Area } from "./regionApi";
 import { areaForModel, DEFAULT_AREA, initialState, MAX_BAND, MAX_CONTEXT_PADDING, patchSizes, regionMethod, regionSampling, type Draft } from "./regionState";
@@ -19,7 +20,8 @@ export default function RegionSettings({ model, draft, change }: {
   const sampling = regionSampling(model, draft);
   const steps = sampling.steps ?? model.defaults.steps;
   const method = regionMethod(model.caps);
-  const strengthLabel = t(method === "reference_only" ? "canvasRegion.opacity" : "canvasRegion.strength");
+  const remote = model.place === "cloud";
+  const strengthLabel = t(remote || method === "reference_only" ? "canvasRegion.opacity" : "canvasRegion.strength");
   const max = method === "img2img" ? model.caps.max_refine_strength ?? 1 : 1;
   const strength = Math.min(draft.strength, max);
   const padding = area.context_padding ?? 0;
@@ -30,7 +32,7 @@ export default function RegionSettings({ model, draft, change }: {
     }
   };
   const size = area.target_long_side ?? sizes.native;
-  const summary = `${size} ${t("create.pixelUnit")} · ${t("create.stepsN", { count: steps })}`;
+  const summary = remote ? "OpenRouter · " + (area.target_long_side != null ? size + " " + t("create.pixelUnit") : t("canvasRegion.context.auto")) : `${size} ${t("create.pixelUnit")} · ${t("create.stepsN", { count: steps })}`;
   const number = (key: "steps" | "guidance" | "seed", label: string, fallback: number | undefined,
     min: number, max: number, step: number | "any" = 1) => (
     <label>{label}
@@ -50,7 +52,7 @@ export default function RegionSettings({ model, draft, change }: {
       <SlidersHorizontal size={15} aria-hidden />{summary}<ChevronDown size={14} aria-hidden />
     </button>
     <div className="region-settings" id={id} hidden={!open}>
-      <label className="region-resolution" title={t("canvasRegion.resolutionHint")}>
+      {(!remote || sizes.sides.length > 0) && <label className="region-resolution" title={t("canvasRegion.resolutionHint")}>
         {t("canvasRegion.resolution")}
         <select value={area.target_long_side ?? ""} aria-label={t("canvasRegion.resolution")}
           aria-description={t("canvasRegion.resolutionHint")} onChange={({ currentTarget: field }) => {
@@ -59,14 +61,14 @@ export default function RegionSettings({ model, draft, change }: {
             else delete next.target_long_side;
             change({ area: next });
           }}>
-          <option value="">{t("canvasRegion.context.auto")} · {sizes.native} {t("create.pixelUnit")}</option>
+          <option value="">{t("canvasRegion.context.auto")}{!remote && <> · {sizes.native} {t("create.pixelUnit")}</>}</option>
           {sizes.sides.map(side => <option key={side} value={side}>{side} {t("create.pixelUnit")}</option>)}
         </select>
-      </label>
-      {number("steps", t("create.steps"), model.defaults.steps, 1, Math.max(50, model.defaults.steps * 3))}
-      {model.defaults.guidance != null && number("guidance", t("create.form.guidance"), model.defaults.guidance,
+      </label>}
+      {!remote && number("steps", t("create.steps"), model.defaults.steps, 1, Math.max(50, model.defaults.steps * 3))}
+      {!remote && model.defaults.guidance != null && number("guidance", t("create.form.guidance"), model.defaults.guidance,
         Math.min(1, model.defaults.guidance), Math.max(20, model.defaults.guidance), "any")}
-      {number("seed", t("create.seed"), undefined, 0, MAX_SEED)}
+      {acceptsSeed(model) && number("seed", t("create.seed"), undefined, 0, MAX_SEED)}
       <label className="region-strength">{strengthLabel}
         <span><input type="range" min={0.01} max={max} step={0.01} value={strength}
           onChange={(event) => change({ strength: event.currentTarget.valueAsNumber })} />

@@ -1,3 +1,5 @@
+import { recommendedEdit, recommendedWeight } from "../src/components/create/sections/lora/logic";
+import { readFileSync } from "node:fs";
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,6 +63,96 @@ describe("explicit short-step LoRA profiles", () => {
   const user = lora("user", turbo.family);
   const base: Recipe = { model: turbo.id, prompt: "scene", steps: 11, guidance: 2, sampler: "heun", scheduler: "discrete", raw: { attention: "auto" } };
 
+  it("only advertises optional accelerators with matching exact content in the source catalogue", () => {
+    const catalog = JSON.parse(readFileSync("../distribution/components-src/models.json", "utf8")) as {
+      files: { id: string; bytes: number; sha256: string; role: string }[];
+      families: { id: string; extras?: { file: string; default: boolean }[] }[];
+    };
+    for (const family of catalog.families) {
+      for (const item of profilesFor({ ...turbo, family: family.id })) {
+        const files = catalog.files.filter(file => file.id === item.component);
+        expect(files).toHaveLength(1);
+        expect(files[0]).toMatchObject({ bytes: item.bytes, sha256: item.sha256, role: "lora" });
+        expect(family.extras).toContainEqual({ file: item.component, default: false });
+      }
+    }
+    const ph = { ...turbo, id: "ph", family: "p-h3-image" };
+    const [profile] = profilesFor(ph);
+    expect(profile.steps).toBe(2);
+    const asset = { ...lora(profile.asset, ph.family), bytes: profile.bytes, sha256: profile.sha256 };
+    const recipe = { ...base, model: ph.id };
+    expect(withSpeed(recipe, ph, { model: ph.id, profile }, [asset])).toMatchObject({ steps: 2, guidance: 1, scheduler: "simple", sampler: "euler" });
+    expect(restriction(ph.family, ph.defaults, "refine", false)).toBeTruthy();
+    expect(restriction("qwen-image-21-uncensored", ph.defaults, "refine", false)).toBeNull();
+    expect(restriction("qwen-image-21-uncensored", ph.defaults, "upscale", false)).toBeTruthy();
+  });
+
+  it("recalls a custom recipe with an accelerator as-is, without applying a second preset", () => {
+    const custom = { ...base, loras: [{ asset: adapter.id, weight: 0.75 }] };
+    useLora.getState().recall(custom, [adapter]);
+    expect(useLora.getState().speed).toBeNull();
+    expect(problemsOf(turbo, [section]).some(issue => issue.blocks)).toBe(false);
+    expect(contributed(base, turbo, [section])).toEqual(custom);
+    useLora.setState({ speed: { model: turbo.id, profile: p } });
+    expect(problemsOf(turbo, [section]).some(issue => issue.blocks)).toBe(true);
+  });
+
+  it("uses the tested Fine Manga weight only on Krea Turbo for the exact file", () => {
+    const family = "krea2-turbo";
+    const sketch = { ...lora("sketch", family), sha256: "142c40804923d419003de9eea0b7e2fd8a8ca69e0e85011f582cb454255e8301" };
+    expect(recommendedWeight(sketch, 1.5, family)).toBe(0.4);
+    expect(recommendedWeight({ ...sketch, sha256: "different" }, 1.5, family)).toBe(1.5);
+    expect(recommendedWeight(sketch, 1.5, "krea2")).toBe(1.5);
+  });
+
+  it("offers the two-step IDM edit recipe only for the matching Fibo adapter", () => {
+    const fibo = model("fibo", "fibo2-edit-turbo");
+    const idm = { ...lora("idm", fibo.family), bytes: 538811072, sha256: "115e574e040a9cd61a5646c84678010ae4142f4929bfbc51314bb2b652d61a45" };
+    expect(recommendedEdit(idm, fibo)).toEqual({ steps: "2", guidance: "1" });
+    expect(recommendedEdit(idm, turbo)).toBeNull();
+    expect(recommendedEdit({ ...idm, sha256: "other" }, fibo)).toBeNull();
+    expect(recommendedEdit(undefined, fibo)).toBeNull();
+  });
+
+  it("keeps dataset tags out of prompts, even on recall, and respects per-file compatibility", () => {
+    const ph = model("ph", "p-h3-image");
+    const h3 = { ...lora("style-h3", "minimax-h3-image"), sha256: "1ff65dc8e810abfc282c7dcbfb60906645e7ce5756c7af62ed2998ba21f87186", also_fits: [ph.family],
+      triggers: [{ from: "header", word: "unrelated caption" }, { from: "sidecar", word: "activate" }] };
+    useCreate.setState({ models: [ph], modelId: ph.id });
+    useLora.setState({ assets: [h3] });
+    expect(useLora.getState().add({ ...h3, also_fits: [] })?.key).toBe("lora.reason.wrongFamily");
+    expect(useLora.getState().add(h3)).toBeNull();
+    const message = { model: ph.id, prompt: "lighthouse" };
+    const sent = contributed(message, ph, [section]);
+    expect(sent.prompt).toBe("lighthouse, activate");
+    expect(sent.loras?.[0].weight).toBe(0.9);
+    useLora.getState().recall(sent, [h3]);
+    expect(problemsOf(ph, [section]).some(issue => issue.blocks)).toBe(false);
+    expect(contributed(sent, ph, [section])).toEqual(sent);
+    expect(problemsOf(turbo, [section]).some(issue => issue.blocks)).toBe(true);
+  });
+
+  it("uses Omni Turbo at four or eight steps for creation and editing, without changing the base model", () => {
+    const omni = { ...turbo, id: "omni", family: "qwen-image-21-uncensored" };
+    const options = profilesFor(omni);
+    expect(options.map(item => item.steps)).toEqual([4, 8]);
+    for (const profile of options) {
+      const adapter = { ...lora(profile.asset, profile.family), sha256: profile.sha256, bytes: profile.bytes };
+      const speed = { model: omni.id, profile };
+      const recipe = { ...base, model: omni.id, steps: 35, guidance: 5 };
+      for (const operation of ["create", "edit", "refine"] as const) {
+        expect(withSpeed({ ...recipe, operation }, omni, speed, [adapter])).toMatchObject({
+          operation, steps: profile.steps, guidance: 1, sampler: "euler", scheduler: "simple",
+          loras: [{ asset: profile.asset, weight: 1 }],
+        });
+      }
+      expect(withSpeed(recipe, omni, null, [adapter])).toBe(recipe);
+      expect(withSpeed(recipe, omni, speed, [{ ...adapter, family: "qwen-image-21" }])).toBe(recipe);
+      expect(withSpeed({ ...recipe, operation: "upscale" }, omni, speed, [adapter]).loras).toBeUndefined();
+    }
+    expect(profilesFor({ ...omni, family: "qwen-image-21" })).toEqual([]);
+  });
+
   it("matches the pinned bytes and SHA, not names, family hints, or a truncated digest", () => {
     expect(profilesFor(turbo).map((one) => one.component)).toEqual(["image-lora-krea2-turbo-3step", "image-lora-krea2-turbo-4step"]);
     expect(profilesFor(moss).map((one) => one.component)).toEqual(["image-lora-moss-sft-3step", "image-lora-moss-sft-4step"]);
@@ -95,15 +187,15 @@ describe("explicit short-step LoRA profiles", () => {
 
   it("keeps editing, comparison and larger MOSS canvases out of these recipes", () => {
     const large = { width: 1536, height: 1024 };
-    expect(restriction(moss.family, large, false, false)).toBe("lora.speed.size");
-    expect(restriction(turbo.family, large, false, false)).toBeNull();
-    expect(restriction(turbo.family, large, true, false)).toBeTruthy();
-    expect(restriction(turbo.family, large, false, true)).toBeTruthy();
+    expect(restriction(moss.family, large, null, false)).toBe("lora.speed.size");
+    expect(restriction(turbo.family, large, null, false)).toBeNull();
+    expect(restriction(turbo.family, large, "refine", false)).toBeTruthy();
+    expect(restriction(turbo.family, large, null, true)).toBeTruthy();
     const editing = { ...base, operation: "fill" as const };
     expect(withSpeed(editing, turbo, { model: turbo.id, profile: p }, [adapter])).toBe(editing);
   });
 
-  it("only asks for the selected profile and waits for explicit confirmation before downloading", async () => {
+  it("downloads only the selected public profile in one click without enabling it", async () => {
     const status = vi.spyOn(api, "setupStatus").mockResolvedValue({
       ready: true, updates: [], downloadPending: 0, driverOk: true, llamaBuild: "", llamaNote: null,
       modelsDir: "models", freeBytes: 2_000_000_000, active: null,
@@ -122,10 +214,8 @@ describe("explicit short-step LoRA profiles", () => {
       await act(async () => root.render(createElement(SpeedMode, { model: turbo })));
       expect(download).not.toHaveBeenCalled();
       await act(async () => host.querySelectorAll<HTMLButtonElement>('[role="group"] button')[2].click());
-      expect(download).not.toHaveBeenCalled();
-      expect(document.body.textContent).toContain(otherP.component);
-      const buttons = document.querySelectorAll<HTMLButtonElement>('[aria-modal="true"] button');
-      await act(async () => buttons[buttons.length - 1].click());
+      expect(document.querySelector('[aria-modal="true"]')).toBeNull();
+      expect(download).toHaveBeenCalledTimes(1);
       expect(download).toHaveBeenCalledWith([otherP.component]);
       expect(useLora.getState().speed).toBeNull();
     } finally {

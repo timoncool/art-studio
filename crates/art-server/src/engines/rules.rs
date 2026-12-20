@@ -16,7 +16,7 @@ const MIB: u64 = 1 << 20;
 pub(crate) const DEFAULT_RESERVE: u64 = 2048 * MIB;
 pub(crate) const RESERVE_MB: std::ops::RangeInclusive<u64> = 512..=16_384;
 pub(crate) const LIMIT_MB: std::ops::RangeInclusive<u64> = 1024..=1_048_576;
-pub(crate) const DEFAULT_IDLE: Duration = Duration::from_secs(600);
+pub(crate) const DEFAULT_IDLE: Duration = Duration::ZERO;
 pub(crate) const IDLE_SECONDS: std::ops::RangeInclusive<u64> = 60..=86_400;
 /// Free memory of the computer a card that shares it must leave to everything else.
 pub(crate) const SHARED_RAM_RESERVE: u64 = 4096 * MIB;
@@ -112,7 +112,7 @@ pub(crate) fn is_value(key: &str, value: &str) -> Option<bool> {
         "memory_mode" => Mode::parse(value).is_some(),
         "vram_reserve_mb" => value.parse::<u64>().is_ok_and(|megabytes| RESERVE_MB.contains(&megabytes)),
         "vram_limit_mb" => number(&LIMIT_MB),
-        "idle_unload_seconds" => number(&IDLE_SECONDS),
+        "idle_unload_seconds" => value == "queue" || number(&IDLE_SECONDS),
         "pin_model" => matches!(value, "on" | "off"),
         "weights" => matches!(value, "quant" | "full"),
         _ => return None,
@@ -171,7 +171,10 @@ mod tests {
         let rules = of(&json!({}));
         assert_eq!(rules, Rules::default());
         assert_eq!(rules.reserve_bytes, 2 << 30, "free memory minus 2 GiB");
-        assert_eq!(rules.idle, Some(Duration::from_secs(600)));
+        assert_eq!(rules.idle, Some(Duration::ZERO));
+        assert_eq!(is_value("idle_unload_seconds", "queue"), Some(true));
+        assert_eq!(of(&json!({ "idle_unload_seconds": "queue" })).idle, Some(Duration::ZERO));
+        assert_eq!(of(&json!({ "idle_unload_seconds": "600" })).idle, Some(Duration::from_secs(600)));
         assert_eq!(rules.mode, Mode::Ram);
         assert_eq!(of(&json!({"memory_mode": "auto"})).mode, Mode::Auto);
     }

@@ -136,27 +136,32 @@ fn tool_json(id: Value, value: Value) -> Response {
     }
 }
 
-const MAX_PIPELINE_STRUCTURED_BYTES: usize = 3 * 1024 * 1024;
+const MAX_STRUCTURED_BYTES: usize = 3 * 1024 * 1024;
 
 fn tool_json_for(name: &str, id: Value, value: Value) -> Response {
-    if !matches!(name, "pipeline_create" | "pipeline_get" | "pipeline_update") {
-        return tool_json(id, value);
-    }
+    // Catalogues and complete recipes can exceed the readable text limit. Preserve
+    // the bounded JSON just as for pipeline definitions, without expanding free-form lists.
+    let subject = match name {
+        "pipeline_create" | "pipeline_get" | "pipeline_update" => "Pipeline definition",
+        "image_models" | "models_list" | "cloud_models" | "cloud_models_refresh" => "Model catalogue",
+        "work_get" => "Work",
+        _ => return tool_json(id, value),
+    };
     let compact = match serde_json::to_string(&value) {
         Ok(text) => text,
-        Err(error) => return tool_result(id, format!("Could not encode pipeline definition: {error}"), None, true),
+        Err(error) => return tool_result(id, format!("Could not encode {subject}: {error}"), None, true),
     };
-    if compact.len() > MAX_PIPELINE_STRUCTURED_BYTES {
+    if compact.len() > MAX_STRUCTURED_BYTES {
         return tool_result(
             id,
-            format!("Pipeline definition exceeds the structured result limit of {MAX_PIPELINE_STRUCTURED_BYTES} bytes."),
+            format!("{subject} exceeds the structured result limit of {MAX_STRUCTURED_BYTES} bytes."),
             None,
             true,
         );
     }
     let text = match serde_json::to_string_pretty(&value) {
         Ok(text) => text,
-        Err(error) => return tool_result(id, format!("Could not encode pipeline definition: {error}"), None, true),
+        Err(error) => return tool_result(id, format!("Could not encode {subject}: {error}"), None, true),
     };
     tool_result(id, cut(text), Some(value), false)
 }
@@ -445,6 +450,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn catalogue_and_recipe_are_complete_even_for_long_responses() {
+        let value = json!({"items": ["雪".repeat(LIMIT), "last"]});
+        for name in ["models_list", "image_models", "cloud_models", "cloud_models_refresh", "work_get"] {
+            let response = decoded_response(tool_json_for(name, json!(19), value.clone())).await;
+            assert_eq!(response["result"]["isError"], false);
+            assert_eq!(response["result"]["structuredContent"], value);
+            assert!(!response["result"]["content"][0]["text"].as_str().unwrap().contains("last"));
+        }
+    }
+
+    #[tokio::test]
     async fn pipeline_json_keeps_complete_structure_when_only_readable_text_is_cut() {
         let value = json!({
             "id": "pipeline-a",
@@ -470,12 +486,12 @@ mod tests {
     async fn pipeline_json_has_an_inclusive_compact_byte_limit() {
         let empty = json!({"payload": ""});
         let overhead = serde_json::to_string(&empty).unwrap().len();
-        let value = json!({"payload": "x".repeat(MAX_PIPELINE_STRUCTURED_BYTES - overhead)});
-        assert_eq!(serde_json::to_string(&value).unwrap().len(), MAX_PIPELINE_STRUCTURED_BYTES);
+        let value = json!({"payload": "x".repeat(MAX_STRUCTURED_BYTES - overhead)});
+        assert_eq!(serde_json::to_string(&value).unwrap().len(), MAX_STRUCTURED_BYTES);
         let response = decoded_response(tool_json_for("pipeline_get", json!(18), value.clone())).await;
         assert_eq!(response["result"]["isError"], false);
         assert_eq!(response["result"]["structuredContent"], value);
-        let too_large = json!({"payload": "x".repeat(MAX_PIPELINE_STRUCTURED_BYTES - overhead + 1)});
+        let too_large = json!({"payload": "x".repeat(MAX_STRUCTURED_BYTES - overhead + 1)});
         let refused = decoded_response(tool_json_for("pipeline_get", json!(19), too_large)).await;
         assert_eq!(refused["id"], 19);
         assert_eq!(refused["result"]["isError"], true);

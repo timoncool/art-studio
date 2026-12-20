@@ -504,14 +504,25 @@ pub(crate) fn search_url(query: &Query) -> Result<Url, CatalogError> {
     if let Some(period) = query.period {
         params.push(("period", period_word(period).to_string()));
     }
-    if let Some(text) = query.text.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
+    // Civitai has a single text query, not an OR of names. Keep its baseModels
+    // filter exact; a missing base is not proof of compatibility with a sibling.
+    let text = query.text.as_deref().unwrap_or_default().trim();
+    let by_name = match query.families.as_slice() {
+        [id] => families::family(id).filter(|family| family.civitai.is_empty()),
+        _ => None,
+    };
+    if let Some(family) = &by_name {
+        let name = family.name;
+        let term = if text.to_lowercase().contains(&name.to_lowercase()) { text.to_string() } else { format!("{name} {text}").trim_end().to_owned() };
+        params.push(("query", term));
+    } else if !text.is_empty() {
         params.push(("query", text.to_string()));
     }
     if let Some(kind) = query.kind {
         params.extend(types(kind).iter().map(|word| ("types", word.to_string())));
     }
     let bases: Vec<&str> = query.families.iter().filter_map(|id| families::family(id)).flat_map(|family| family.civitai).collect();
-    if !query.families.is_empty() && bases.is_empty() {
+    if by_name.is_none() && !query.families.is_empty() && bases.is_empty() {
         return Err(CatalogError::UnsupportedFilter { source: ID.into(), filter: format!("family {}", query.families.join(",")) });
     }
     params.extend(bases.into_iter().map(|base| ("baseModels", base.to_string())));
@@ -776,7 +787,25 @@ mod tests {
         assert!(!url.contains("nsfw"), "without the switch the request is as the API answers by default: {url}");
         let adult = search_url(&Query { adult: true, ..Query::default() }).unwrap().to_string();
         assert!(adult.contains("nsfw=true"), "{adult}");
-        let none = search_url(&Query { families: vec!["qwen-image-21-turbo".into()], ..Query::default() }).unwrap_err();
+    }
+
+    #[test]
+    fn missing_civitai_base_uses_one_name_query_without_claiming_compatibility() {
+        assert!(families::name_only_families().contains(&"p-h3-image"));
+        for (id, text, expected) in [
+            ("p-h3-image", "", "P-H3-Image"),
+            ("p-h3-image", "  ink & oil ", "P-H3-Image ink & oil"),
+            ("p-h3-image", "p-h3-image", "p-h3-image"),
+            ("qwen-image-21-turbo", "", "Qwen-Image 2.1 Turbo"),
+        ] {
+            let url = search_url(&Query { families: vec![id.into()], text: Some(text.into()), kind: Some(Kind::Lora), cursor: Some("next".into()), ..Query::default() }).unwrap();
+            let params = url.query_pairs().collect::<Vec<_>>();
+            assert_eq!(params.iter().filter(|(k, _)| k == "query").map(|(_, v)| v.as_ref()).collect::<Vec<_>>(), [expected]);
+            assert!(!params.iter().any(|(k, _)| k == "baseModels"));
+            assert!(params.iter().any(|(k, v)| k == "types" && v == "LORA"));
+            assert!(params.iter().any(|(k, v)| k == "cursor" && v == "next"));
+        }
+        let none = search_url(&Query { families: vec!["unknown".into()], ..Query::default() }).unwrap_err();
         assert_eq!(none.code(), "unsupported_filter");
     }
 

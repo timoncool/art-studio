@@ -121,7 +121,7 @@ fn infer(root: &Path, device: &DeviceSettings, width: usize, height: usize, rgb:
     })?;
     let (shape, values) = outputs.get("result").ok_or_else(|| VisionError::failed("MI-GAN output name"))?
         .try_extract_tensor::<u8>().map_err(|_| VisionError::failed("MI-GAN output tensor"))?;
-    if &shape[..] != [1, 3, height as i64, width as i64] || values.len() != 3 * width * height {
+    if shape[..] != [1, 3, height as i64, width as i64] || values.len() != 3 * width * height {
         return Err(VisionError::failed("MI-GAN output shape"));
     }
     Ok(values.to_vec())
@@ -195,7 +195,7 @@ mod tests {
             let elapsed = start.elapsed();
             let out = decode(&answer.image_png, "output").unwrap();
             let mut error = 0_u64;
-            for (i, pixel) in out.bytes.chunks_exact(3).enumerate() {
+            for (i, pixel) in out.bytes.as_chunks::<3>().0.iter().enumerate() {
                 if mask[i] == 0 {
                     assert_eq!(pixel, &image[i*3..i*3+3]);
                 } else {

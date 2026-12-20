@@ -2,7 +2,7 @@
  * The width is the header's own, in CSS pixels, so the interface scale narrows it as a smaller window does. */
 export type HeaderLevel = "full" | "compact" | "tight" | "narrow";
 export type Shown = "words" | "icon" | "menu";
-export type HeaderItem = "version" | "layouts" | "monitor" | "news" | "shortcuts" | "help" | "settings";
+export type HeaderItem = "version" | "layouts" | "monitor" | "news" | "help" | "settings";
 
 /** Below this width buttons lose their words. */
 export const COMPACT_BELOW = 1280;
@@ -18,10 +18,10 @@ export function headerLevel(width: number): HeaderLevel {
 }
 
 const PLACES: Record<HeaderLevel, Record<HeaderItem, Shown | null>> = {
-  full: { version: "words", layouts: "words", monitor: "words", news: "icon", shortcuts: "icon", help: "icon", settings: "icon" },
-  compact: { version: null, layouts: "icon", monitor: "icon", news: "icon", shortcuts: "icon", help: "icon", settings: "icon" },
-  tight: { version: null, layouts: "icon", monitor: "icon", news: "icon", shortcuts: "icon", help: "menu", settings: "menu" },
-  narrow: { version: null, layouts: "icon", monitor: "icon", news: "menu", shortcuts: "menu", help: "menu", settings: "menu" },
+  full: { version: "words", layouts: "words", monitor: "words", news: "icon", help: "icon", settings: "icon" },
+  compact: { version: null, layouts: "icon", monitor: "icon", news: "icon", help: "icon", settings: "icon" },
+  tight: { version: null, layouts: "icon", monitor: "icon", news: "icon", help: "menu", settings: "menu" },
+  narrow: { version: null, layouts: "icon", monitor: "icon", news: "menu", help: "menu", settings: "menu" },
 };
 
 /** Where an item of the header is at this level; null: not shown at all. */

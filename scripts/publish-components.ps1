@@ -141,7 +141,7 @@ try {
             if (-not $changed) { continue }
             if ($SkipFetch) { throw "[ERROR] $($entry.Key): $url needs verification; run without -SkipFetch" }
 
-            if ($PinnedModelMetadata) {
+            if ($PinnedModelMetadata -and $file.role -cin 'diffusion','lora') {
                 Confirm-PinnedModel $file $url
                 continue
             }

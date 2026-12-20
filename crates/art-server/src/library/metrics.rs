@@ -458,7 +458,7 @@ impl Library {
     pub(crate) fn detector_similar(&self, id: &str, limit: usize) -> Result<Vec<(String, f32, Option<u8>)>, LibraryError> {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
-        let read = |blob: Vec<u8>| -> Vec<f32> { blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
+        let read = |blob: Vec<u8>| -> Vec<f32> { blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
         let target: Vec<f32> = match conn.query_row("SELECT vector FROM detector_vectors WHERE work_id = ?", [id], |row| row.get::<_, Vec<u8>>(0)) {
             Ok(blob) => read(blob),
             Err(rusqlite::Error::QueryReturnedNoRows) => return Err(LibraryError::NotFound(id.to_string())),

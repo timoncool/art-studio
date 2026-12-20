@@ -286,7 +286,11 @@ pub(crate) fn search_url(query: &Query) -> Result<Url, CatalogError> {
     let unsupported = |filter: &str| CatalogError::UnsupportedFilter { source: ID.into(), filter: filter.into() };
     let family = query.families.first().and_then(|id| {
         // Derivatives reference the original model, not the Comfy packaging used for installation.
-        if id == PREVIEW_FAMILY { Some(PREVIEW_REPO) } else { families::family(id).map(|f| f.hf) }
+        match id.as_str() {
+            PREVIEW_FAMILY => Some(PREVIEW_REPO),
+            "p-h3-image" => Some(families::PRUNA_REPO),
+            _ => families::family(id).map(|f| f.hf),
+        }
     });
     let filters: Vec<String> = match (family, query.kind) {
         (Some(family), Some(Kind::Lora)) => vec![format!("base_model:adapter:{family}")],
@@ -470,6 +474,16 @@ mod tests {
         assert!(file.primary && file.url.ends_with("/NSFW%20Qwen%20Lora.safetensors"), "{}", file.url);
         assert_eq!(entry.card.adult_level, ADULT_LEVEL);
         assert_eq!(entry.versions[0].examples.len(), 1, "the widget's picture is not listed twice");
+    }
+
+    #[test]
+    fn pruna_renamed_its_hf_base_but_old_cards_still_resolve() {
+        for base in ["PrunaAI/P-H3-Image", "PrunaAI/P-Image-OSS"] {
+            assert_eq!(families::of_hf(base), Some("p-h3-image"));
+        }
+        let query = Query { kind: Some(Kind::Lora), families: vec!["p-h3-image".into()], ..Query::default() };
+        let url = search_url(&query).unwrap();
+        assert!(url.query_pairs().any(|(k, v)| k == "filter" && v == "base_model:adapter:PrunaAI/P-Image-OSS"));
     }
 
     #[test]

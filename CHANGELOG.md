@@ -5,17 +5,23 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
-## 2026-12-20 — 0.0.2
+## 2026-12-20 — 1.0.0
 
 ### Changed
 
+- **OpenRouter generation and editing.** Choose local or cloud separately for each stage. The model picker uses the provider’s input schema to show supported controls. For masked edits the studio composites the patch onto your source, keeping pixels outside the mask and blend area intact.
+- **Library and export.** Expand a prompt stack in place, compare two pictures from thumbnails and copy a prompt from the preview. Export by date, folder or search in the original format, PNG, WebP or JPEG. Follow progress in the floating downloads panel.
+- **Finding components.** Search within grouped downloads, change the Hugging Face mirror under Network and manage engine updates under Engines.
+
+- **Queue at a glance.** A slim colour strip marks job status. Long prompts no longer squeeze operation names into vertical text.
+- **Model browser.** The list of families uses the available height. On Civitai, bases without a matching filter can be searched by name.
 - **Seven optional quants and four speed adapters.** The catalogue adds seven optional GGUF choices across Ideogram 4.6, Qwen Image 2.1 / Turbo and MiniMax H3, plus three- and four-step LoRAs for Krea 2 Turbo and MOSS Image SFT. Automatic model selection is unchanged.
 - **Resume from the latest picture.** A fresh window shows the newest available picture. Opening an inpainted result no longer prompts you to reload models. Restore the last mask without running a new job.
 
 - **Random prompts.** Edit `prompts/examples.txt` in the studio data folder, one UTF-8 prompt per line. Rolls read the latest file, without restarting the studio.
 - **Spot removal.** MI-GAN restores the brushed area on a new layer, indicates the first load and keeps pixels outside the brush intact. Undo restores the original stack.
 - **One inspector.** Switch between generation and editing on the right, or detach individual sections. The toolbox has one handle to move or dock it.
-- **One send button.** The pencil picks the current composite without submitting it. The prompt bar keeps its arrow on the same row as the controls.
+- **One send button.** The pencil picks the current composite without submitting it. Generation and inpainting use the same sparkles button.
 - **Live preview.** An open quick editor no longer covers incoming frames while a job is running.
 - **Detector refresh.** A replaced graph or changed preset invalidates stale reports before they reach the library.
 
@@ -23,10 +29,10 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Editing a selection.** The prompt stays below the canvas by default. Undock it to place it over the image, or dock it again without losing keyboard focus.
 - **Selection controls.** Choose Auto, CUDA, CPU or optional Vulkan for supported image encoders. Hover previews stay out of the library; click to select, adjust the outline, recolour it or resize it from a corner.
 - **Spot healing.** Repair small defects from nearby texture on a separate layer with one-step undo.
-- **Local masked edits** preserve thin strokes on refine models and use a marked crop with adjustable result opacity on reference-only generators.
+- **Masked edits.** Adjust crop resolution, padding, feathering, steps and strength. Restore a mask without generating again, or accept the result as a layer and draw the next mask on the edited picture.
 - **Library shortcuts.** Filter by model or tag from a picture, and pick a popular colour without opening the manual colour picker.
 - **Queue cleanup.** Clearing completed generations keeps errors, cancellations and mixed results.
-- **Offline estimates.** Check the standard text-to-image cost when verified local rates are available, without submitting a paid job.
+- **Memory between jobs.** Local models are released when the queue empties by default. Keep a model ready for the next job by choosing a retention interval or pinning it.
 - **Full editor updates** can now arrive independently through the signed component catalogue.
 
 - **Object selection** prefers SAM 2.1 Tiny on CUDA when its complete verified model is installed. Existing EdgeTAM installations continue to work.
@@ -72,6 +78,11 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Report language.** The report form uses the language of its own window, even when another window checks for news.
+- **Complete model list for agents.** MCP returns the full structured catalogue and generation recipe even when the text preview is shortened.
+- **Restoring from the recycle bin.** A new picture with the same filename as a discarded work no longer triggers a false recovery error on every launch.
+- **Image comparison.** The two pictures now show their actual settings in all six interface languages.
+- **Component search.** You can type while the model list loads. The results keep your query.
 - **Generation requests** show immediate feedback and reject duplicate submissions while keeping the queue available after acknowledgement.
 - **Editor panels** no longer squeeze tool settings down to an empty header when a document has many layers. The layer list scrolls independently.
 - **Opening a picture** restores the selected frame and series rather than the first gallery item. A compact gallery closes when a picture is selected.

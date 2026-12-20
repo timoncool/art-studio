@@ -224,6 +224,19 @@ adapter, the builds by `platform` and `accelerator`, the runtimes they need). It
 repository's main branch) or from the address of the setting `families_url`, at start and every six hours, and by
 `POST /families/refresh`.
 
+For clients still on 0.0.1, use the **legacy** signed catalogue (sequence 6). Newer
+catalogues contain roles such as `detector` that this reader rejects. Send
+`POST /engine/select` with the following JSON to the running local instance, then
+`POST /families/refresh`:
+
+```json
+{"key":"families_url","value":"https://raw.githubusercontent.com/timoncool/art-studio/75c2a06a5c2558eb18429393da00532abef1c012/docs/components/1/components.json"}
+```
+
+On upgrading to 1.0.0, set `families_url` back to `"default"` and refresh.
+This is an explicit compatibility channel, not an automatic fallback or a reason to
+replace the default channel on a current installation.
+
 ```
 window / agent
   GET  /families                  families::overview(document, card memory, file lengths and kept hashes, what the engines run)

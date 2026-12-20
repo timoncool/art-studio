@@ -66,3 +66,40 @@ jobs:
           path: |
             ${{ runner.temp }}/art-studio-macos/Art-Studio_*_aarch64.dmg
             ${{ runner.temp }}/art-studio-macos/SHA256SUMS.txt
+      - name: Launch the application from the verified disk image
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=("$RUNNER_TEMP"/art-studio-macos/*.dmg)
+          test "${#dmgs[@]}" -eq 1
+          mount="$(mktemp -d "$RUNNER_TEMP/art-mount.XXXXXXXX")"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${dmgs[0]}"
+          pid=
+          cleanup() {
+            if [[ -n "$pid" ]]; then
+              kill "$pid" 2>/dev/null || true
+              wait "$pid" || true
+            fi
+            hdiutil detach "$mount"
+          }
+          trap cleanup EXIT
+          apps=("$mount"/*.app)
+          test "${#apps[@]}" -eq 1
+          app="${apps[0]}"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          binary="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          executable="$app/Contents/MacOS/$binary"
+          lipo -verify_arch arm64 "$executable"
+          version="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
+          if lsof -nP -iTCP:8798 -sTCP:LISTEN; then exit 1; fi
+          STUDIO_TELEMETRY=0 "$executable" > "$RUNNER_TEMP/art-launch.log" 2>&1 &
+          pid=$!
+          node scripts/check-installed-window.mjs "$executable" "$version" "$RUNNER_TEMP/art-macos-window.jpg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installed-window-arm64-${{ github.sha }}
+          path: ${{ runner.temp }}/art-macos-window.jpg
+          if-no-files-found: error
+          retention-days: 7

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SECTIONS } from "../src/store";
+import { SETTINGS_SECTIONS } from "../src/lib/settingsNav";
 import { listSources } from "./scanHardcoded";
 import { BUILT_IN_COMMANDS } from "../src/lib/mcpBridge";
 
@@ -58,6 +60,16 @@ describe("the window's MCP tools and the page", () => {
     const asked = new Set(windowTools.map((tool) => tool.command));
     expect([...pageCommands].filter((command) => !asked.has(command))).toEqual([]);
     expect(BUILT_IN_COMMANDS.filter((command) => !asked.has(command))).toEqual([]);
+  });
+
+  it("publishes every current workspace and settings destination in MCP", () => {
+    for (const [name, sections] of [["ui_navigate", SECTIONS], ["ui_open_settings", SETTINGS_SECTIONS]] as const) {
+      const start = WINDOW_TOOLS.indexOf(`name: "${name}",`);
+      const block = WINDOW_TOOLS.slice(start, WINDOW_TOOLS.indexOf("call:", start));
+      const choices = block.match(/"enum":\s*(\[[^\]]+\])/);
+      expect(choices, name).not.toBeNull();
+      expect(JSON.parse(choices![1]), name).toEqual(sections);
+    }
   });
 
   it("ui_navigate takes the section it opens", () => {

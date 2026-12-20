@@ -1,0 +1,57 @@
+name: Erro (Português)
+description: O que aconteceu? · Art Studio
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: O texto será público no GitHub. Não inclua chaves nem dados pessoais.
+- type: textarea
+  id: what
+  attributes:
+    label: O que aconteceu?
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Passos para reproduzir
+- type: textarea
+  id: expected
+  attributes:
+    label: O que você esperava?
+- type: input
+  id: version
+  attributes:
+    label: Versão do Art Studio
+- type: dropdown
+  id: package
+  attributes:
+    label: Sistema e pacote
+    options:
+    - Windows — .exe
+    - Windows — .zip
+    - macOS — .dmg
+    - Linux — AppImage
+    - Linux — .deb
+    - …
+- type: input
+  id: os
+  attributes:
+    label: Versão do sistema
+- type: input
+  id: gpu
+  attributes:
+    label: Placa de vídeo e driver
+- type: input
+  id: model
+  attributes:
+    label: Modelo
+- type: textarea
+  id: log
+  attributes:
+    label: Registro de diagnóstico
+- type: textarea
+  id: attachments
+  attributes:
+    label: Capturas de tela ou anexos

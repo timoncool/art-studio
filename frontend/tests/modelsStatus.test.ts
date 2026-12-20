@@ -221,11 +221,12 @@ it("keeps sibling modifications outside install sets without silently expanding 
     .map(id => ({ ...family, id, name: id }));
   const grouped = baseGroups({ ...overview, sets, families });
   expect(grouped.map(group => group.versions.map(v => v.id))).toEqual([
-    ["flux3-klein", "flux3-klein-base"], ["krea2-turbo", "krea2-raw"], ["ideogram4", "ideogram4-6"], ["future"],
+    ["flux3-klein", "flux3-klein-base"], ["krea2-turbo", "krea2-raw"], ["ideogram4"], ["ideogram4-6"], ["future"],
   ]);
   expect(sets[0].families).toEqual(["flux3-klein"]);
   expect(sets[1].families).toEqual(["krea2-turbo"]);
-  expect(grouped[2].sets).toHaveLength(2);
+  expect(grouped[2].sets).toEqual([sets[2]]);
+  expect(grouped[3].sets).toEqual([sets[3]]);
 });
 
 it("distinguishes a partial quant from an installed one and includes auxiliary parts only once", () => {

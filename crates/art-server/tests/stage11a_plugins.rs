@@ -64,7 +64,7 @@ fn local_index(manifest: &Value) -> Value {
 #[tokio::test]
 async fn plugin_rest_and_mcp_share_the_local_registry() {
     let root = tempfile::tempdir().unwrap();
-    let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let key = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let api = build_router(AppState::new(root.path()).with_marketplace_key(&key.pk.to_base64()).unwrap());
     let manifest: Value = serde_json::from_str(ANIMATION).unwrap();
     let index = local_index(&manifest);
@@ -279,7 +279,7 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
     const PLUGIN: &str = "/plugins/animation";
 
     let root = tempfile::tempdir().unwrap();
-    let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let key = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let api = build_router(AppState::new(root.path()).with_marketplace_key(&key.pk.to_base64()).unwrap());
     let manifest: Value = serde_json::from_str(ANIMATION).unwrap();
     let original_index = local_index(&manifest);
@@ -388,7 +388,7 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
         payload(post(&api, REFRESH, stale).await, StatusCode::CONFLICT).await["error"],
         "plugins_index_stale"
     );
-    let wrong_key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let wrong_key = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let forged = signed(&wrong_key, &replacement_index, 4);
     assert_eq!(
         payload(post(&api, REFRESH, forged).await, StatusCode::BAD_REQUEST).await["error"],

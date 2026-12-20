@@ -324,7 +324,7 @@
 .cr-float .cr-panel-head { cursor: grab; }
 .cr-panel-head { display: flex; align-items: center; margin: -8px -8px -8px 0; }
 .cr-model-card { width: 100%; min-height: 56px; justify-content: space-between; }
-.cr-model-card > svg, .cr-model-check { flex: none; }
+.cr-model-card > svg, .cr-model > svg, .cr-model-who > svg { flex: none; }
 .cr-model-check { margin-left:auto; color:var(--color-accent); }
 .cr-model-card .cr-model-text, .cr-model .cr-model-text { overflow-wrap:anywhere; }
 .cr-quant { white-space:nowrap; font-weight:600; }
@@ -340,7 +340,13 @@
 .cr-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .md-tile.cr-pick-tile { cursor: default; }
 .md-tile.cr-cloud-tile { grid-column: 1 / -1; aspect-ratio: auto; content-visibility: visible; }
-.cr-cloud-tile .md-cap { position: relative; padding: 38px 10px 10px; }
+/* Cloud models have no image underneath. Keep both corners fixed on selection. */
+.cr-pick-tile.cr-cloud-tile .md-cap { position: relative; padding: 11px 34px 9px; background: none; }
+.cr-cloud-tile .md-marks { align-items: center; flex-wrap: nowrap; }
+.cr-cloud-tile .md-mark { padding: 0; background: none; justify-content: center; pointer-events: none; color: var(--color-muted); }
+.cr-cloud-tile .md-mark.good { margin-inline-start: auto; color: var(--color-accent); }
+.cr-cloud-tile .cr-pick-acts { width: fit-content; }
+.cr-cloud-tile .cr-pick-main:focus-visible { outline-offset: -3px; }
 .cr-cloud-tile .md-cap b, .cr-cloud-tile .md-cap small { display: block; white-space: normal; overflow-wrap: anywhere; }
 .cr-cloud-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); align-items: center; gap: 8px; font-size: 13px; overflow-wrap: anywhere; color: var(--color-muted); }
 .md-tile.cr-pick-tile.on { outline-color: var(--color-accent); }

@@ -169,6 +169,9 @@ mod tests {
             assert!(eligible(&request, Some("euler")));
             assert_eq!(family_limit("862b312", family), 1);
             assert_eq!(family_limit("3e73864", family), 64);
+            assert_eq!(family_limit("afa86a6", family), 64);
+            assert_eq!(family_limit("afa86a6824994b0cab220ab0807a3165a7229ed0", family), 64);
+            assert_eq!(family_limit("afa86a69", family), 1);
             assert_eq!(family_limit("e018b8b", family), 64);
             assert_eq!(family_limit("e018b8be95450e0a2a3b9a152306e369761b973d", family), 64);
             assert_eq!(family_limit("e018b8b0", family), 1);

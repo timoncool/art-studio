@@ -18,7 +18,7 @@ use crate::library::{self, LibraryError, RandomOrder, RandomPagingError};
 use crate::{models, AppState};
 
 pub(super) fn deps(state: &AppState) -> create::Deps {
-    create::Deps { vision: state.vision.clone(), jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone(), prompts: state.prompts.clone() }
+    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone(), prompts: state.prompts.clone() }
 }
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
@@ -133,7 +133,8 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
     if body.get("kind").and_then(Value::as_str) == Some("region_edit") {
         return super::region_api::repeat(&state, body, project).await;
     }
-    let recipe = match recipe_of(body) {
+    let payment = body.as_object_mut().and_then(|fields| fields.remove("cloud_approval"));
+    let mut recipe = match recipe_of(body) {
         Ok(recipe) => recipe,
         Err(fail) => return fail.into_response(),
     };
@@ -145,12 +146,16 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
             Err(response) => return response,
         }
     }
+    let permits = match super::cloud_generation::approve(&state, &mut recipe, payment).await {
+        Ok(permits) => permits,
+        Err(error) => return error,
+    };
     let prompt = recipe.prompt.clone();
     // Keep the explicitly selected local reviewer available for completed pictures.
     if state.assistant.review_target().is_none() || crate::engines::selection::load_selection(&state.models_root)["image_metrics"] != "on" {
         state.assistant.stop().await;
     }
-    let task = match create::submit_in(&deps(&state), recipe, project.clone(), first).await {
+    let task = match create::submit_authorized(&deps(&state), recipe, project.clone(), first, permits).await {
         Ok(task) => task,
         Err(error) => return refused(&error),
     };

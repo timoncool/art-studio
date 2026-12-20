@@ -562,7 +562,11 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   const patch = useRegion((store) => store.patch);
   const read = () => useRegion.getState().documents[docKey] ?? initialState;
   const report = (error: unknown) => patch(docKey, { error });
-  const models = state.cards ?? [];
+  const cloudEdit = useCreate((s) => s.cloudEdit);
+  const editors = useCreate((s) => s.cloudEditors);
+  const models = cloudEdit && host.tool !== "frame"
+    ? editors.map(({ card }) => card)
+    : (state.cards ?? []).filter(card => card.place !== "cloud");
   const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null);
   const [visionError, setVisionError] = useState<unknown>(null);
   const [objectMask, setObjectMask] = useState<Blob | null>(null);

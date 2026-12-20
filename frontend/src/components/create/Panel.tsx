@@ -29,7 +29,6 @@ import { canSwitchSection, sectionEnabled } from "./form/sectionSwitches";
 import { isTuned } from "./form/settings";
 import SizeMenu from "./form/SizeMenu";
 import CloudOptions from "./form/CloudOptions";
-import RankingSource from "./RankingSource";
 import { useCloudForm } from "./form/useCloudForm";
 import { unavailableKey } from "./modelDownload";
 import type { ModelInstall } from "./useModelInstall";
@@ -266,7 +265,6 @@ export default function Panel({ model, open, install, settingsRequest, editReque
               {model && !model.unavailable && !mode && !gridOn && plan.state === "refused" && !plan.refusal.asset && (
                 <p className="cr-note warn">{t("create.launch.problem.refused", { text: plan.text })}</p>
               )}
-              {cloud && !listOpen && <RankingSource models={[model]} />}
               {cloudRoute && !models.length && <p className="cr-note" role="status">{t("create.cloudControls.none")}</p>}
               {!cloud && !cloudRoute && <ModelFit model={model} install={install} />}
               {listOpen && <ModelPicker key={cloudRoute ? "cloud" : "local"} models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}

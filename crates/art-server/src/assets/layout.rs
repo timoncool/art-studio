@@ -115,7 +115,7 @@ impl Assets {
             let hash: String = Sha256::digest(file.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
             let id = format!("{COMPONENT_ID_PREFIX}{}", id_of(&hash));
             let asset = Asset {
-                id, name, kind: Kind::Other, sub_kind: None, family: None, base: None, file, bytes: meta.len(),
+                id, name, kind: Kind::Other, sub_kind: None, family: None, also_fits: &[], base: None, file, bytes: meta.len(),
                 sha256: String::new(), verified: false, origin: None, triggers: Vec::new(), licence: None,
                 description: None, installed_at: None, sidecar: None, header: None, cover: false,
                 examples: Vec::new(), copies: Vec::new(), problems: Vec::new(),

@@ -37,7 +37,7 @@ async fn invoke_mcp(api: &Router, arguments: Value) -> Value {
 #[tokio::test]
 async fn real_animation_negotiates_and_runs_through_rest_and_mcp() {
     let root = tempfile::tempdir().unwrap();
-    let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let key = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let state = || AppState::new(root.path()).with_marketplace_key(&key.pk.to_base64()).unwrap();
     let api = build_router(state());
     let platform = match std::env::consts::OS {

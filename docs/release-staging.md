@@ -14,7 +14,7 @@ The Unix builders use the host Rust stable toolchain through `RUSTUP_TOOLCHAIN` 
 toolchain is supplied explicitly. Install it for the build host first. Both the workspace
 tests and the Tauri build require their checked-in Cargo lockfiles.
 
-## 2. Stage the Unix artifacts and component inventory
+## 2. Stage the Unix artifacts and select the release contents
 
 - [ ] If the Unix packages came from separate build exports, invoke [`stage-unix-release-assets.mjs`](../scripts/stage-unix-release-assets.mjs) with the recorded paths and version. Use an existing staging directory on a filesystem that supports hard links. These commands use example paths and a fixture version.
 
@@ -25,7 +25,12 @@ tests and the Tauri build require their checked-in Cargo lockfiles.
 
   The script copies the inputs as `Art-Studio-<version>-linux-amd64-experimental.deb`, `Art-Studio-<version>-linux-x86_64-experimental.AppImage`, and `Art-Studio_<version>_aarch64.dmg`. Stage one file per format. Keep any other copy of the same build outside the directory.
 
-- [ ] Place the separately built trainer and Animation archives directly in staging. Create a JSON object with the following nine keys. Each value is the exact basename of its corresponding `.zip` or `.tar.gz` archive. Use a different file for every key.
+For **Art Studio 1.0.0**, training, plug-ins and animation are previews of future sections.
+They are not installable components of this release. Stage exactly the four Windows files, both
+Linux packages and the DMG. The only other file allowed is `SHA256SUMS.txt`. The SDCPP engines
+are distributed separately through the signed catalogue.
+
+For a release **with trainer and Animation archives**, place them directly in staging. Create a JSON object with the following nine keys. Each value is the exact basename of its corresponding `.zip` or `.tar.gz` archive. Use a different file for every key.
 
   | Component | Inventory keys |
   | --- | --- |
@@ -35,6 +40,15 @@ tests and the Tauri build require their checked-in Cargo lockfiles.
   | Animation plugin | `art-plugin-animation/windows-x86_64`, `art-plugin-animation/linux-x86_64`, `art-plugin-animation/macos-aarch64` |
 
 ## 3. Verify the contents and record native evidence
+
+For the desktop release, run both checks on the same directory:
+
+```sh
+node scripts/verify-release-assets.mjs --write-checksums --staging "./candidate staging" --version 1.0.0 --studio-only
+node scripts/verify-release-assets.mjs --check --staging "./candidate staging" --version 1.0.0 --studio-only
+```
+
+For releases with the nine separate archives:
 
 - [ ] Run [`verify-release-assets.mjs`](../scripts/verify-release-assets.mjs) first to write the checksum file and then in read-only mode. Pass the same inventory and version to both commands. The examples use the fixture version.
 

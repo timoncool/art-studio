@@ -196,7 +196,6 @@ impl Localize for CreateError {
 /// What the units of a task need besides their recipe.
 #[derive(Clone)]
 pub(crate) struct Deps {
-    pub(crate) vision: Arc<crate::vision::Vision>,
     pub(crate) jobs: JobQueue,
     pub(crate) engines: Arc<Engines>,
     pub(crate) library: Arc<Library>,
@@ -380,6 +379,15 @@ pub(crate) async fn withdraw(deps: &Deps, task: &Task) {
 }
 
 async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>, grid: Option<String>, stored_repeat: bool) -> Result<Task, CreateError> {
+    submit_inner(deps, asked, project, first, purpose, grid, stored_repeat, Vec::new()).await
+}
+
+pub(crate) async fn submit_authorized(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, permits: Vec<crate::app::cloud_generation::Permit>) -> Result<Task, CreateError> {
+    submit_inner(deps, asked, project, first, None, None, false, permits).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn submit_inner(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>, grid: Option<String>, stored_repeat: bool, permits: Vec<crate::app::cloud_generation::Permit>) -> Result<Task, CreateError> {
     let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
     let (mut prepared, written, negative_dropped, auto_batch) = tokio::task::spawn_blocking(move || {
         let mut prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
@@ -407,6 +415,14 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
     let task = crate::platform::ids::new_id();
     let first_seed = prepared.recipe.seed.expect("a prepared recipe has its seed");
     let count = prepared.recipe.unit_count();
+    if (prepared.model.place == Place::Cloud && permits.len() != count as usize)
+        || (prepared.model.place != Place::Cloud && !permits.is_empty())
+    {
+        return Err(CreateError::Engine(EngineError::Unavailable {
+            code: "cloud_confirmation_required".into(), detail: t!("cloud-confirmation-required"),
+        }));
+    }
+    let mut permits = permits.into_iter();
     let mut batch = tasks::new_batch(&task, prepared.recipe.clone(), project.clone(), first || prepared.recipe.source.is_some(), first_seed, count);
     batch.auto_batch = auto_batch.clone();
     batch.purpose = prepared.purpose.clone();
@@ -423,6 +439,7 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
         let index = group.index;
         let mut one = prepared.clone();
         prompting::apply(&mut one, launch);
+        one.payment = permits.next();
         match tasks::enqueue_unit(deps, &task, &one, project.as_deref(), &group, ahead).await {
             Ok(job_id) => {
                 deps.tasks.set_unit(&task, index, |unit| unit.job_id = job_id.clone());
@@ -591,7 +608,13 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     tracing::info!("ART_BEGIN {}", json!({
         "task": task, "index": index, "offset": offset, "seeds": &seeds[offset..], "family": prepared.model.family.id
     }));
-    let (outputs, engine_version) = match deps.engines.run_group_with_build(&prepared.model.model, &request, &seeds[offset..], &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
+    let launched = if let Some(permit) = &prepared.payment {
+        starting(json!({ "stage": "starting_engine" }));
+        permit.run(&prepared.model.model.set, &request, &cancel, &mut sink).map(|(image, build)| (vec![image], build))
+    } else {
+        deps.engines.run_group_with_build(&prepared.model.model, &request, &seeds[offset..], &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" })))
+    };
+    let (outputs, engine_version) = match launched {
         Ok(output) => output,
         Err(EngineError::Cancelled) => {
             tracing::info!("ART_CANCEL {}", json!({
@@ -873,7 +896,7 @@ mod tests {
         let library = Arc::new(Library::new(root.join("data")));
         let (tasks, _) = Tasks::open(&root.join("data"), &library);
         tasks.attach(&jobs);
-        Deps { vision: std::sync::Arc::new(crate::vision::Vision::new(None)), jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root)), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.join("data"))) }
+        Deps { jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root)), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.join("data"))) }
     }
 
     async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
@@ -1744,7 +1767,7 @@ mod tests {
         for key in ["model", "steps", "guidance", "sampler", "scheduler", "references"] {
             assert_eq!(result.recipe[key], raw[key], "recipe field {key}");
         }
-        let output = crate::library::open_picture(&deps.library.image(work).unwrap()).unwrap().into_rgb8();
+        let output = crate::library::open_picture(deps.library.image(work).unwrap()).unwrap().into_rgb8();
         assert_eq!(json!(output.dimensions()), json!([raw["width"], raw["height"]]));
         eprintln!("model={} seed={} size={:?} references={} engine={}", raw["model"], result.origin.seed,
             output.dimensions(), raw["references"].as_array().map_or(0, Vec::len), result.origin.engine_version);
@@ -2358,7 +2381,7 @@ mod tests {
         let jobs = JobQueue::new();
         let (tasks, _) = Tasks::open(&root.path().join("data"), &library);
         tasks.attach(&jobs);
-        let blind = Deps { vision: std::sync::Arc::new(crate::vision::Vision::new(None)), jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root.path())), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.path().join("data"))) };
+        let blind = Deps { jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root.path())), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.path().join("data"))) };
         assert_eq!(task_view(&blind, &task.id).await.unwrap()["counts"]["interrupted"], 2);
         assert_eq!(resume_task(&blind, &task.id).await.unwrap_err().code(), "library_index");
         assert!(blind.jobs.list(None).await.is_empty());

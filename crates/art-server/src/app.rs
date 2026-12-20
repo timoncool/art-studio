@@ -28,7 +28,7 @@ mod network_api;
 pub(crate) mod cloud_policy;
 mod cloud_policy_api;
 mod openrouter_catalog;
-mod cloud_generation;
+pub(crate) mod cloud_generation;
 mod cloud_quote;
 mod pipelines_api;
 mod plugins_api;

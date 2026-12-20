@@ -60,6 +60,9 @@ fn route_of(pattern: &str, path: &str) -> bool {
 
 /// Routes an agent is not given, and why.
 const NOT_TOOLS: &[(&str, &str, &str)] = &[
+    ("POST","/region/quote","Issues a single-use payment quote for the mask in the window, not an agent action."),
+    ("POST","/v1/problem/preview","The person's draft may include private diagnostics."),
+    ("POST","/v1/problem/report","Only the person using the window can publish an issue."),
     ("GET","/works/{id}/grid.png","On-demand PNG download of completed batch results."),
     ("GET","/works/{id}/progress","Preview playback or binary download, not a tool."),
     ("GET","/works/{id}/progress.gif","Preview playback or binary download, not a tool."),

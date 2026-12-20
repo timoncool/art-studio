@@ -62,7 +62,7 @@ export default function InstallSheet({ entry, version, file, free, families, onC
   const preview = readable && seen?.key === askKey ? seen : null;
   const peek = preview?.phase === "read" ? preview.peek : null;
   const traits = peek ? [peek.header?.kind ? t(`models.kind.${peek.header.kind}`) : null, peek.base].filter(Boolean) : [];
-  const triggers = peek?.triggers.filter((one) => one.from === "header").map((one) => one.word);
+  const trainingTags = peek?.triggers.filter((one) => one.from === "header").map((one) => one.word);
 
   return (
     <div className="md-key-scrim" onClick={onClose}>
@@ -88,10 +88,10 @@ export default function InstallSheet({ entry, version, file, free, families, onC
               <dd>{traits.join(" · ")}</dd>
             </>
           )}
-          {triggers && triggers.length > 0 && (
+          {trainingTags && trainingTags.length > 0 && (
             <>
-              <dt>{t("models.page.triggers")}</dt>
-              <dd>{triggers.join(", ")}</dd>
+              <dt>{t("lora.trainingTags")}</dt>
+              <dd>{trainingTags.join(", ")}</dd>
             </>
           )}
         </dl>

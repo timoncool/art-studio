@@ -14,7 +14,11 @@
 .qu-empty b { color: var(--color-text); font-weight: 600; }
 .qu-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; outline: none; }
 .qu-row { display: flex; align-items: center; gap: 8px 12px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); transition: border-color 120ms, background 120ms; }
-.qu-row { flex-wrap: wrap; cursor: pointer; }
+.qu-row { position: relative; flex-wrap: wrap; cursor: pointer; --queue-status: var(--color-muted); }
+.qu-row::before {
+  content: ""; position: absolute; inset-inline-start: 0; inset-block: 9px;
+  width: 3px; border-radius: 2px; background: var(--queue-status); pointer-events: none;
+}
 .qu-row:hover { background: var(--color-surface-2); }
 .qu-thumb {
   position: relative; display: inline-grid; place-items: center; flex: none;
@@ -45,16 +49,17 @@
 .qu-thumb:focus-visible, .qu-extra button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .qu-row.sel { border-color: var(--color-accent); }
 .qu-row[draggable="true"], .qu-ico[draggable="true"] { cursor: grab; }
-.qu-row.running { border-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-border)); }
-.qu-row.done .qu-ico { color: var(--color-good); }
-.qu-row.failed .qu-ico, .qu-row.broken .qu-ico { color: var(--color-bad); }
-.qu-row.interrupted .qu-ico, .qu-row.removed .qu-ico { color: var(--color-warn); }
+.qu-row.running { --queue-status: var(--color-accent); border-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-border)); }
+.qu-row.done { --queue-status: var(--color-good); }
+.qu-row.failed, .qu-row.broken { --queue-status: var(--color-bad); }
+.qu-row.interrupted, .qu-row.removed { --queue-status: var(--color-warn); }
 .qu-row.cancelled, .qu-row.removed { opacity: 0.8; }
-.qu-ico { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--color-muted); }
-.qu-row.running .qu-ico { color: var(--color-accent); }
+.qu-ico { flex: none; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--queue-status); }
 .qu-main { flex: 1; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 4px; }
 .qu-title { display: flex; gap: 8px; align-items: baseline; min-width: 0; font-size: 13.5px; }
-.qu-prompt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); min-width: 0; }
+.qu-title > b { flex: none; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.qu-prompt { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); min-width: 0; }
+.qu-prompt:only-child { color: var(--color-text); }
 .qu-line { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--color-muted); overflow-wrap: anywhere; }
 .qu-problem { font-size: 12.5px; color: var(--color-text); overflow-wrap: anywhere; }
 .qu-acts { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: wrap; max-width: 64%; }

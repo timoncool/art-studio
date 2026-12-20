@@ -97,7 +97,7 @@ it("only fills a missing choice after the user explicitly activates OpenRouter, 
     expect(calls).toEqual(["/assistant/status", "/assistant/openrouter/models", "/assistant/settings"]);
     expect(status.config).toMatchObject({ provider: "openrouter", openrouter_model: "alpha/text" });
     expect(host.textContent).toContain(i18n.t("assistant.router.recommended"));
-    expect(host.textContent).toContain("#2");
+    expect(host.textContent).not.toContain("#2");
     expect(useAssistantStore.getState().draft).toBe("not sent");
   });
 });
@@ -118,8 +118,8 @@ it("offers an account model on key save, switches only after selection and block
     expect(host.querySelectorAll("[data-chat-model]")).toHaveLength(3);
     expect(host.querySelector("[data-chat-model]")?.getAttribute("data-chat-model")).toBe("beta/vision");
     expect(host.querySelector("dialog[open]")).toBeNull();
-    expect(host.querySelector("[data-router-list] time")?.textContent).toBe("2026-12-15");
-    expect(host.querySelector('[data-router-list] a')?.getAttribute("href")).toBe("https://openrouter.ai/rankings");
+    expect(host.querySelector("[data-router-list] time")).toBeNull();
+    expect(host.querySelector('a[href="https://openrouter.ai/rankings"]')).toBeNull();
     const search = host.querySelector<HTMLInputElement>('[data-router-list] input[type="search"]')!;
     expect(document.activeElement).toBe(search);
     await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });

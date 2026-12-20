@@ -1,3 +1,4 @@
+import { paidTask } from "../../../lib/cloudTask";
 import { outputHeaders } from "../../../lib/outputFolder";
 import { api, ApiError, BASE, coded, WINDOW_ID, type JobEvent } from "../../../lib/api";
 import { art, ArtError, type LoraRef, type Recipe, type Size, type Work } from "../../../lib/art";
@@ -219,7 +220,11 @@ export const regionApi = {
     if (composite !== undefined) edit.source_input = await uploadComposite(composite);
     check();
     // Once submitted, read the answer even if the watcher closes so the job id is not lost.
-    const answer = await json<{ job_id: string }>("/region/edit", undefined, edit);
+    const submit = (payment?: unknown) => json<{ job_id: string }>("/region/edit", undefined,
+      payment ? { ...edit, cloud_approval: payment } : edit);
+    const answer = options.model.startsWith("cloud:")
+      ? await paidTask(signal => json("/region/quote", signal, edit), approval => { check(); return submit(approval); })
+      : await submit();
     requireQueueId(answer?.job_id);
     if (sourceHead && compositeStamp && edit.source_input !== undefined && maskSha256 !== undefined) {
       const receipt: LaunchReceipt = {

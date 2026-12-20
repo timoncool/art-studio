@@ -30,33 +30,6 @@ pub(crate) struct Depth {
 }
 
 impl Vision {
-    // A candidate is not a library work. Never persist its embedding or intermediate masks.
-    pub(crate) fn point_mask(&self, pixels: &Pixels, (x, y): (u32, u32)) -> Result<Vec<u8>, VisionError> {
-        let _permit = self.admission.try_acquire().map_err(|_| VisionError::busy())?;
-        let backend = self.backend(self.supports_points())?;
-        let points = [Point { x, y, label: PointLabel::Positive }];
-        let size = (pixels.width, pixels.height);
-        validate_geometry(size, &points, None)?;
-        if pixels.channels != 4 || pixel_count(size.0, size.1).and_then(|n| n.checked_mul(4)) != Some(pixels.data.len()) {
-            return Err(VisionError::invalid("expected RGBA candidate"));
-        }
-        let source = Source::from_rgba_bytes(size, &pixels.data);
-        let embedding = self.encode(backend, &source)?;
-        let scores = backend.select(&embedding, &points, None)?;
-        if scores.len() > MAX_MASKS {
-            return Err(VisionError::failed("mask count"));
-        }
-        let mut mask = vec![0; size.0 as usize * size.1 as usize];
-        for MaskScores(mut grid) in scores {
-            for (pixel, covered) in mask.iter_mut().zip(registered_mask(&mut grid, size)?) {
-                if covered {
-                    *pixel = 255;
-                }
-            }
-        }
-        Ok(mask)
-    }
-
     pub(crate) fn select(&self, library: &Library, id: &str, points: &[Point], area: Option<BoxPrompt>) -> Result<Selection, VisionError> {
         self.select_image(library, SourceRef::Work(id), points, area)
     }
@@ -258,7 +231,7 @@ impl Source {
 
     fn from_rgba_bytes(size: (u32, u32), rgba: &[u8]) -> Self {
         let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-        for pixel in rgba.chunks_exact(4) {
+        for pixel in rgba.as_chunks::<4>().0 {
             let [red, green, blue] = [pixel[0], pixel[1], pixel[2]];
             let alpha = u16::from(pixel[3]);
             rgb.extend([red, green, blue].map(|channel| ((u16::from(channel) * alpha + 127) / 255) as u8));

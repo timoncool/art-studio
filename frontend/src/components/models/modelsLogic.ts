@@ -64,23 +64,28 @@ export function linkArrived(before: string, after: string): boolean {
 }
 
 /** The families a source can be asked for at once: all of the chosen ones, or one where a search names one base. */
-export function familiesFor(source: Pick<SourceInfo, "many_families" | "family_filter">, chosen: string[]): string[] {
+export function familiesFor(source: Pick<SourceInfo, "many_families" | "family_filter" | "name_only_families">, chosen: string[]): string[] {
   if (source.family_filter === false) return [];
-  return source.many_families ? chosen : chosen.slice(0, 1);
+  if (!source.many_families) return chosen.slice(0, 1);
+  if (!source.name_only_families || chosen.length < 2) return chosen;
+  // A single name search cannot be combined with unrelated exact base filters.
+  const exact = chosen.filter(id => !source.name_only_families?.includes(id));
+  return exact.length ? exact : chosen.slice(0, 1);
 }
 
-export function filtersFor(source: Pick<SourceInfo, "many_families" | "family_filter" | "sorts">, programFamilies: string[]): Filters {
+export function filtersFor(source: Pick<SourceInfo, "many_families" | "family_filter" | "name_only_families" | "sorts">, programFamilies: string[]): Filters {
   return { text: "", kind: null, families: familiesFor(source, programFamilies), sort: source.sorts[0], period: "all_time" };
 }
 
 /** A click on a family chip: several stay chosen where the source takes several, else the click replaces the choice. */
-export function toggleFamily(source: Pick<SourceInfo, "many_families">, chosen: string[], id: string): string[] {
+export function toggleFamily(source: Pick<SourceInfo, "many_families" | "name_only_families">, chosen: string[], id: string): string[] {
   if (chosen.includes(id)) return chosen.filter((one) => one !== id);
+  if (source.name_only_families?.some(name => name === id || chosen.includes(name))) return [id];
   return source.many_families ? [...chosen, id] : [id];
 }
 
 /** The filters of a source's tab as they were kept, when every value still exists; the search word is not kept. */
-export function keptFilters(kept: unknown, source: Pick<SourceInfo, "many_families" | "family_filter" | "kind_filter" | "sorts">, familyIds: string[]): Filters | null {
+export function keptFilters(kept: unknown, source: Pick<SourceInfo, "many_families" | "family_filter" | "kind_filter" | "name_only_families" | "sorts">, familyIds: string[]): Filters | null {
   if (!kept || typeof kept !== "object") return null;
   const { kind, families, sort, period } = kept as Record<string, unknown>;
   const sorted = source.sorts.find((one) => one === sort);

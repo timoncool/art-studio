@@ -119,7 +119,7 @@ pub fn encode_raw(
             let bytes = if channels == 4 {
                 // JPEG has no alpha. Only flatten on an explicit JPEG export.
                 rgb = data
-                    .chunks_exact(4)
+                    .as_chunks::<4>().0.iter()
                     .flat_map(|px| {
                         let a = u32::from(px[3]);
                         [px[0], px[1], px[2]]
@@ -204,7 +204,7 @@ pub fn read_master(
         bytes.truncate(len / 3);
     } else if channels == 4 && !dec.has_alpha() {
         bytes = bytes
-            .chunks_exact(3)
+            .as_chunks::<3>().0.iter()
             .flat_map(|p| [p[0], p[1], p[2], 255])
             .collect();
     } else if channels != if dec.has_alpha() { 4 } else { 3 } {
@@ -212,39 +212,6 @@ pub fn read_master(
     }
     let pixels = Pixels::new(width, height, channels, bytes).ok_or("invalid pixels")?;
     Ok((pixels, params, recipe))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn lossless_including_hidden_color_and_identity() {
-        for (channels, data) in [
-            (1, vec![3, 11]),
-            (3, vec![1, 2, 3, 6, 7, 8]),
-            (4, vec![57, 21, 12, 0, 11, 255, 80, 199]),
-            (4, vec![3, 5, 9, 255, 6, 7, 8, 255]),
-        ] {
-            let pixels = Pixels::new(2, 1, channels, data).unwrap();
-            let recipe = serde_json::json!({"id":"test","seed":7});
-            let bytes = encode(
-                &pixels,
-                Format::Webp,
-                Some(Recipe {
-                    parameters: "雪<&",
-                    embedded: &recipe,
-                }),
-            )
-            .unwrap();
-            assert_eq!(&bytes[8..12], b"WEBP");
-            assert!(bytes.windows(4).any(|s| s == b"VP8L"));
-            assert_eq!(
-                read_master(std::io::Cursor::new(&bytes), Some("test")).unwrap(),
-                (pixels, "雪<&".to_owned(), recipe)
-            );
-            assert!(read_master(std::io::Cursor::new(&bytes), Some("other")).is_err());
-        }
-    }
 }
 
 /// Lossless step storage. Feed native pixels directly; never quantize to a palette.
@@ -296,4 +263,37 @@ pub fn dimensions(path: &std::path::Path) -> Result<(u32, u32), String> {
         .map_err(|e| e.to_string())?
         .info()
         .dimensions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lossless_including_hidden_color_and_identity() {
+        for (channels, data) in [
+            (1, vec![3, 11]),
+            (3, vec![1, 2, 3, 6, 7, 8]),
+            (4, vec![57, 21, 12, 0, 11, 255, 80, 199]),
+            (4, vec![3, 5, 9, 255, 6, 7, 8, 255]),
+        ] {
+            let pixels = Pixels::new(2, 1, channels, data).unwrap();
+            let recipe = serde_json::json!({"id":"test","seed":7});
+            let bytes = encode(
+                &pixels,
+                Format::Webp,
+                Some(Recipe {
+                    parameters: "雪<&",
+                    embedded: &recipe,
+                }),
+            )
+            .unwrap();
+            assert_eq!(&bytes[8..12], b"WEBP");
+            assert!(bytes.windows(4).any(|s| s == b"VP8L"));
+            assert_eq!(
+                read_master(std::io::Cursor::new(&bytes), Some("test")).unwrap(),
+                (pixels, "雪<&".to_owned(), recipe)
+            );
+            assert!(read_master(std::io::Cursor::new(&bytes), Some("other")).is_err());
+        }
+    }
 }

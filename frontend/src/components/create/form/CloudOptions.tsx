@@ -1,27 +1,33 @@
 import type { useCloudForm } from "./useCloudForm";
 import { useTranslation } from "react-i18next";
 import type { ModelCard, Size } from "../../../lib/art";
-import type { CloudField } from "../../../lib/cloudModels";
+import { cloudChoiceKeys, type CloudField } from "../../../lib/cloudModels";
 import { chooseFamilySize } from "./actions";
 import { useField, useSize } from "./hooks";
 import { accepts, reduced } from "./size";
 import { SeedRow } from "./Rows";
 import SizeMenu from "./SizeMenu";
 
-const keys = ["aspect_ratio", "resolution", "quality", "background", "output_format"] as const;
-type CloudKey = typeof keys[number];
+type CloudKey = typeof cloudChoiceKeys[number];
 
 function CloudChoice({ model, field, name }: { model: ModelCard; field: CloudField; name: CloudKey }) {
-  const { t } = useTranslation();
   const { value, put } = useField(model, `raw.${name}`);
-  const allowed = model.params.find(p => p.key === name)?.choices ?? [];
+  return <CloudSelect model={model} name={name} field={field} value={value} put={put} />;
+}
+
+export function CloudSelect({ model, field, name, value, put }: {
+  model: ModelCard; field: CloudField; name: CloudKey; value: unknown; put: (value: unknown) => void;
+}) {
+  const { t } = useTranslation();
+  const param = model.params.find(p => p.key === name);
+  const allowed = param?.choices ?? [];
   const options = (field.options ?? []).filter(o => typeof o.value === "string" && allowed.includes(o.value));
   if (!options.length) return null;
   const index = options.findIndex(item => item.value === value);
   return <label className="cr-cloud-field">
     {t(`create.cloudControls.${name}`)}
-    <select className="cr-input" value={index} onChange={e => put(options[Number(e.currentTarget.value)]?.value)}>
-      {index < 0 && <option disabled value={-1}>{t("settings.auto")}</option>}
+    <select className="cr-input" name={name} value={index} onChange={e => put(options[Number(e.currentTarget.value)]?.value)}>
+      {param?.default == null && !field.required && <option value={-1}>{t("settings.auto")}</option>}
       {options.map((item, i) => <option key={i} value={i}>{item.label}</option>)}
     </select>
   </label>;
@@ -64,7 +70,7 @@ export default function CloudOptions({ model, schema, open, toggle }: {
   </div>;
   if (!schema.form) return null;
   const { fields } = schema.form;
-  const selectors = keys.flatMap(name => {
+  const selectors = cloudChoiceKeys.flatMap(name => {
     const field = fields.find(f => f.key === name && f.type === "select" && f.options?.length);
     if (!field || !model.params.some(param => param.key === name)) return [];
     return [<CloudChoice key={name} name={name} model={model} field={field} />];

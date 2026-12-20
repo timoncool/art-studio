@@ -1,3 +1,4 @@
+import HfMirror from "../setup/HfMirror";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gauge, WifiOff } from "lucide-react";
@@ -41,6 +42,7 @@ export default function NetworkMode() {
         <SettingSwitch icon={WifiOff} label={t("shell.offline.title")} hint={t("shell.offline.hint")} tip={t("shell.offline.hint")} on={data?.offline ?? false} busy={busy} disabled={!data || busy}
           onToggle={() => apply("offline", data?.offline ? "off" : "on")} />
       </div>
+      <HfMirror />
       <div className="flex flex-wrap items-center gap-2">
         <Gauge size={15} className="shrink-0 text-[var(--color-accent-2)]" />
         <label htmlFor="download-limit" className="text-[13px] font-medium">{t("shell.offline.limitTitle")}</label>
@@ -55,7 +57,7 @@ export default function NetworkMode() {
       <p id="download-limit-hint" className="text-[11px] text-[var(--color-muted)]">{t("shell.offline.limitHint")}</p>
       {problem && <Problem problem={problem.shown} actions={[{ label: t("shell.problem.retry"), run: problem.again }]} />}
       {!problem && report.error && <Problem problem={report.error} actions={[{ label: t("shell.problem.retry"), run: report.reload }]} />}
-      {data && (
+      {data && (data.offline || data.missing.length > 0) && (
         <div>
           <h4 className="text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-2">{t("shell.offline.missingTitle")}</h4>
           {data.missing.length === 0

@@ -36,6 +36,9 @@ it("explains offline mode and preserves the Network draft through a failed save 
   let savedLimit = 512;
   let rejectLimitSave = true;
   const fetchRequest = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === `${BASE}/engine/settings` && !init?.method) {
+      return Response.json({ selection: { huggingface_mirror: "off" } });
+    }
     if (url === `${BASE}/network` && !init?.method) {
       return Response.json({ offline: savedOffline, limit_kbps: savedLimit, missing: [], total_bytes: 0, optional_absent: 0 });
     }
@@ -85,6 +88,13 @@ it("explains offline mode and preserves the Network draft through a failed save 
   expect(document.activeElement).toBe(offline);
   expect(description(offline)).toBe(en.shell.offline.hint);
   tabWithin(network);
+  expect(tooltip()?.textContent).toBe(en.partsBrowser.mirrorHint);
+  tabWithin(network);
+  const mirror = network.querySelectorAll<HTMLButtonElement>('[role="switch"]')[1];
+  expect(document.activeElement).toBe(mirror);
+  expect(mirror.getAttribute("aria-checked")).toBe("false");
+  expect(description(mirror)).toBe(en.partsBrowser.mirrorHint);
+  tabWithin(network);
   expect(document.activeElement).toBe(limit);
   expect(description(limit)).toBe(en.shell.offline.limitHint);
   expect(tooltip()?.textContent).toBe(en.shell.offline.limitHint);
@@ -133,12 +143,16 @@ it("explains offline mode and preserves the Network draft through a failed save 
   expect(new Set(fetchRequest.mock.calls.map(([url]) => url))).toEqual(new Set([
     `${BASE}/network`,
     `${BASE}/engine/select`,
+    `${BASE}/engine/settings`,
   ]));
 });
 
 it("opens and closes the Network panel in local-only mode without checking external catalogs", async () => {
   const { BASE } = await import("../src/lib/api");
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === `${BASE}/engine/settings` && !init?.method) {
+      return Response.json({ selection: { huggingface_mirror: "off" } });
+    }
     if (url === `${BASE}/network` && !init?.method) {
       return Response.json({ offline: true, limit_kbps: 512, missing: [], total_bytes: 0, optional_absent: 0 });
     }
@@ -165,6 +179,7 @@ it("opens and closes the Network panel in local-only mode without checking exter
   const localReads = () => fetchMock.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"]).sort();
   expect(localReads()).toEqual([
     [`${BASE}/engine/proxy/settings`, "GET"],
+    [`${BASE}/engine/settings`, "GET"],
     [`${BASE}/network`, "GET"],
   ]);
 

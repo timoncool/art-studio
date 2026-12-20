@@ -8,6 +8,7 @@ import type { Asset, Media } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useEscapeLayer } from "../../lib/escape";
 import { MODELS_ARROWS, pickKey } from "../../lib/keyStore";
+import { activationWords } from "../../lib/catalog";
 import { fmtBytes } from "../../lib/format";
 import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
@@ -238,7 +239,7 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
 
   const menuOf = (asset: Asset): MenuItem[] => {
     const example = asset.examples.find((one) => exampleRecipe(one, null) !== null);
-    const words = asset.triggers.map((one) => one.word);
+    const words = activationWords(asset.triggers);
     const { origin } = asset;
     const isTicked = ticked.includes(asset.id);
     return [

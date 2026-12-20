@@ -61,12 +61,59 @@ describe("About blocks", () => {
     }
   });
 
+  const drafts = (Object.keys(BUNDLES) as (keyof typeof BUNDLES)[]).flatMap(lang =>
+    (["bug", "idea", "question"] as const).map((kind, index) => ({ lang, kind, number: index + 1 })));
+  it.each(drafts)("$lang $kind: keeps this window's language from preview through submission", async ({ lang, kind, number }) => {
+    const el = await show(lang);
+    const ui = BUNDLES[lang].issueForm;
+    const calls: { path: string; data: unknown }[] = [];
+    const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const data = JSON.parse(String(init?.body));
+      calls.push({ path: String(input), data });
+      return Response.json(String(input).endsWith("preview") ? data : { number: 31 });
+    });
+    vi.useFakeTimers();
+    try {
+      await act(async () => el.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!.click());
+      const form = document.querySelector<HTMLElement>("[data-problem-report]")!;
+      const click = async (label: string) => act(async () => {
+        [...form.querySelectorAll("button")].find(b => b.textContent === label)!.click();
+      });
+      await click(ui[kind]);
+      const fields = [...form.querySelectorAll("textarea")];
+      expect(fields).toHaveLength(kind === "question" ? 1 : 3);
+      for (const field of fields) {
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Example: " + field.name);
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+      const url = new URL(form.querySelector<HTMLAnchorElement>("a")!.href);
+      expect(url.pathname).toBe("/timoncool/art-studio/issues/new");
+      expect(url.searchParams.get("template")).toBe([Object.keys(BUNDLES).indexOf(lang) + 1, lang, number, kind].join("-") + ".yml");
+      await click(ui.preview);
+      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ path: "/v1/problem/preview", data: { kind, ui_lang: lang } });
+      await click(ui.send);
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toEqual({ path: "/v1/problem/report", data: calls[0].data });
+      expect(form.textContent).toContain("#31");
+    } finally {
+      vi.useRealTimers();
+      mock.mockRestore();
+    }
+  });
+
   it("the studio block offers the problem report and GitHub", async () => {
     const el = await show("en");
     const links = [...el.querySelectorAll("section")[0].querySelectorAll("a")];
-    expect(links.map((a) => a.textContent)).toEqual(["Report a problem", "GitHub"]);
-    expect(links[0].getAttribute("href")).toMatch(/^https:\/\/github\.com\/timoncool\/art-studio\/issues\/new\/choose\?/);
-    expect(links[1].getAttribute("href")).toBe("https://github.com/timoncool/art-studio");
+    const report = el.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!;
+    expect(report.textContent).toBe("Report a problem");
+    expect(links.map(a => a.href)).toEqual(["https://github.com/timoncool/art-studio"]);
+    await act(async () => report.click());
+    expect(document.querySelector("[data-problem-report] textarea")).not.toBeNull();
+    expect(document.querySelector("[data-problem-report] a")?.getAttribute("href")).toContain("template=1-en-1-bug.yml");
   });
 
   it("the author's links are the UMS set, wrapping on narrow screens, signed \"Network · name\"", async () => {
@@ -110,7 +157,7 @@ describe("About blocks", () => {
       expect(support.querySelectorAll("a")[2].href).toContain("lang=" + lang);
       expect(el.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
       expect(el.textContent).not.toMatch(/\b(help|app|prefs)\.[a-zA-Z]+/);
-      expect(el.querySelectorAll("code, [aria-expanded], button").length).toBe(0);
+      expect(el.querySelectorAll("code, [aria-expanded], button:not([aria-haspopup=dialog])").length).toBe(0);
       expect(el.querySelectorAll("section").length).toBe(3);
       expect(support.textContent).toContain(BUNDLES[lang].help.supportCisMethods);
     });

@@ -43,7 +43,7 @@ pub(super) fn masked_reference(request: &Request, parts: &BTreeMap<String, PathB
 }
 
 pub(super) fn prepare(rgb: &mut [u8], mask: &[u8]) {
-    for (pixel, &value) in rgb.chunks_exact_mut(3).zip(mask) {
+    for (pixel, &value) in rgb.as_chunks_mut::<3>().0.iter_mut().zip(mask) {
         if value >= THRESHOLD {
             pixel.fill(128);
         }

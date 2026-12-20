@@ -1,0 +1,57 @@
+name: Bug (Français)
+description: Que s’est-il passé ? · Art Studio
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: Ce message sera public sur GitHub. Ne saisissez ni clés ni données personnelles.
+- type: textarea
+  id: what
+  attributes:
+    label: Que s’est-il passé ?
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Étapes pour reproduire
+- type: textarea
+  id: expected
+  attributes:
+    label: À quoi vous attendiez-vous ?
+- type: input
+  id: version
+  attributes:
+    label: Version d’Art Studio
+- type: dropdown
+  id: package
+  attributes:
+    label: Système et paquet
+    options:
+    - Windows — .exe
+    - Windows — .zip
+    - macOS — .dmg
+    - Linux — AppImage
+    - Linux — .deb
+    - …
+- type: input
+  id: os
+  attributes:
+    label: Version du système
+- type: input
+  id: gpu
+  attributes:
+    label: Carte graphique et pilote
+- type: input
+  id: model
+  attributes:
+    label: Modèle
+- type: textarea
+  id: log
+  attributes:
+    label: Journal de diagnostic
+- type: textarea
+  id: attachments
+  attributes:
+    label: Captures ou fichiers

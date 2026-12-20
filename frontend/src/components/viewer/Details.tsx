@@ -1,10 +1,11 @@
+import { price } from "../../lib/cloudTask";
 import { webpRecipe } from "../../lib/webpRecipe";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Check, Copy, RefreshCw } from "lucide-react";
 import { BASE, WINDOW_ID } from "../../lib/api";
 import { art } from "../../lib/art";
+import { useLora } from "../create/sections/lora/store";
 import { factRows, type FactKey, type FactRow, type LightboxItem } from "./lightboxLogic";
 import type { WorkState } from "./useWork";
 import WorkParent from "./WorkParent";
@@ -19,11 +20,11 @@ const FACT_LABELS = {
 const APPLIED_LABELS = {
   model: "library.model", family: "viewer.applied.family", engine: "viewer.applied.engine", place: "viewer.applied.place", hash: "viewer.applied.hash",
   size: "library.size", seed: "library.seed", steps: "create.steps", guidance: "viewer.guidance", sampler: "viewer.sampler",
-  scheduler: "viewer.scheduler", loras: "viewer.applied.loras", time: "viewer.applied.time", peak: "runs.col.peak",
+  scheduler: "viewer.scheduler", loras: "viewer.applied.loras", time: "viewer.applied.time", cost: "partsBrowser.actual", peak: "runs.col.peak",
 } as const satisfies Record<AppliedKey, string>;
 
 const IDENTITY: AppliedKey[] = ["model", "family", "engine", "place", "hash"];
-const MONO: AppliedKey[] = ["size", "seed", "steps", "guidance", "hash", "time", "peak"];
+const MONO: AppliedKey[] = ["size", "seed", "steps", "guidance", "hash", "time", "cost", "peak"];
 const A1111 = "parameters";
 const OWN = "art-studio";
 
@@ -228,11 +229,17 @@ export default function Details({ blurMature, item, compared, info, variant, act
   const comparisonRows = (work: LightboxItem) => factRows(work, formatDate)
     .filter(({ key }) => key === "model" || key === "size" || key === "made")
     .map((row) => nameFact(row.key === "size" ? { ...row, value: `${number.format(work.width)} × ${number.format(work.height)}` } : row));
-  const applied = !item.remote && info.work?.id === item.id ? appliedRows(info.work) : [];
+  const assets = useLora(state => state.assets);
+  const currentWork = !item.remote && info.work?.id === item.id ? info.work : null;
+  const hasLoras = !!currentWork?.recipe.loras?.length;
+  useEffect(() => {
+    if (hasLoras && useLora.getState().phase === "idle") void useLora.getState().load();
+  }, [hasLoras]);
+  const applied = currentWork ? appliedRows(currentWork, assets) : [];
   const prompt = info.work?.recipe.prompt ?? item.prompt;
   const named = (row: AppliedRow) => ({
     key: row.key,
-    value: row.key === "peak" ? `${number.format(row.value)} ${t("units.b")} (${t(`runs.source.${row.source}`)})` : row.value,
+    value: row.key === "cost" ? `${price(Number(row.value), i18n.language)} USD` : row.key === "peak" ? `${number.format(row.value)} ${t("units.b")} (${t(`runs.source.${row.source}`)})` : row.value,
     mono: MONO.includes(row.key),
     name: t(APPLIED_LABELS[row.key]),
   });
@@ -319,8 +326,8 @@ export default function Details({ blurMature, item, compared, info, variant, act
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
       {compared && (
         <>
-          <Facts label={t("viewer.compare.currentFacts" as ParseKeys)} onModel={modelLink(item)} rows={comparisonRows(item)} />
-          <Facts label={t("viewer.compare.otherFacts" as ParseKeys)} onModel={modelLink(compared)} rows={comparisonRows(compared)} />
+          <Facts label={t("viewer.compare.currentFacts")} onModel={modelLink(item)} rows={comparisonRows(item)} />
+          <Facts label={t("viewer.compare.otherFacts")} onModel={modelLink(compared)} rows={comparisonRows(compared)} />
         </>
       )}
       {prompt && (

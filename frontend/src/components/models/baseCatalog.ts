@@ -8,7 +8,6 @@ export type BaseGroup = { id: string; name: string; sets: SetView[]; versions: F
 const siblings = new Map([
   ["krea2-raw", "krea2-turbo"],
   ["flux3-klein-base", "flux3-klein"],
-  ["ideogram4-6", "ideogram4"],
 ]);
 
 export function baseGroups(overview: Overview): BaseGroup[] {
@@ -33,7 +32,6 @@ export function baseGroups(overview: Overview): BaseGroup[] {
   const entries = [...groups.values()];
   for (const group of entries) {
     if (group.versions.length > 1) {
-      if (group.id === "ideogram4") group.name = "Ideogram";
       if (group.id === "krea2-turbo") group.name = "Krea 2";
     }
     const members = group.sets.flatMap(set => set.families);

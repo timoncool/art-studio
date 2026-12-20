@@ -38,12 +38,18 @@ pub async fn serve(state: AppState, listener: std::net::TcpListener) -> anyhow::
     super::families_api::keep_fresh(state.models_root.clone());
     // a model nothing has used for a while leaves the card to other programs
     let engines = state.engines.clone();
+    let jobs = state.jobs.clone();
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(10));
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tick.tick().await;
+            let checked_at = std::time::Instant::now();
+            if !jobs.queue_empty_for_unload().await {
+                continue;
+            }
             let engines = engines.clone();
-            if let Err(error) = tokio::task::spawn_blocking(move || engines.unload_idle()).await {
+            if let Err(error) = tokio::task::spawn_blocking(move || engines.unload_idle_at(checked_at)).await {
                 tracing::error!("[ERROR] the idle check of the model failed: {error}");
             }
         }

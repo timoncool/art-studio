@@ -191,15 +191,6 @@ impl Vision {
         }).collect()
     }
 
-    pub(crate) fn supports_points(&self) -> bool {
-        self.status.capabilities.points
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fixture() -> Self {
-        Self::configured(None, true)
-    }
-
     pub(crate) fn status(&self) -> &Status {
         &self.status
     }
@@ -217,6 +208,7 @@ impl Vision {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum EngineMode {
+    #[cfg(any(test, debug_assertions))]
     Fixture,
     Onnx,
     Unavailable,

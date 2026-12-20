@@ -52,6 +52,8 @@ impl Model {
 struct Held {
     engine: String,
     last_used: Instant,
+    /// Estimated host share of weights from the successful load, not free RAM.
+    resident_spill: u64,
     /// The card's memory other programs held when the model was loaded: what is above it during a run is ours.
     /// None for a model loaded without a card.
     others: Option<u64>,
@@ -282,7 +284,7 @@ pub(crate) struct Engines {
     /// The folder the program keeps its downloads in.
     root: PathBuf,
     entries: Vec<Entry>,
-    cloud: super::cloud_entry::Slot,
+    pub(super) cloud: super::cloud_entry::Slot,
     /// Held for the whole of a run: two runs never share the card.
     run: Mutex<()>,
     held: Mutex<Option<Held>>,
@@ -490,6 +492,31 @@ const FREE_POLL: Duration = Duration::from_millis(50);
 
 fn backend_of(manifest: &EngineManifest) -> String {
     manifest.usable_backend().and_then(|backend| serde_json::to_value(backend.id).ok()).and_then(|id| id.as_str().map(str::to_string)).unwrap_or_default()
+}
+
+/// SDCPP reports the *whole* working set in ram_bytes. Only the part
+/// not assigned to discrete VRAM needs host memory. Ask the engine to
+/// validate the work area against the unchanged card cap first. This is
+/// only an estimate; the load still gets the actual, unmodified budget.
+fn placement_plan(
+    budget: MemoryBudget,
+    discrete_sdcpp: bool,
+    resident: u64,
+    estimate: impl FnOnce(&MemoryBudget) -> Result<Plan, EngineError>,
+) -> Result<(Plan, Option<u64>), EngineError> {
+    let Some(card) = budget.vram_bytes.filter(|_| discrete_sdcpp) else {
+        return estimate(&budget).map(|plan| (plan, None));
+    };
+    let mut plan = estimate(&MemoryBudget { ram_bytes: u64::MAX, ..budget })?;
+    if plan.fit != Fit::WithOffload || plan.vram_bytes > card {
+        return Ok((plan, None));
+    }
+    let extra = plan.ram_bytes.saturating_sub(plan.vram_bytes).saturating_sub(resident);
+    if extra > budget.ram_bytes {
+        plan.fit = Fit::DoesNotFit;
+        return Ok((plan, Some(extra)));
+    }
+    Ok((plan, None))
 }
 
 /// The length of the set's files together; a file that cannot be read counts for nothing here and is refused
@@ -824,14 +851,24 @@ impl Engines {
             return Err(EngineError::Unsupported { family: checked.family.id.clone(), feature: "disk_weight_reads".into() });
         }
         let engine = &checked.entry.engine;
-        let estimate = |request: &Request| engine.plan(&model.set, request, &budget);
-        let mut plan = estimate(request)?;
+        let discrete_sdcpp = model.engine == art_engine_sdcpp::ENGINE_ID
+            && arbiter::computes_on_a_card(&checked.manifest)
+            && machine.cards.first().is_some_and(|card| !card.shared);
+        let cold = !engine.loaded().is_some_and(|loaded| loaded.set == model.set.id && loaded.family == model.set.family);
+        let resident = if discrete_sdcpp && !cold {
+            self.held().as_ref().filter(|held| held.engine == model.engine)
+                .map_or(0, |held| held.resident_spill.min(machine.total_ram.saturating_sub(machine.free_ram)))
+        } else {
+            0
+        };
+        let placement = |request: &Request, limit| placement_plan(limit, discrete_sdcpp, resident, |probe| engine.plan(&model.set, request, probe));
+        let estimate = |request: &Request| placement(request, budget).map(|(plan, _)| plan);
+        let (mut plan, missing_ram) = placement(request, budget)?;
         let raw_plan = (purpose == AdviceFor::PlanWithOptions).then(|| plan.clone());
         let calibrating = purpose == AdviceFor::Calibration;
         let pixels = request.width as u64 * request.height as u64;
         let driver = (self.driver)();
         let measured = if calibrating { None } else { self.calibration.entry(&Self::key(checked, model, plan.fit != Fit::Fits)) };
-        let cold = checked.entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone());
         let mut time_source = if plan.seconds.is_some() { "engine" } else { "unknown" };
         let mut time_stale = false;
         let mut peak_estimate_bytes = None;
@@ -868,6 +905,11 @@ impl Engines {
         // Preserve conservative admission: Auto must still refuse an over-budget
         // peak, and no option delta can be inferred for that measured run.
         let mut admission = plan.clone();
+        if let Some(extra) = missing_ram {
+            // Only the blocking RAM diagnosis names the incremental demand.
+            // Plan.ram_bytes stays the entire footprint, including VRAM.
+            admission.ram_bytes = extra;
+        }
         if let Some(peak) = peak_estimate_bytes {
             admission.fit = Fit::WithOffload;
             admission.ram_bytes = peak;
@@ -892,7 +934,7 @@ impl Engines {
         let planned = |width: u32, height: u32, budget: &MemoryBudget| {
             let mut other = request.clone();
             (other.width, other.height) = (width, height);
-            checked.entry.engine.plan(&model.set, &other, budget).ok()
+            placement(&other, *budget).ok().map(|(plan, _)| plan)
         };
         let asked = Asked { family: &checked.family, request, budget, rules, planned: &planned, offload_seconds };
         let native_placement = native_card_placement(&model.engine, &checked.manifest, rules);
@@ -914,7 +956,7 @@ impl Engines {
         let weights_layout = budget.vram_bytes.filter(|_| !native_placement && problems.iter().all(|problem| !problem.blocks)).and_then(|_| {
             // the plan names the whole of the model with its work and what of it the card takes
             let weights_on_card = plan.vram_bytes - peak_overrun_bytes.unwrap_or(0);
-            let places = layout::Places { card: weights_on_card, ram: budget.ram_bytes.min(machine.free_ram), second_card: 0 };
+            let places = layout::Places { card: weights_on_card, ram: budget.ram_bytes.min(machine.free_ram).saturating_add(resident), second_card: 0 };
             match layout::spread(plan.ram_bytes.max(weights_on_card), places, rules.mode) {
                 Ok(layout) => Some(layout),
                 Err(error) => {
@@ -1189,7 +1231,7 @@ impl Engines {
             let manifest = entry.engine.describe();
             manifest.usable_backend().is_some() && manifest.families.iter().any(|family| family.caps.upscale)
         };
-        if let Some(preferred) = self.entries.iter().find(|entry| entry.id == art_engine_sdcpp::ENGINE_ID && usable(&entry)) {
+        if let Some(preferred) = self.entries.iter().find(|entry| entry.id == art_engine_sdcpp::ENGINE_ID && usable(entry)) {
             return Some(preferred.id.clone());
         }
         self.entries.iter().find(usable).map(|entry| entry.id.clone())
@@ -1222,6 +1264,7 @@ impl Engines {
             .map(|(mut outputs, build)| (outputs.remove(0), build))
     }
 
+    #[allow(clippy::too_many_arguments, reason = "mirrors the batch engine API, with a separate calibration sink")]
     fn run_now(&self, model: &Model, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn(), calibration: Option<&mut Vec<(bool, Sample)>>) -> Result<(Vec<Output>, Option<String>), EngineError> {
         art_engine_api::validate_batch(request, seeds)?;
         let request = &*super::benchmark::with_decisions(&self.root, request);
@@ -1304,7 +1347,9 @@ impl Engines {
             }
         }
         if local {
-            *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
+            let mut held = self.held();
+            let resident_spill = held.as_ref().filter(|prev| !loaded_now && prev.engine == model.engine).map_or(0, |prev| prev.resident_spill);
+            *held = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others, resident_spill });
         }
         // a stop asked for while the model was loading: the steps do not start
         if cancel.requested().is_some() {
@@ -1352,6 +1397,15 @@ impl Engines {
         let outputs = outputs?;
         if outputs.is_empty() || outputs.len() > seeds.len() || (seeds.len() > 1 && outputs.iter().zip(seeds).any(|(item, seed)| item.seed != *seed)) {
             return Err(EngineError::Backend { code: "generation_failed".into(), detail: "batch returned an invalid count or seed order".into() });
+        }
+        if loaded_now && model.engine == art_engine_sdcpp::ENGINE_ID && advised.plan.fit == Fit::WithOffload
+            && has_card && machine.cards.first().is_some_and(|card| !card.shared)
+        {
+            let assigned = advised.plan.vram_bytes.saturating_sub(advised.peak_overrun_bytes.unwrap_or(0));
+            let spill = advised.plan.ram_bytes.saturating_sub(assigned).min(files_bytes(&model.set));
+            if let Some(held) = self.held().as_mut() {
+                held.resident_spill = spill;
+            }
         }
         let build = entry.engine.run_build(&outputs[0]);
         Ok((outputs, build))
@@ -1620,11 +1674,19 @@ impl Engines {
         self.unload_if(|_| true)
     }
 
-    /// Frees the card of a model nothing has used for the time the settings name; a pinned model stays.
-    pub(crate) fn unload_idle(&self) {
+    #[cfg(test)]
+    fn unload_idle(&self) {
+        self.unload_idle_at(Instant::now());
+    }
+
+    /// The queue was empty at checked_at. A newer run or a pinned model always wins.
+    pub(crate) fn unload_idle_at(&self, checked_at: Instant) {
+        if self.held().is_none() {
+            return;
+        }
         let rules = self.rules();
         let Some(after) = rules.idle.filter(|_| !rules.pin) else { return };
-        if self.unload_if(|held| held.last_used.elapsed() >= after) == Ok(true) {
+        if self.unload_if(|held| checked_at.checked_duration_since(held.last_used).is_some_and(|elapsed| elapsed >= after)) == Ok(true) {
             tracing::info!("the model left the memory after {} s without work", after.as_secs());
         }
     }
@@ -1735,7 +1797,32 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_run_loads_the_model_and_leaves_it_loaded_until_it_is_unloaded() {
+    fn discrete_sdcpp_counts_only_spill_and_resident_weights_once() {
+        let footprint = 367 * GIB / 10;
+        let card = 22 * GIB;
+        let budget = MemoryBudget { vram_bytes: Some(card), ram_bytes: 216 * GIB / 10 };
+        let estimate = |probe: &MemoryBudget| {
+            let fit = if probe.ram_bytes >= 34 * GIB { Fit::WithOffload } else { Fit::DoesNotFit };
+            Ok(Plan { fit, vram_bytes: card, ram_bytes: footprint, seconds: None, strategy: "split".into() })
+        };
+        let (plan, short) = placement_plan(budget, true, 0, estimate).unwrap();
+        assert_eq!((plan.fit, plan.ram_bytes, plan.vram_bytes, short), (Fit::WithOffload, footprint, card, None));
+        let low = MemoryBudget { ram_bytes: 3 * GIB, ..budget };
+        let spill = footprint - card;
+        let (plan, short) = placement_plan(low, true, 0, estimate).unwrap();
+        assert_eq!((plan.fit, plan.ram_bytes, short), (Fit::DoesNotFit, footprint, Some(spill)));
+        assert_eq!(placement_plan(low, true, spill, estimate).unwrap().0.fit, Fit::WithOffload);
+        assert_eq!(placement_plan(low, true, spill - 4 * GIB, estimate).unwrap().1, Some(4 * GIB));
+        assert_eq!(placement_plan(budget, false, spill, estimate).unwrap().0.fit, Fit::DoesNotFit);
+        let cpu = MemoryBudget { vram_bytes: None, ..budget };
+        assert_eq!(placement_plan(cpu, true, spill, estimate).unwrap().0.fit, Fit::DoesNotFit);
+        let too_large = |_: &MemoryBudget| Ok(Plan { fit: Fit::DoesNotFit, vram_bytes: card + 1, ..plan.clone() });
+        let (plan, short) = placement_plan(budget, true, spill, too_large).unwrap();
+        assert_eq!((plan.fit, short), (Fit::DoesNotFit, None));
+    }
+
+    #[test]
+    fn a_run_releases_the_model_on_the_first_idle_check_by_default() {
         let engines = Engines::bare();
         let model = test_model(&engines);
         assert!(engines.status().loaded.is_none());
@@ -1743,8 +1830,6 @@ pub(crate) mod tests {
         assert_eq!((output.image.width, output.image.height), (64, 64));
         assert_eq!(engines.status().loaded.map(|loaded| loaded.set), Some(model.set.id.clone()));
         engines.unload_idle();
-        assert!(engines.status().loaded.is_some(), "a model in use is not idle");
-        assert_eq!(engines.unload(), Ok(true));
         assert!(engines.status().loaded.is_none());
         assert_eq!(engines.unload(), Ok(false));
     }
@@ -1792,6 +1877,9 @@ pub(crate) mod tests {
         assert!(engines.held().as_ref().unwrap().last_used >= refreshed_at);
         engines.unload_idle();
         assert!(engines.status().loaded.is_some(), "a refreshed model is not idle");
+        rules.lock().unwrap().idle = Some(Duration::ZERO);
+        engines.unload_idle_at(refreshed_at - Duration::from_millis(1));
+        assert!(engines.status().loaded.is_some(), "a stale empty-queue check cannot unload a refreshed model");
 
         *rules.lock().unwrap() = Rules { idle: Some(Duration::ZERO), pin: true, ..Rules::default() };
         engines.unload_idle();

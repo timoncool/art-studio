@@ -645,6 +645,20 @@ pub(super) fn mark_viewed(conn: &Connection, id: &str, viewed_at: i64) -> Result
     Ok(())
 }
 
+/// A later generation can reuse the name of a trashed image. Leave that tombstone
+/// pending while the sidecar belongs to the currently indexed occupant.
+fn matches_returned_work(conn: &Connection, id: &str, file: &str, found_id: &str, found_file: &str) -> Result<bool, LibraryError> {
+    if file == found_file {
+        if id == found_id {
+            return Ok(true);
+        }
+        if file_of(conn, found_id)?.as_deref() == Some(file) {
+            return Ok(false);
+        }
+    }
+    Err(LibraryError::Io("restored sidecar does not match the removed work".into()))
+}
+
 /// Only check paths removed through the library, not every file in a large collection.
 /// A partial OS restore is left pending until both files with the same work ID are back.
 fn restore_returned(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
@@ -666,8 +680,8 @@ fn restore_returned(conn: &Connection, works: &Path) -> Result<(), LibraryError>
                 }
             }
             let (work, digest) = files::read_indexable_sidecar(&sidecar)?;
-            if work.id != id || work.file != file {
-                return Err(LibraryError::Io("restored sidecar does not match the removed work".into()));
+            if !matches_returned_work(conn, &id, &file, &work.id, &work.file)? {
+                return Ok(());
             }
             let source = File::open(&image).map_err(|e| super::io(&image, e))?;
             let (pixels, _, _) = files::read_managed(source, &id)?;
@@ -1636,6 +1650,7 @@ pub(super) fn cached_facets(conn: &Connection, query: &Query, cache: &PaletteCac
 const PALETTE_LIMIT: usize = 16;
 const PALETTE_MERGE_DISTANCE_SQ: f32 = 0.12 * 0.12;
 
+#[allow(clippy::excessive_precision, reason = "keep the published Oklab coefficients verbatim")]
 fn rgb_to_oklab(rgb: [f32; 3]) -> [f32; 3] {
     fn linear(channel: f32) -> f32 {
         let c = channel / 255.0;
@@ -1953,7 +1968,7 @@ pub(super) fn semantic_list(conn: &Connection, query: &Query, target: &[f32], li
     }).map_err(failed)?;
     for row in rows {
         let (n, blob) = row.map_err(failed)?;
-        let vector: Vec<f32> = blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let vector: Vec<f32> = blob.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         let candidate_len = vector.len();
         if candidate_len != target.len() { continue; }
         let other_norm = vector.iter().map(|value| value * value).sum::<f32>().sqrt();
@@ -2193,6 +2208,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn trash_restore_distinguishes_reused_names_from_unrelated_sidecars() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE works(id TEXT PRIMARY KEY, file TEXT NOT NULL);
+            INSERT INTO works VALUES ('new','cat.png'), ('other','sky.png');").unwrap();
+        let check = |id, file| matches_returned_work(&conn, "old", "cat.png", id, file);
+        assert!(check("old", "cat.png").unwrap());
+        assert!(!check("new", "cat.png").unwrap());
+        assert!(check("unknown", "cat.png").is_err());
+        assert!(check("other", "cat.png").is_err());
+        assert!(check("new", "sky.png").is_err());
+        assert!(check("old", "sky.png").is_err());
     }
 
     fn schema_one(path: &Path) {

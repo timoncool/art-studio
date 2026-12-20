@@ -9,18 +9,29 @@ export const LINKS = {
   modelLicenses: `${REPO}#license`,
 };
 
-/**
- * GitHub's choice of forms (bug, idea, question) with what the studio knows passed along: the keys are the `id`s
- * of the text fields in `.github/ISSUE_TEMPLATE/*.yml`, and the chosen form fills a field from the query
- * parameter of the same name.
- */
-export function issueReportUrl(version: string, gpu?: { name?: string | null; driverVersion?: string | null } | null): string {
-  const query = new URLSearchParams({ version });
-  const agent = navigator.userAgent;
-  const os = /Windows/.test(agent) ? "Windows" : /Mac OS X|Macintosh/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "";
-  if (os) query.set("os", os);
-  if (gpu?.name) query.set("gpu", gpu.driverVersion ? `${gpu.name}, driver ${gpu.driverVersion}` : gpu.name);
-  return `${REPO}/issues/new/choose?${query.toString()}`;
+export type IssueKind = "bug" | "idea" | "question";
+export type ReportGpu = { name?: string | null; driverVersion?: string | null };
+const languageOrder = ["en", "ru", "zh", "es", "pt", "fr"];
+const forms = { bug: "1-bug", idea: "2-idea", question: "3-question" };
+
+export function issueReportUrl(version: string, gpu: ReportGpu | null | undefined, language: string, kind: IssueKind,
+  words: { what: string; steps: string; expected: string }) {
+  const index = Math.max(0, languageOrder.indexOf(language.toLowerCase().split("-")[0]));
+  const query = new URLSearchParams({ template: (index + 1) + "-" + languageOrder[index] + "-" + forms[kind] + ".yml" });
+  if (kind !== "idea") {
+    query.set("version", version);
+    const agent = navigator.userAgent;
+    const os = /Windows/.test(agent) ? "Windows" : /Mac OS X|Macintosh/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "";
+    if (os) query.set("os", os);
+    if (gpu?.name) query.set("gpu", [gpu.name, gpu.driverVersion].filter(Boolean).join(", "));
+  }
+  const link = () => REPO + "/issues/new?" + query.toString();
+  const base = link();
+  const mapping = { bug: ["what","steps","expected"], idea: ["problem","idea","examples"], question: ["question"] };
+  const text = [words.what, words.steps, words.expected];
+  mapping[kind].forEach((id, i) => { if (text[i].trim()) query.set(id, text[i].trim()); });
+  const overflow = link().length > 7000;
+  return { overflow, url: overflow ? base : link() };
 }
 
 export const DONATE = {

@@ -1,13 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../lib/api";
 import { canLeadPipeline, getPipeline, savePipelineSteps, validStepEdits, validStepLabel, type Pipeline } from "./pipelineClient";
 
 type Phase = "editing" | "saving" | "refreshing" | "refreshFailed" | "review";
-
-type EditorKey = "edit" | "moveUp" | "moveDown" | "stepLabel" | "invalid" | "save" | "reviewConflict";
-export type PipelineTranslation = TFunction & ((key: `scenarios.editor.${EditorKey}`) => string);
 
 type Props = {
   pipeline: Pipeline;
@@ -17,7 +13,7 @@ type Props = {
 };
 
 export default function PipelineEditor({ pipeline, className, onClose, onDefinition }: Props) {
-  const { t } = useTranslation() as { t: PipelineTranslation };
+  const { t } = useTranslation();
   const [base, setBase] = useState(pipeline);
   const [steps, setSteps] = useState(pipeline.steps);
   const [phase, setPhase] = useState<Phase>("editing");

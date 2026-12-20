@@ -28,8 +28,7 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
    Treat JSON-RPC errors, a tool result with `isError: true`, and job failures as explicit failures.
 4. Wait for each returned `job_id` with `studio_wait`. A successful job names the saved library work in
    `state.result.work`. To keep a client-side copy, save the image bytes from `work_image` with
-   `size: "full"` and get its recipe and applied settings from `work_get`. A region result marked
-   `to_check` needs review; do not treat it as accepted. The original result remains in Art Studio's library.
+   `size: "full"` and get its recipe and applied settings from `work_get`. Region edits create a new work and keep the original.
 
 `image_models` remains an alias of `models_list`; `region_edit` and `image_edit` use the same region editor.
 
@@ -485,16 +484,16 @@ redraw area. Give it a white-coverage mask of the same size from `input_add`, fo
 {"source_work":"<work id>","mask_input":"<input id>","operation":"fill","options":{"model":"flux3-klein","prompt":"weathered brick","strength":1},"area":{"context":"auto","each_area":false}}
 ```
 
-Wait with `studio_wait` on the returned `job_id`. The result identifies the new work and its checks:
-`accepted` is an edit; `to_check` is a review work with the original pixels, not a failed candidate.
-List reviews with `region_review_list` (for example, `{"source_work":"<work id>","limit":20}`) and open one
-with `work_get` to see the latest failed check and all attempts. Pass the page's `next` as `before` to continue.
-The chosen model must advertise native masks or edit by words with a reference; the service never switches
-models. Unsupported modes, unconfigured ladder LoRAs and invalid selections are refused. `remove` requires
-a point inside the selection and is refused with `region_detector_unavailable` until a detector is wired.
-`extend` takes an already padded source and a supplied mask; it does not add bounds.
-To replay a region work from `work_get`, pass its recipe's `source_work`, `mask_input`, `operation`, `options`,
-`area`, and, when present, `point` and `ladder_lora` to `region_edit`. Leave out review and attempt metadata.
+Wait with `studio_wait` on the returned `job_id`. A successful edit returns `status: "accepted"`
+and `work_id`. The original stays in the library. There is no automatic grading or quality retry.
+The selected model uses its native mask when available, otherwise img2img or a supported reference
+route with masked compositing. `extend` requires native mask support and an already padded source.
+For `remove`, a point is optional and must be inside the selection if supplied.
+Use `area.context: "selection_bounds"` with `context_padding` (0–2048 source pixels per side)
+to control how much surrounding scenery the model sees without growing the mask. `target_long_side`
+changes crop resolution, not the final canvas size. Use `source_input` for a composite with accepted
+layers, matching the dimensions of `source_work`. To repeat an edit, use the source, mask, operation,
+options and area from `work_get`, plus `source_input` and `point` if present.
 
 Use `text_fonts_list` to list the font families visible to the renderer. The reply contains family names only.
 Use `text_mask_render` to make a reusable grayscale PNG; inspect the returned `input_id` with `input_image`.
@@ -522,7 +521,7 @@ Both can take `pid`. Redraw requires a nonempty prompt and also accepts `area`, 
 `{"expansion":4,"blend":12,"context":"auto"}`. Both require the text canvas to match the source size.
 If Redraw reports `text_redraw_no_coverage`, widen the text or increase the area expansion before retrying.
 Wait on the job in Refine's single `units` entry or Redraw's `job_id`. Both return proposed `placement` above
-the editable text layer; apply it and hide the text only on acceptance, never after a failure or `to_check`.
+the editable text layer; apply it and hide the text only on acceptance, never after a failure.
 Neither tool changes the source or the text layer, and a refusal never switches to the other mode.
 
 1. `image_models`: choose a model that can run here; its `caps`, `defaults` and `size` say what a recipe may ask.

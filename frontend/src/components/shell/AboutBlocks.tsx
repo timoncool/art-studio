@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AtSign, Bug, CodeXml, ExternalLink, Send, type LucideIcon } from "lucide-react";
+import { AtSign, CodeXml, ExternalLink, Send, type LucideIcon } from "lucide-react";
 import { api, type GpuReport } from "../../lib/api";
-import { AUTHOR_LINKS, DONATE, LINKS, issueReportUrl } from "../../lib/links";
+import { AUTHOR_LINKS, DONATE, LINKS } from "../../lib/links";
+import { ProblemReportButton } from "./ProblemReport";
 
 const ICONS: Record<(typeof AUTHOR_LINKS)[number]["network"], LucideIcon> = { Telegram: Send, X: AtSign, GitHub: CodeXml };
 
@@ -30,7 +31,7 @@ export default function AboutBlocks({ prefix = "" }: { prefix?: string } = {}) {
         </h4>
         <p className="text-[13px] leading-5 text-[var(--color-muted)]">{t("app.tagline")}</p>
         <div className="flex flex-wrap gap-2">
-          <a href={issueReportUrl(__APP_VERSION__, gpu)} target="_blank" rel="noreferrer" className={button}><Bug size={13} aria-hidden="true" />{t("prefs.issues")}</a>
+          <ProblemReportButton label={t("prefs.issues")} className={button} gpu={gpu} />
           <a href={LINKS.repo} target="_blank" rel="noreferrer" className={button}><CodeXml size={13} aria-hidden="true" />GitHub</a>
         </div>
       </section>

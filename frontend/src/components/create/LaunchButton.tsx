@@ -3,7 +3,7 @@ import { modelLabelById } from "./modelLabel";
 import { useBatch } from "./form/useBatch";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUp, Check, ChevronDown, Dices, Expand, Loader2, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Dices, Expand, Loader2, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { useKeymap, withKey } from "../../lib/keyStore";
 import { modalOpen } from "../../lib/modal";
@@ -164,7 +164,7 @@ export function MainButton({ launch, formula, estimate }: { launch: Launch; form
     ? s.tasks.find((task) => task.id === receipt.task)?.units[0]?.status : null);
   const confirmed = receipt && status !== "error" && status !== "cancelled" && status !== undefined;
   const message = submitting ? t("batching.sending") : confirmed ? t(status === "running" || status === "done" ? "batching.started" : "batching.queued") : "";
-  const SendIcon = submitting ? Loader2 : refused ? TriangleAlert : confirmed ? Check : ArrowUp;
+  const SendIcon = submitting ? Loader2 : refused ? TriangleAlert : confirmed ? Check : Sparkles;
   const running = useCreate((s) => s.tasks.find((task) => task.units.some((unit) => unit.status === "running"))
     ?.units.find((unit) => unit.status === "running"));
   const now = useNow(running !== undefined);

@@ -54,12 +54,6 @@ function pictureSize(lang, name) {
 const starsBadge = (alt) =>
   `<img class="stars" src="https://img.shields.io/github/stars/${REPO.replace('https://github.com/', '')}?style=flat&amp;label=%E2%98%85&amp;color=3f3f46" alt="${alt}" height="20" />`;
 
-function firstSentence(text) {
-  const cjk = text.match(/^(.+?[。！？])/);
-  const latin = text.match(/^(.+?[.!?])(\s|$)/);
-  const cut = [cjk?.[1], latin?.[1]].filter(Boolean).sort((a, b) => a.length - b.length)[0];
-  return cut ?? text;
-}
 
 function page(lang) {
   const s = STRINGS[lang];
@@ -85,7 +79,7 @@ function page(lang) {
 
   const download = `<a class="btn primary" href="${REPO}/releases/latest">${escape(s.ctaDownload)}<small data-release>v${VERSION}</small></a>`;
   const preview = VERSION === BUILD_VERSION ? '' :
-    ` · <a href="${REPO}/releases/tag/v${BUILD_VERSION}">${escape(STUDIO.previewLabel[lang])} v${BUILD_VERSION}</a>`;
+    ` · <a href="${REPO}/blob/main/CHANGELOG.md">${escape(STUDIO.previewLabel[lang])} v${BUILD_VERSION}</a>`;
   const platforms = `<p class="platforms">${PACKAGES.map(
     ({ id, file: name }) => `<a href="${REPO}/releases/latest/download/${name}" data-package="${id}">${escape(s.platforms[id])}</a>`,
   ).join(' · ')}${preview}</p>`;
@@ -96,8 +90,8 @@ function page(lang) {
       const [width, height] = pictureSize(lang, name);
       return `      <article class="tile">
         <h3>${escape(title)}</h3>
-        <figure class="shot"><img src="${shot(lang, name)}" alt="${escape(shotAlt(name))}" loading="lazy" width="${width}" height="${height}" /></figure>
-        <p>${escape(firstSentence(body))}</p>
+        <figure class="shot"><button type="button" class="shot-open"><img src="${shot(lang, name)}" alt="${escape(shotAlt(name))}" loading="lazy" width="${width}" height="${height}" /></button></figure>
+        <p>${escape(body)}</p>
       </article>`;
     })
     .join('\n');
@@ -112,7 +106,7 @@ function page(lang) {
 ${extraShots
   .map(([name, caption]) => {
     const [width, height] = pictureSize(lang, name);
-    return `      <figure><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /><figcaption>${escape(caption)}</figcaption></figure>`;
+    return `      <figure><button type="button" class="shot-open"><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /></button><figcaption>${escape(caption)}</figcaption></figure>`;
   })
   .join('\n')}
     </div>
@@ -224,7 +218,7 @@ ${nav}
     </div>
     ${platforms}
     <p class="note">${escape(s.ctaNote)}</p>
-    <figure class="hero-shot"><img src="${shot(lang, STUDIO.hero)}" alt="${escape(shotAlt(STUDIO.hero))}" width="${hw}" height="${hh}" fetchpriority="high" /></figure>
+    <figure class="hero-shot"><button type="button" class="shot-open"><img src="${shot(lang, STUDIO.hero)}" alt="${escape(shotAlt(STUDIO.hero))}" width="${hw}" height="${hh}" fetchpriority="high" /></button></figure>
   </section>
 
 ${recentWork(lang, escape)}
@@ -285,26 +279,22 @@ ${faq}
   </footer>
 </main>
 
-<div class="viewer" id="viewer" aria-hidden="true">
-  <button type="button" aria-label="Close">×</button>
+<dialog class="viewer" id="viewer" aria-label="${escape(s.shotsTitle)}">
+  <button type="button" autofocus aria-label="${escape(s.closeShot)}">×</button>
   <img id="viewer-image" alt="" />
-</div>
+</dialog>
 <script>
 const viewer = document.getElementById('viewer');
 const viewerImage = document.getElementById('viewer-image');
-const closeViewer = () => { viewer.classList.remove('open'); viewer.setAttribute('aria-hidden', 'true'); };
-document.addEventListener('click', (event) => {
-  const image = event.target.closest('.hero-shot img, .tile img, .gallery img');
-  if (image) {
+document.querySelectorAll('button.shot-open').forEach((button) => {
+  button.addEventListener('click', () => {
+    const image = button.querySelector('img');
     viewerImage.src = image.src;
     viewerImage.alt = image.alt;
-    viewer.classList.add('open');
-    viewer.setAttribute('aria-hidden', 'false');
-    return;
-  }
-  if (event.target.closest('#viewer')) closeViewer();
+    viewer.showModal();
+  });
 });
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeViewer(); });
+viewer.addEventListener('click', () => viewer.close());
 fetch('https://api.github.com/repos/${REPO.replace('https://github.com/', '')}/releases/latest')
   .then((response) => (response.ok ? response.json() : Promise.reject(new Error('GitHub answered ' + response.status))))
   .then((release) => {

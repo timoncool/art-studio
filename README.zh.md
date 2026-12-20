@@ -13,7 +13,7 @@
 [![星标](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![最近提交](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![持续集成](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![测试版](https://img.shields.io/badge/status-beta_0.0.2-3b82f6?style=flat-square)](#开发状态)
+[![版本](https://img.shields.io/badge/status-1.0.0-3b82f6?style=flat-square)](#开发状态)
 
 **[官网](https://timoncool.github.io/art-studio/zh.html)** · **[下载](https://github.com/timoncool/art-studio/releases/latest)**
 
@@ -21,9 +21,7 @@
 
 </div>
 
-> **[预览版 0.0.2](https://github.com/timoncool/art-studio/releases/tag/v0.0.2)** · [7 GGUF + 4 LoRA](https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md)
->
-> **公开测试版（0.0.1）。** 请在 [Releases](https://github.com/timoncool/art-studio/releases/latest) 页面下载 Windows、Linux 和 macOS 安装包。引擎和模型目录可独立于应用程序更新。
+> **[Art Studio 1.0.0](CHANGELOG.md)** 请在 [Releases](https://github.com/timoncool/art-studio/releases/latest) 页面下载 Windows、Linux 和 macOS 安装包。引擎和模型目录可独立于应用程序更新。
 
 ## 项目简介
 
@@ -44,16 +42,17 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 ## 开发状态
 
-**当前开发版中已可用**（已在实际运行的界面中验证）：
+**Art Studio 1.0.0 功能**
 
 - **首次运行**：应用会识别显卡、推荐适合的模型套件，并下载缺少的文件，支持断点续传和 SHA-256 校验。
 - **图像生成**：提示词、模型和尺寸、实时步骤预览、变体、预设、风格、LoRA 堆叠与参考图；FLUX.3 Image Klein、Qwen-Image 2.1 Turbo、MiniMax H3-Image 与 Krea 2 Turbo 已在 RTX 4090 上验证。
-- **画布与编辑**：图层编辑器（支持 OpenRaster 导入导出）、扩图、局部重绘与质量检查、可编辑文字图层和蒙版、色彩调整、放大（Fast/Detail/Huge）与姿势预设。
-- **作品库**：提示词与表达式搜索、主色调色板筛选、精确重复图像分组、已保存搜索、带种子的随机分页、批量操作与回收站撤销。
+- **画布与编辑**：用画笔绘制蒙版，或单击选中物体。可以替换物体、完善细节或扩展背景，还能调整步数、处理分辨率和蒙版周围的留白。将结果作为新图层接受，或直接恢复蒙版，无需重新生成。
+- **作品库**：同一提示词的多个结果自动堆叠。按关键词、颜色或标记搜索，拖动滑块比较两张图，或将生成设置还原到画布。可按时间或文件夹导出原图、PNG、WebP 或 JPEG。原图以 HTJ2K（`.jph`）格式无损保存。
 - **对比网格**：最多沿三个维度对比提示词、模型、LoRA 强度、随机种子和尺寸，并将网格保存为图像。
-- **模型与目录**：12 套精选模型（19 个模型家族，带显存估算与一键安装），支持实时浏览 Civitai、Hugging Face、CivArchive、ModelScope 与 OpenModelDB。
-- **引擎与独立更新**：签名的 `stable-diffusion.cpp`（CUDA 13、CUDA 12、Vulkan、Metal、全指令集 CPU）和模型目录可独立于应用更新，支持版本锁定与回滚。
-- 图库是独立区段。在设置的引擎区段管理引擎，从顶部栏打开助手。训练、场景、插件和动画目前是公告页面，并非可用工具。
+- **模型与目录**：选择版本前可查看发布日期、文件大小和预计显存用量。除了精选套件，还可搜索 Civitai、Hugging Face、CivArchive、ModelScope 和 OpenModelDB。
+- **引擎与独立更新**：CUDA、Vulkan、Metal 和 CPU 引擎以及模型目录可独立于应用更新。在设置中可选择计算设备和模型驻留内存的时间。
+- **可选的云端生成**：可分别为生成和编辑选择 OpenRouter。可用参数取决于所选模型。局部编辑时，蒙版和羽化边缘之外的像素保持不变。
+- **开发中**：训练、工作流、插件和动画目前只有介绍页面。
 - **六种界面语言**：英语、俄语、中文、西班牙语、法语和葡萄牙语。
 
 
@@ -92,14 +91,21 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 | 套件 | 用途 | 显存 |
 |---|---|---|
-| FLUX.3 Image Klein | 轻量：快速出图和参考图编辑 | 8 GB 起（使用内存交换时 4 GB 起），也支持 CPU |
-| Qwen-Image 2.1 | 主力：Turbo 版侧重速度，完整版侧重画质 | 12 GB 起（使用内存交换时 8 GB 起） |
-| Krea 2 Turbo | 照片风格图像 | 12 GB 起 |
-| Ideogram 4.0 | 在图像中呈现文字 | 12 GB 起 |
-| Fibo 2.0 | 用结构化提示词控制构图 | 12 GB 起 |
-| MiniMax H3-Image | 追求最高画质 | 24 GB 起 |
+| Qwen-Image 2.1 | Turbo 适合快速试稿，标准版可用更多步数 | 12 / 8 GB |
+| FLUX.3 Image Klein | 轻量生成和参考图编辑 | 8 / 4 GB |
+| Z-Image Turbo | 快速生成摄影风格图像 | 8 / 6 GB |
+| MOSS Image SFT | 按文字指令生成或编辑 | 8 / 6 GB |
+| Iris 3B | 轻量文生图模型 | 4 GB |
+| P-H3-Image | 参考图生成和文字指令编辑 | 16 / 12 GB |
+| MiniMax H3-Image | 带有 320 亿参数视觉编码器的大模型 | 24 / 16 GB |
+| Ming-Image 0.2 Design | 带文字或透明背景的设计 | 16 / 12 GB |
+| Ideogram 4.0 | 在图中生成文字 | 12 GB |
+| Fibo 2.0 | 结构化构图，Edit Turbo 支持蒙版编辑 | 12 / 8 GB |
+| Krea 2 Turbo | 人像和摄影 | 12 GB |
+| Nucleus-Image (Sparse MoE) | 采用稀疏混合专家架构的文生图模型 | 16 / 12 GB |
+| Ideogram 4.6 dev | 新版实验模型，适合文字和版面设计 | 16 / 12 GB |
 
-应用会在下载前显示各模型的许可证。
+显存为默认套件的估算值，第二个数字表示将部分权重移至内存后的需求。可在**模型 → 基础模型**查看版本、文件大小和许可证。训练用原始权重与生成预设分开列出。
 
 ## 从源码构建
 

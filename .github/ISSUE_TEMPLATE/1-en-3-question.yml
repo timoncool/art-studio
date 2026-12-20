@@ -1,0 +1,26 @@
+name: Question (English)
+description: Your question · Art Studio
+labels:
+- question
+body:
+- type: markdown
+  attributes:
+    value: Your issue will be visible to everyone on GitHub. Do not include API keys or personal information.
+- type: textarea
+  id: question
+  attributes:
+    label: Your question
+  validations:
+    required: true
+- type: input
+  id: version
+  attributes:
+    label: Art Studio version
+- type: input
+  id: os
+  attributes:
+    label: System version
+- type: input
+  id: gpu
+  attributes:
+    label: Graphics card and driver

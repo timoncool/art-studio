@@ -163,9 +163,9 @@ mod tests {
         assert!(!blocked("ideogram4", &image));
         for (index, notice) in NOTICES_1024.iter().enumerate() {
             let paint = |image: &mut Pixels, bits: [u128; 4]| {
-                for row in 0usize..4 {
+                for (row, mask) in bits.into_iter().enumerate() {
                     for col in 0usize..128 {
-                        let marked = bits[row] & (1u128 << (127 - col)) != 0;
+                        let marked = mask & (1u128 << (127 - col)) != 0;
                         for y in 0usize..13 {
                             for x in 0usize..7 {
                                 let bright = marked && (y * 7 + x) < 55;

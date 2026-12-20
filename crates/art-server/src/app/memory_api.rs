@@ -153,7 +153,7 @@ mod tests {
         assert_eq!(status, 200, "{memory}");
         assert_eq!(memory["rules"]["mode"], "ram");
         assert_eq!(memory["rules"]["reserve_bytes"], 2u64 << 30);
-        assert_eq!(memory["rules"]["idle"], 600);
+        assert_eq!(memory["rules"]["idle"], 0);
         assert_eq!(memory["rules"]["pin"], false);
         assert!(memory["cards"].is_array() && memory["measures"].is_array());
 

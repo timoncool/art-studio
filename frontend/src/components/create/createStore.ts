@@ -1,5 +1,5 @@
 import { readGenerationModels, type Editor } from "./generationModels";
-import { preferredCloudChoice, rememberCloudChoice } from "./cloudChoices";
+import { acceptsSeed, preferredCloudChoice, rememberCloudChoice } from "./cloudChoices";
 import { CloudCancelled } from "../../lib/cloudTask";
 import { modelLabelById } from "./modelLabel";
 import { create } from "zustand";
@@ -283,15 +283,16 @@ export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | 
   const guidance = model.place === "cloud" ? undefined : guidanceOverride(model, state.guidance, kept);
   if (guidance !== undefined) settings.guidance = guidance;
   const negative = model.caps.negative_prompt ? state.negative.trim() || undefined : undefined;
+  const seed = acceptsSeed(model) ? state.seed : "";
   const base: Recipe = {
-    model: model.id, prompt: stripComments(state.prompt).trim(), negative, width, height, count: state.count, seed: whole(state.seed),
+    model: model.id, prompt: stripComments(state.prompt).trim(), negative, width, height, count: state.count, seed: whole(seed),
     ...settings,
   };
   const recipe = contributed(base, model);
   const sizeLimit = state.mode || useGrid.getState().on ? 1 : batchLimit(model, recipe);
   const batch = state.batchSize === "auto" ? (sizeLimit > 1 ? "auto" : 1)
     : fitsBatch(state.batchSize, state.count, sizeLimit) ? state.batchSize : 1;
-  return batchRecipe(sizeLimit > 1 ? { ...recipe, auto_batch: false } : recipe, batch, state.seedMode, state.seed);
+  return batchRecipe(sizeLimit > 1 ? { ...recipe, auto_batch: false } : recipe, batch, seed ? state.seedMode : "random", seed);
 }
 
 let selectionRevision = 0;

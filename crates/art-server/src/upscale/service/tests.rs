@@ -9,7 +9,6 @@ use crate::{engines::Engines, AppState};
 fn deps(root: &std::path::Path) -> Deps {
     let state = AppState::new(root);
     Deps {
-        vision: state.vision.clone(),
         jobs: state.jobs, engines: Arc::new(Engines::bare()), library: state.library, assets: state.assets,
         previews: state.previews, tasks: state.tasks, prompts: state.prompts,
     }

@@ -365,14 +365,14 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "ui_navigate",
-            description: "Open a section of the studio in the window: home, create, library, models, training, scenarios, plugins, queue. A picture is changed where it is open, in create and in the library.",
-            schema: || object(json!({ "view": { "type": "string", "enum": ["home", "create", "library", "models", "training", "scenarios", "plugins", "queue"] } }), &["view"]),
+            description: "Open a section of the studio in the window: home, create, library, editor, models, training, scenarios, plugins, animations, queue. A picture is changed where it is open, in create and in the library.",
+            schema: || object(json!({ "view": { "type": "string", "enum": ["home", "create", "library", "editor", "models", "training", "scenarios", "plugins", "animations", "queue"] } }), &["view"]),
             call: |args| window("navigate", args, 15),
         },
         Tool {
             name: "ui_open_settings",
-            description: "Open the settings window at a section: models (default), cloud, network (the proxy), interface, library, detectors, agent (this connection), privacy, about.",
-            schema: || object(json!({ "section": { "type": "string", "enum": ["models", "cloud", "network", "interface", "library", "detectors", "agent", "privacy", "about"] } }), &[]),
+            description: "Open the settings window at a section: models (default), engines, cloud, network (the proxy), library, detectors, voice, interface, keys, agent (this connection), privacy, quality, about.",
+            schema: || object(json!({ "section": { "type": "string", "enum": ["models", "engines", "cloud", "network", "library", "detectors", "voice", "interface", "keys", "agent", "privacy", "quality", "about"] } }), &[]),
             call: |args| window("open_settings", args, 15),
         },
         Tool {

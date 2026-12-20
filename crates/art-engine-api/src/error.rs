@@ -56,6 +56,7 @@ impl EngineError {
             EngineError::Unavailable { .. } => "engine_unavailable",
             EngineError::LoraNotMatching { .. } => "lora_not_matching",
             EngineError::LoraNotApplied { .. } => "lora_not_applied",
+            EngineError::Backend { code, .. } if code == "device_lost" => "device_lost",
             EngineError::Backend { .. } => "engine_failed",
         }
     }

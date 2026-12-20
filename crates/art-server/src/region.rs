@@ -4,7 +4,7 @@ mod area;
 mod checks;
 mod cut;
 mod object_edit;
-mod pipeline;
+pub(crate) mod pipeline;
 mod stitch;
 #[cfg(test)]
 mod tests;

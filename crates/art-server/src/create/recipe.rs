@@ -219,6 +219,8 @@ pub(crate) struct EmbeddingRef {
 /// A LoRA of a prepared recipe as the plan's answer shows it.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct LoraNote {
+    #[serde(skip)]
+    also_fits: &'static [&'static str],
     pub(crate) asset: String,
     pub(crate) name: String,
     pub(crate) weight: f32,
@@ -296,6 +298,7 @@ pub(crate) struct Prepared {
     reference_sizes: Vec<(u32, u32)>,
     /// Why the program makes the picture when the person did not ask for it; never part of the recipe.
     pub(crate) purpose: Option<String>,
+    pub(crate) payment: Option<crate::app::cloud_generation::Permit>,
 }
 
 fn bad(field: &str, detail: &str) -> CreateError {
@@ -420,7 +423,7 @@ fn loras_of(asked_loras: &mut [LoraRef], assets: &Assets) -> Result<(Vec<Lora>, 
             return Err(bad("loras", "the asset is not a LoRA"));
         }
         files.push(Lora { path: assets.file(&asset), weight });
-        notes.push(LoraNote { asset: asset.id, name: asset.name, weight, family_known: asset.family.is_some(), family: asset.family });
+        notes.push(LoraNote { also_fits: asset.also_fits, asset: asset.id, name: asset.name, weight, family_known: asset.family.is_some(), family: asset.family });
     }
     Ok((files, notes))
 }
@@ -443,6 +446,7 @@ fn prepare_settings(
     request.sampler = request.sampler.take().or_else(|| family.defaults.sampler.clone());
     request.scheduler = request.scheduler.take().or_else(|| family.defaults.scheduler.clone());
     let (files, notes) = loras_of(loras, assets)?;
+    request.lora_ids = notes.iter().map(|note| note.asset.clone()).collect();
     request.loras = files;
     for asked in embeddings {
         let asset = assets.get(&asked.asset).map_err(|error| match error {
@@ -461,7 +465,8 @@ fn prepare_settings(
         EngineError::Unsupported { family, feature } if feature == "lora" => CreateError::LoraUnsupported { family },
         other => CreateError::Engine(other),
     })?;
-    if let Some((note, lora_family)) = notes.iter().find_map(|note| Some((note, note.family.clone().filter(|lora_family| *lora_family != family.id)?))) {
+    if let Some((note, lora_family)) = notes.iter().filter(|note| !note.also_fits.contains(&family.id.as_str()))
+        .find_map(|note| Some((note, note.family.clone().filter(|lora_family| *lora_family != family.id)?))) {
         return Err(CreateError::LoraWrongFamily { asset: note.asset.clone(), name: note.name.clone(), lora_family, model_family: family.id.clone() });
     }
     Ok(notes)
@@ -558,7 +563,9 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     recipe.height.get_or_insert(default_height);
     recipe.steps.get_or_insert(family.defaults.steps);
     if let Some(source) = recipe.source.as_mut().filter(|_| matches!(recipe.operation, Op::Refine | Op::Fill | Op::Edit)) {
-        source.strength.get_or_insert(DEFAULT_STRENGTH);
+        // OpenRouter receives an edit instruction and an input image, not a local denoise setting.
+        let default_strength = if family.id.starts_with("cloud:openrouter:") { 1.0 } else { DEFAULT_STRENGTH };
+        source.strength.get_or_insert(default_strength);
     }
     recipe.seed = Some(recipe.seed.map_or_else(new_seed, |seed| seed % SEED_SPACE));
     let mut request = shape(&recipe, family);
@@ -579,7 +586,7 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     recipe.sampler = request.sampler;
     recipe.scheduler = request.scheduler;
     let edit_source_size = source_size.filter(|_| recipe.operation == Op::Edit);
-    Ok(Prepared { recipe, model, loras: request.loras, lora_notes, embeddings: request.embeddings, edit_source_size, reference_sizes, purpose: None })
+    Ok(Prepared { recipe, model, loras: request.loras, lora_notes, embeddings: request.embeddings, edit_source_size, reference_sizes, purpose: None, payment: None })
 }
 
 /// The planner needs reference geometry, not RGB data. Execution replaces these stand-ins.
@@ -589,6 +596,7 @@ pub(crate) fn planned(prepared: &Prepared) -> Request {
         request.width = window.width;
         request.height = window.height;
     }
+    request.lora_ids = prepared.lora_notes.iter().map(|note| note.asset.clone()).collect();
     request.loras = prepared.loras.clone();
     request.embeddings = prepared.embeddings.clone();
     if let (Some((width, height)), Some(source)) = (prepared.edit_source_size, &mut request.source) {
@@ -933,7 +941,7 @@ mod tests {
         // a LoRA whose family nothing names is let through and says so
         let prepared = prepare_for(ask(json!([{ "asset": unknown }])), model.clone(), &library, &assets).unwrap();
         assert_eq!(prepared.recipe.loras, [LoraRef { asset: unknown.clone(), weight: Some(0.75) }], "the weight left out is 0.75");
-        assert_eq!(prepared.lora_notes[0], LoraNote { asset: unknown.clone(), name: "unknown".into(), weight: 0.75, family: None, family_known: false });
+        assert_eq!(prepared.lora_notes[0], LoraNote { also_fits: &[], asset: unknown.clone(), name: "unknown".into(), weight: 0.75, family: None, family_known: false });
         assert_eq!(planned(&prepared).loras, [Lora { path: root.path().join("models/lora/other/unknown.safetensors"), weight: 0.75 }]);
 
         // the model of the LoRA's own family takes both, in the recipe's order, with the weights asked

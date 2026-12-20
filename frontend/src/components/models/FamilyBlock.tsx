@@ -20,6 +20,8 @@ import { downloadBase, restrictedAccess, useFamilies } from "./familiesStore";
 import { PartsList } from "./FamilyBits";
 import Failure from "./Failure";
 import StatusLine, { StatusIcon, StatusReason } from "./StatusLine";
+import ModelEditions, { ModelFacts } from "./ModelEditions";
+import { editionOf, newestFirst, publicationDate } from "./editionIndex";
 import "./families.css";
 
 function stepQuant(event: KeyboardEvent<HTMLDivElement>, family: FamilyView) {
@@ -40,7 +42,10 @@ function Quants({ overview, family, taken, tools }: { tools?: FileTools; overvie
   const { t } = useTranslation();
   return (
     <section className="fm-section" aria-label={t("models.families.quant")}>
-      <span className="md-kick">{t("models.families.quant")}</span>
+      <div className="fm-row">
+        <span className="md-kick">GGUF</span>
+        {taken?.picked && <small className="md-quiet">{t("models.families.quantPicked")}</small>}
+      </div>
       <div className="fm-quants" role="radiogroup" aria-label={t("models.families.quant")} onKeyDown={(event) => stepQuant(event, family)}>
         {family.variants.map((variant) => {
           const mark = quantMark(variant);
@@ -52,9 +57,9 @@ function Quants({ overview, family, taken, tools }: { tools?: FileTools; overvie
               onClick={() => useFamilies.getState().chooseQuant(family.id, variant.quant)}>
               <b>{variant.quant}</b> <span className="mono">{fmtBytes(variant.bytes)}</span>
               {exception && <StatusIcon tone={exception.tone} />}
-              {mark === "picked" && variant.installed && <Check size={14} {...named(t("setup.installed"))} />}
+              {mark === "picked" && <Star size={13} {...named(t("models.families.quantPicked"))} />}
+              {variant.installed && <Check size={14} {...named(t("setup.installed"))} />}
               {partialQuant(variant, tools?.install.status) && <span className="fm-qmark">{t("models.baseCatalog.partial")}</span>}
-              {mark && <span className="fm-qmark">{t(mark === "picked" ? "models.families.quantPicked" : "models.families.quantInstalled")}</span>}
             </button>
           );
         })}
@@ -420,7 +425,7 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
   const failure = problem ? <Failure row view={problem} onRetry={() => { void useFamilies.getState().load(); }} /> : null;
   if (phase === "failed" && failure) return failure;
   if (!overview) return <div className="md-rowline" role="status">{t("models.loading")}</div>;
-  const groups = baseGroups(overview);
+  const groups = baseGroups(overview).sort(newestFirst);
   if (!groups.length) return <p className="md-quiet">{t("models.families.none")}</p>;
   const categories: { id: string; label: string }[] = SET_CATEGORIES
     .filter(item => item.id === "all" || overview.sets.some(set => matchesCategory(set, item.id)))
@@ -500,21 +505,24 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
               const installed = group.versions.some(one => requiredCount(one).complete);
               const partial = !installed && group.versions.some(local);
               const recommendedForCard = recommended(group);
+              const info = editionOf(group.id);
               const vram = group.sets.find(set => set.recommended)?.for_gb.from ?? group.sets[0]?.for_gb.from;
               return <button type="button" key={group.id} className="fm-family" data-set-card={group.id}
                 aria-pressed={active.id === group.id} onClick={() => { setPicked(group.id); setVersionId(null); }}>
                 {cover && <img src={cover} alt="" loading="lazy" />}
                 <span className="fm-family-name">
                   <b>{group.name}</b>
-                  <small>{recommendedForCard ? t("models.families.recommended") : vram ? t("models.families.forGb", { gb: vram }) : null}</small>
+                  <small>{[info && publicationDate(info.published, i18n.language), info && info.billions.toLocaleString(i18n.language) + "B",
+                    vram && t("models.families.forGb", { gb: vram })].filter(Boolean).join(" · ")}</small>
                 </span>
-                {recommendedForCard && <Star size={14} aria-hidden="true" />}
+                {recommendedForCard && <Star size={14} {...named(t("models.families.recommended"))} />}
                 {installed ? <Check size={15} {...named(t("setup.installed"))} /> :
                   partial && <span className="md-quiet">{t("models.baseCatalog.partial")}</span>}
               </button>;
             })}
           </div>
-          <div className="fm-selected">
+          <div className="fm-selected" key={active.id}>
+            <ModelFacts id={version.id} category={categories.find(item => item.id !== "all" && active.sets.some(set => matchesCategory(set, item.id)))?.label} />
             {active.versions.length > 1 && <div className="fm-row fm-versions" role="group" aria-label={t("models.baseCatalog.version")}>
               {active.versions.map(one => <button type="button" key={one.id} data-version={one.id}
                 aria-pressed={one.id === version.id} className={one.id === version.id ? "md-pick on" : "md-pick"}
@@ -524,6 +532,7 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
               </button>)}
             </div>}
             <FamilyCard key={version.id} family={version} overview={overview} tools={tools} />
+            <ModelEditions id={version.id} group={active.id} />
             {active.sets.filter(set => set.families.length > 1 && !query.trim() && !onlyLocal && !fitsOnly).map(set => (
               <details key={set.id}>
                 <summary>{t("models.families.sets")} · {set.name}</summary>

@@ -1,6 +1,6 @@
 import { lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Keyboard, Mic, MoreVertical, ScrollText, Search, Settings, Sparkles, X, type LucideIcon } from "lucide-react";
+import { Bot, ChevronDown, HelpCircle, Mic, MoreVertical, ScrollText, Search, Settings, Newspaper, X, type LucideIcon } from "lucide-react";
 import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
 import { useFrame } from "../../lib/frame";
 import { THEME_EVENT } from "../../lib/theme";
@@ -12,7 +12,7 @@ import { isVisibleLayerElement, topModal, useSettingsAboveViewer } from "../../l
 import { HELP_TOPICS } from "../../lib/helpTopics";
 import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 import LayoutMenu from "./LayoutMenu";
-import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys, openSettings, parseSettingsTarget } from "../../lib/settingsNav";
+import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openSettings, parseSettingsTarget } from "../../lib/settingsNav";
 import { isPaletteOpen, keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
@@ -330,8 +330,7 @@ function MoreMenu({ items, onHelp, onSettings, trigger }: {
     if (open) menu.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [open]);
   const actions: Partial<Record<HeaderItem, { icon: LucideIcon; label: string; run: () => void }>> = {
-    news: { icon: Sparkles, label: t("news.title"), run: openNews },
-    shortcuts: { icon: Keyboard, label: t("hotkeys.title"), run: openKeys },
+    news: { icon: Newspaper, label: t("news.title"), run: openNews },
     help: { icon: HelpCircle, label: t("frame.help.title"), run: onHelp },
     settings: { icon: Settings, label: t("prefs.title"), run: onSettings },
   };
@@ -593,12 +592,6 @@ export default function TopBar() {
         <WhatsNew showTrigger={placeOf(level, "news") !== "menu"} moreTrigger={moreTrigger}
           request={news?.request ?? 0} active={overlay === "news"} opener={news?.opener ?? null}
           onOpen={openNewsFrom} onClose={() => setNews(null)} />
-        {placeOf(level, "shortcuts") === "icon" && (
-          <Tip text={withKey(t("hotkeys.title"), "shortcuts")}>
-            <button onClick={openKeys} aria-label={t("hotkeys.title")}
-              className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
-          </Tip>
-        )}
         {placeOf(level, "help") === "icon" && (
           <Tip text={withKey(t("frame.help.title"), "help")}>
             <button onClick={showHelp} aria-label={t("frame.help.title")}

@@ -298,7 +298,7 @@ mod tests {
     use art_engine_api::{Mask, Operation, Source};
     fn sky() -> Pass {
         let mut source = Pixels::filled(160, 160, 3, 0);
-        for (i, pixel) in source.data.chunks_exact_mut(3).enumerate() {
+        for (i, pixel) in source.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let y = (i / 160) as u8;
             pixel.copy_from_slice(&[y / 2 + 20, y / 2 + 60, y / 2 + 100]);
         }
@@ -322,7 +322,7 @@ mod tests {
     fn sky_outliers_do_not_streak_into_the_strip_or_corner() {
         let pass = sky();
         let mut painted = pass.source.clone();
-        for (i, p) in painted.data.chunks_exact_mut(3).enumerate() {
+        for (i, p) in painted.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let (x, y) = (i % 160, i / 160);
             // Fine generated detail must survive the tone adjustment.
             let texture = if x < 64 || y < 64 { (i % 7) as u8 } else { 0 };
@@ -351,7 +351,7 @@ mod tests {
     fn zero_seam_offset_preserves_every_generated_detail() {
         let pass = sky();
         let mut painted = pass.source.clone();
-        for (i, pixel) in painted.data.chunks_exact_mut(3).enumerate() {
+        for (i, pixel) in painted.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             if i % 160 < 64 || i / 160 < 64 {
                 pixel.copy_from_slice(&[i as u8, 100, (i % 31) as u8]);
             }

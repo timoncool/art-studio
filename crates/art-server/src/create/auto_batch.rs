@@ -94,14 +94,14 @@ fn choose(rows: &[Run], count: u32, limit: u32, size: (u32, u32), budget: u64) -
         if peak <= budget {
             area = area.max(u128::from(row.width) * u128::from(row.height) * u128::from(n));
         }
-        if (row.width,row.height) != size || count % n != 0 { continue; }
+        if (row.width,row.height) != size || !count.is_multiple_of(n) { continue; }
         let (times, max_peak) = groups.entry(n).or_default();
         times.push(ms);
         *max_peak = (*max_peak).max(peak);
     }
     let pixels = u128::from(size.0) * u128::from(size.1);
     decision.area_hint = (2..=count.min(limit)).rev()
-        .find(|n| count % n == 0 && pixels * u128::from(*n) <= area);
+        .find(|n| count.is_multiple_of(*n) && pixels * u128::from(*n) <= area);
     let Some((mut single,_)) = groups.remove(&1) else { return decision };
     let baseline = median(&mut single);
     decision.single_ms = Some(baseline);

@@ -132,7 +132,7 @@ export type AssetExample = { n: number; url: string; prompt: string | null; nega
 export type Asset = {
   id: string; name: string; kind: "checkpoint" | "lora" | "vae" | "upscaler" | "embedding" | "other"; sub_kind: string | null;
   /** The program's family; null when nothing says which, and such a LoRA is offered to every model. */
-  family: string | null; base: string | null; bytes: number; verified: boolean;
+  family: string | null; also_fits?: string[]; base: string | null; bytes: number; verified: boolean;
   sha256?: string;
   /** Under the data folder, with `/`. */
   file: string;
@@ -329,7 +329,6 @@ const cloudModels = new Set<string>();
 function submitRecipe(recipe: Recipe & { first?: boolean; project?: string; cloud_approval?: unknown }) {
   delete recipe.cloud_approval;
   const requestCloudApproval = () => {
-    // Freeze nested references, raw options and the seed request before waiting for a human.
     const body = JSON.stringify(recipe);
     return paidTask(
       signal => call<unknown>("/cloud/quote", { method: "POST", body, signal }),

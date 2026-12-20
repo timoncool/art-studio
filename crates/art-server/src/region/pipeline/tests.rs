@@ -78,7 +78,7 @@ impl Engine for LadderEngine {
             assert!(request.source.is_none() && request.mask.is_none());
             assert_eq!(request.references.len(), 1);
             let reference = &request.references[0].image;
-            assert!(reference.data.chunks_exact(3).any(|p| p[0] > p[1] && p[2] > p[1]));
+            assert!(reference.data.as_chunks::<3>().0.iter().any(|p| p[0] > p[1] && p[2] > p[1]));
             Pixels::filled(reference.width, reference.height, 3, 64)
         } else {
             request.source.as_ref().unwrap().image.clone()
@@ -150,7 +150,6 @@ fn deps_with(root: &Path, native: bool, reference: bool, refine: bool) -> (Deps,
     let library = Arc::new(Library::new(data.clone()));
     let (tasks, _) = create::Tasks::open(&data, &library);
     let deps = Deps {
-        vision: std::sync::Arc::new(crate::vision::Vision::new(None)),
         jobs: crate::JobQueue::new(), library, assets: Arc::new(Assets::new(root)),
         prompts: Arc::new(Prompts::new(data)), previews: create::Previews::default(), tasks,
         engines: Arc::new(Engines::bare_with(Entry { id: ENGINE.into(), engine: engine.clone(), own_sets: vec![set] })),
@@ -181,6 +180,21 @@ fn spec(operation: RegionOperation, softness: u32) -> RegionSpec {
     }
 }
 
+#[test]
+fn single_input_edit_locates_the_pick_in_the_delivered_crop() {
+    let mut request = spec(RegionOperation::Add, 10);
+    request.options.prompt = "One white daisy.".into();
+    let prompt = single_input_prompt(&request, (110, 100, 80, 20), (100, 50, 200, 100));
+    assert!(prompt.contains("25.0% from the left and 60.0% from the top"));
+    assert!(prompt.contains("40.0% of image width by 20.0% of image height"));
+    assert!(prompt.ends_with("One white daisy."));
+    assert!(!prompt.contains("magenta"));
+    request.operation = RegionOperation::Remove;
+    let prompt = single_input_prompt(&request, (0, 0, 1, 1), (0, 0, 100, 100));
+    assert!(prompt.contains("0.5% from the left"));
+    assert!(prompt.contains("reconstruct the background"));
+}
+
 fn progress() -> ProgressFn {
     Arc::new(|_| {})
 }
@@ -198,7 +212,7 @@ async fn live_inpaint_single_pass_preserves_unselected_pixels() {
     deps.engines = Arc::new(Engines::new(root.path()).with_fixture_weights(&base));
     let mut source = Pixels::filled(512, 512, 4, 255);
     let mut mask = vec![0; 512 * 512];
-    for (i, pixel) in source.data.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in source.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i % 512, i / 512);
         let gray = if y < 300 { 190 + (y / 6) as u8 } else { 250 };
         pixel.copy_from_slice(&[gray, gray, 249, 255]);
@@ -224,7 +238,7 @@ async fn live_inpaint_single_pass_preserves_unselected_pixels() {
     assert_eq!((run.image.width, run.image.height, run.image.channels), (512, 512, 4));
     let mut inside = 0;
     let mut outside = 0;
-    for (i, (a, b)) in source.data.chunks_exact(4).zip(run.image.data.chunks_exact(4)).enumerate() {
+    for (i, (a, b)) in source.data.as_chunks::<4>().0.iter().zip(run.image.data.as_chunks::<4>().0).enumerate() {
         if a != b {
             if selection.data()[i] == 0 { outside += 1 } else { inside += 1 }
         }
@@ -921,7 +935,7 @@ async fn component_rois_match_full_canvas_feather_and_mask_sampling_even_in_whol
 async fn context_padding_exposes_neighbours_without_widening_the_edit_on_any_route() {
     let mut source = Pixels::filled(384, 256, 4, 255);
     let mut coverage = vec![0; 384 * 256];
-    for (i, pixel) in source.data.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in source.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = (i % 384, i / 384);
         pixel.copy_from_slice(&[x as u8, y as u8, 115, 220]);
         if (16..112).contains(&x) && (80..144).contains(&y) {

@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use axum::response::IntoResponse;
 
 mod extra;
+pub(super) mod problems;
 
 use crate::jobs::{JobCompletion, JobKind, JobStatus};
 

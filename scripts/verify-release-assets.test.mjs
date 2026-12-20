@@ -78,6 +78,24 @@ async function fixture(t) {
   return { directory, path, updates, writeUpdater, inventory, writeInventory };
 }
 
+test('the desktop-only release checks every platform and refuses mixed staging', async (t) => {
+  const { directory, path } = await fixture(t);
+  const desktop = (mode, ...args) => spawnSync(process.execPath,
+    [script, mode, '--staging', directory, '--version', version, '--studio-only', ...args], { encoding: 'utf8' });
+  assert.equal(desktop('--write-checksums', '--component-inventory', path(inventoryName)).status, 1);
+  assert.match(desktop('--write-checksums').stderr, /Unexpected files/);
+  await Promise.all([...Object.values(components), inventoryName].map((name) => unlink(path(name))));
+  verifySuccess(desktop('--write-checksums'));
+  verifySuccess(desktop('--check'));
+  const files = names.filter((name) => !Object.values(components).includes(name)).sort();
+  assert.equal(files.length, 7);
+  assert.equal(await readFile(path(sumsName), 'utf8'), (await Promise.all(files.map((name) => line(path, name)))).join(''));
+  await writeFile(path(dmg), 'different');
+  assert.equal(desktop('--check').status, 1);
+  await unlink(path(appimage));
+  assert.match(desktop('--write-checksums').stderr, /Linux x86-64 AppImage/);
+});
+
 async function line(path, name) {
   return createHash('sha256').update(await readFile(path(name))).digest('hex') + ' *' + name + '\n';
 }

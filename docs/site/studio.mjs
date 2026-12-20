@@ -4,7 +4,7 @@ export const STUDIO = {
   repo: 'https://github.com/timoncool/art-studio',
   site: 'https://timoncool.github.io/art-studio/',
   updated: '2026-12-20',
-  stable: '0.0.1',
+  stable: '1.0.0',
   previewLabel: {"ru": "Тестовая версия", "en": "Preview", "es": "Versión de prueba", "pt": "Versão de teste", "zh": "预览版", "fr": "Version de test"},
   hero: '01-create',
   bento: [
@@ -21,5 +21,5 @@ export const STUDIO = {
     "Rust axum ┘        │\n" +
     "                   ├─ stable-diffusion.cpp   (C++/CUDA 13, CUDA 12, Vulkan, Metal, CPU)\n" +
     "                   ├─ llama.cpp                (Built-in Qwen3.5-4B VLM + Agent MCP)\n" +
-    "                   └─ transcribe.cpp           (Local voice prompt dictation: Parakeet v3)",
+    "                   └─ tinyasr                  (Local voice prompt dictation: Parakeet v3)",
 };

@@ -21,15 +21,15 @@ fluent-templates = "0.15.1"
 dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "e7fa4cc914e621869400a0975776b0aec0e94112", features = ["ort"] }
 # net: the proxy route every outgoing request of the studios takes
 dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "e7fa4cc914e621869400a0975776b0aec0e94112" }
-tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "fcb04d3b46fde69a6f73461a75567f94d613f0f9" }
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "27a9038d667b49350b529dfcadb45c210f98be75" }
 cpal = "0.18"
 hound = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 png = "0.18"
-quick-xml = "0.41"
+quick-xml = "0.42"
 # the labels of a grid's picture: shaping and font fallback for every script, glyphs rasterized by swash
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 axum = { version = "0.8", features = ["multipart"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["cors", "fs"] }
@@ -52,7 +52,7 @@ ureq = { version = "3.5", features = ["socks-proxy", "platform-verifier"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tar = "0.4"
 flate2 = "1"
-lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "optimization", "xz"] }
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "optimization", "xz"] }
 nvml-wrapper = "0.13"
 sysinfo = "0.40"
 rfd = "0.18"
@@ -75,9 +75,9 @@ hub-new-fields = []
 [dev-dependencies]
 dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "e7fa4cc914e621869400a0975776b0aec0e94112", features = ["test-support"] }
 art-engine-testkit = { path = "../art-engine-testkit" }
-minisign = "0.9"
+minisign = "0.11"
 proc-macro2 = "=1.0.107"
-syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing"] }
+syn = { version = "=3.0.10", default-features = false, features = ["full", "parsing"] }
 
 [[example]]
 name = "readme-downloads"

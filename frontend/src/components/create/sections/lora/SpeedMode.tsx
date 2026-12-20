@@ -5,6 +5,7 @@ import { fmtBytes } from "../../../../lib/format";
 import { useCreate } from "../../createStore";
 import { useSize } from "../../form/hooks";
 import { InstallConfirm } from "../../ModelInstall";
+import { startBaseDownload } from "../../startBaseDownload";
 import { useModelInstall } from "../../useModelInstall";
 import { useGrid } from "../grid/store";
 import { installed, profilesFor, restriction } from "./speed";
@@ -13,14 +14,14 @@ import { useLora } from "./store";
 export default function SpeedMode({ model }: { model: ModelCard }) {
   const { t } = useTranslation();
   const size = useSize(model);
-  const editing = useCreate((s) => !!s.mode);
+  const mode = useCreate((s) => s.mode);
   const grid = useGrid((s) => s.on);
   const assets = useLora((s) => s.assets);
   const ready = useLora((s) => s.phase === "ready");
   const speed = useLora((s) => s.speed);
   const load = useLora((s) => s.load);
   const install = useModelInstall(() => void load());
-  const issue = restriction(model.family, size ?? model.defaults, editing, grid);
+  const issue = restriction(model.family, size ?? model.defaults, mode, grid);
   const profiles = profilesFor(model);
   const options = profiles.map((p) => {
     const present = ready && installed(p, assets);
@@ -44,7 +45,7 @@ export default function SpeedMode({ model }: { model: ModelCard }) {
           disabled={!!issue || (!present && (!downloadable || install.downloading))}
           onClick={() => {
             if (present) useLora.setState({ speed: { model: model.id, profile: p } });
-            else if (downloadable) install.ask([p.component]);
+            else if (downloadable) startBaseDownload(install, view, model.family);
           }}>
           {!present && downloadable && !view.running && <Download size={13} aria-hidden />} {view.running ? `${view.pct}%` : steps}
         </button>;

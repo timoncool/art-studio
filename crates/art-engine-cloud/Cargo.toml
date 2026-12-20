@@ -20,7 +20,7 @@ chrono = { version = "0.4", default-features = false, features = ["serde", "cloc
 tempfile = "3"
 uuid = { version = "1", features = ["v4", "serde"] }
 base64 = "0.23"
-jsonschema = { version = "0.58", default-features = false }
+jsonschema = { version = "0.66", default-features = false }
 
 [dev-dependencies]
 art-engine-testkit = { path = "../art-engine-testkit" }

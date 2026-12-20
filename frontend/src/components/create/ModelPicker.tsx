@@ -1,4 +1,3 @@
-import RankingSource from "./RankingSource";
 import { modelChoiceLabel, modelLabel } from "./modelLabel";
 import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
@@ -76,11 +75,11 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
               onMouseEnter={() => onOver(card.id)} onFocus={() => onOver(card.id)}>
               <button type="button" className="cr-pick-main" disabled={blocked} aria-pressed={on} aria-label={t("create.pick.choose", { name })} aria-description={choice}
                 title={blocked ? card.unavailable?.detail : t("create.pick.choose", { name: choice })} onClick={() => onPick(card.id)}>
-                <Cover key={card.id} media={familyCoverMedia(card.family, card.id)} blur={0} label={name} />
+                {card.place !== "cloud" && <Cover key={card.id} media={familyCoverMedia(card.family, card.id)} blur={0} label={name} />}
               </button>
               <span className="md-marks">
-                {on && <span className="md-mark good" {...named(t("create.pick.chosen"))}><Check size={14} /></span>}
-                {card.place === "cloud" && <span className="md-mark" {...named(t("create.pick.cloud"))}><Cloud size={14} /></span>}
+                {card.place === "cloud" && <span className="md-mark" {...named(t("create.pick.cloud"))}><Cloud size={16} /></span>}
+                {on && <span className="md-mark good" {...named(t("create.pick.chosen"))}><Check size={16} /></span>}
               </span>
               <span className="md-cap">
                 <b>{name}</b>
@@ -126,7 +125,6 @@ export default function ModelPicker({ models, current, onPick }: { models: Model
           ))}
         </div>
       </div>
-      <RankingSource models={models} />
       {search && <input type="search" className="cr-input" value={query} onChange={event => setQuery(event.currentTarget.value)}
         aria-label={t("create.cloudControls.search")} placeholder={t("create.cloudControls.search")} />}
       {visible.length === 0 && <p className="cr-note">{t("create.pick.noModels")}</p>}

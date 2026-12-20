@@ -500,7 +500,7 @@ describe("canvas region request", () => {
       expect(resolution().value).toBe("");
       expect(resolution().options[0].textContent).toContain("3");
       expect(primary().getAttribute("aria-label")).toBe(i18n.t("canvasRegion.generate"));
-      expect(primary().querySelector(".lucide-arrow-up")).not.toBeNull();
+      expect(primary().querySelector(".lucide-sparkles")).not.toBeNull();
       expect(document.querySelector(".region-operation")?.textContent).toContain(i18n.t("canvasRegion.verb.redraw"));
       await chooseResolution("8");
       expect(state().draft.area.target_long_side).toBe(8);
@@ -512,7 +512,7 @@ describe("canvas region request", () => {
       await act(async () => primary().click());
       expect(state().preparing).toBe(true);
       expect(primary().getAttribute("aria-busy")).toBe("true");
-      expect(primary().querySelector(".lucide-arrow-up")).not.toBeNull();
+      expect(primary().querySelector(".lucide-sparkles")).not.toBeNull();
       expect(primary().disabled).toBe(true);
       await act(async () => { primary().click(); keyboard(words(), "Enter", true); });
       expect(posts()).toEqual([]);

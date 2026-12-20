@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, CircleHelp, Move, PanelRightClose, PictureInPicture2, Search, X } from "lucide-react";
+import { openKeys } from "../../lib/settingsNav";
+import { ArrowLeft, ChevronRight, CircleHelp, Keyboard, Move, PanelRightClose, PictureInPicture2, Search, X } from "lucide-react";
 import { useFrame } from "../../lib/frame";
 import { CHECKED_ON, HELP_TOPICS, NVIDIA_DRIVER_FLOOR, searchHelp } from "../../lib/helpTopics";
 import { keyLabel, useKeymap } from "../../lib/keyStore";
@@ -325,6 +326,9 @@ export default function HelpPanel({ shell, workspaceKey }: { shell?: RefObject<H
         <input ref={search} type="search" value={query} onChange={(event) => setHelpQuery(event.target.value)} placeholder={t("frame.help.search")} aria-label={t("frame.help.search")}
           className="min-w-0 flex-1 bg-transparent text-[13px] focus:outline-none" />
       </div>
+      <button type="button" onClick={openKeys} className="flex items-center gap-2 px-3 py-2 text-xs border-b border-[var(--color-border)] hover:text-[var(--color-accent)]">
+        <Keyboard aria-hidden="true" size={15} />{t("hotkeys.title")}
+      </button>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain break-words px-3 py-3">
         {shown ? (
           <article aria-labelledby="help-topic-title">

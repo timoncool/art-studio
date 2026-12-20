@@ -1,0 +1,57 @@
+name: Bug (English)
+description: What happened? · Art Studio
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: Your issue will be visible to everyone on GitHub. Do not include API keys or personal information.
+- type: textarea
+  id: what
+  attributes:
+    label: What happened?
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Steps to reproduce
+- type: textarea
+  id: expected
+  attributes:
+    label: What did you expect?
+- type: input
+  id: version
+  attributes:
+    label: Art Studio version
+- type: dropdown
+  id: package
+  attributes:
+    label: System and package
+    options:
+    - Windows — .exe
+    - Windows — .zip
+    - macOS — .dmg
+    - Linux — AppImage
+    - Linux — .deb
+    - …
+- type: input
+  id: os
+  attributes:
+    label: System version
+- type: input
+  id: gpu
+  attributes:
+    label: Graphics card and driver
+- type: input
+  id: model
+  attributes:
+    label: Model
+- type: textarea
+  id: log
+  attributes:
+    label: Diagnostic log
+- type: textarea
+  id: attachments
+  attributes:
+    label: Screenshots or attachments

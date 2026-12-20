@@ -1,4 +1,75 @@
 {
+  "editions": {
+    "parameters": "Paramètres : {{n}} milliards",
+    "published": "Sur Hugging Face depuis le {{date}}",
+    "weights": "Poids SafeTensors",
+    "repository": "Fichiers de l’auteur",
+    "original": "Poids d’origine",
+    "single": "Fichier unique",
+    "parts": "{{n}} parties",
+    "hint": "Pour l’entraînement et les autres applications. Le téléchargement ne change pas le modèle de génération.",
+    "featured": "Modèles affinés populaires",
+    "downloads": "Téléchargements",
+    "likes": "Mentions J’aime",
+    "changed": "Les fichiers ont changé. Vérifiez-les avant de télécharger.",
+    "only": "Poids choisis uniquement",
+    "all": "Tous les fichiers de la version",
+    "selectParts": "Sélectionner toutes les parties ({{n}})"
+  },
+  "partsBrowser": {
+    "devices": "Appareils et mémoire",
+    "mirrorHint": "Utiliser hf-mirror.com pour les fichiers publics vérifiés, sinon huggingface.co. Les fichiers avec clé restent sur le site officiel.",
+    "mirrorError": "Impossible de lire ou enregistrer le réglage du miroir.",
+    "title": "Composants",
+    "search": "Rechercher un modèle, composant ou quant",
+    "all": "Tous",
+    "installed": "Installés",
+    "missing": "Non installés",
+    "empty": "Aucun composant correspondant",
+    "encoder": "Encodeurs de texte",
+    "decoder": "Décodeurs et aperçus",
+    "tools": "Analyse d’images",
+    "adapters": "Projecteurs et tokeniseurs",
+    "runtime": "Bibliothèques système",
+    "other": "Autres composants",
+    "details": "Détails de la version",
+    "updates": "Moteurs et mises à jour",
+    "hold": "Ignorer les mises à jour de cette version",
+    "mirror": "Miroir Hugging Face",
+    "actual": "Coût",
+    "generate": "Générer"
+  },
+  "issueForm": {
+    "bug": "Anomalie",
+    "idea": "Idée",
+    "question": "Demande d’aide",
+    "what": "Que s’est-il passé ?",
+    "steps": "Étapes pour reproduire",
+    "expected": "À quoi vous attendiez-vous ?",
+    "problem": "Que voulez-vous faire ?",
+    "proposal": "Comment Art Studio pourrait-il vous aider ?",
+    "examples": "Exemples ou captures",
+    "ask": "Votre question",
+    "version": "Version d’Art Studio",
+    "package": "Système et paquet",
+    "os": "Version du système",
+    "gpu": "Carte graphique et pilote",
+    "model": "Modèle",
+    "log": "Journal de diagnostic",
+    "files": "Captures ou fichiers",
+    "attach": "Joindre le journal technique",
+    "public": "Studio Hub publiera ce rapport sur GitHub. Ne saisissez ni clés ni données personnelles.",
+    "preview": "Aperçu du rapport",
+    "send": "Envoyer",
+    "github": "Ouvrir sur GitHub",
+    "sent": "Rapport créé",
+    "error": "Envoi impossible. Vous pouvez utiliser le formulaire GitHub.",
+    "rate": "Trop de rapports. Réessayez dans {{min}} min.",
+    "offline": "Mode hors ligne activé.",
+    "min": "Au moins 10 caractères",
+    "close": "Fermer",
+    "long": "Texte trop long pour le lien. Copiez-le dans le formulaire GitHub."
+  },
   "transfers": {
     "move": "Déplacer la fenêtre",
     "empty": "Aucun transfert",
@@ -37,8 +108,8 @@
     "remove": "Retirer l’image jointe"
   },
   "cloudList": {
-    "loading": "Chargement des modèles et tarifs…",
-    "status": "Modèles d’image : {{total}} · Prix fixe : {{priced}}",
+    "loading": "Chargement des modèles…",
+    "status": "Modèles disponibles : {{available}} sur {{total}}",
     "refresh": "Actualiser",
     "chat": "Ouvrir l’assistant",
     "error": "Échec de la mise à jour. Vérifiez la connexion et la clé.",
@@ -48,17 +119,15 @@
     "noApi": "Sans schéma de génération synchrone",
     "vector": "Sortie vectorielle uniquement",
     "noPrompt": "Pas de saisie de texte",
-    "noPrice": "Aucun prix par image vérifié",
     "unsupported": "Mode indisponible",
-    "priced": "Prix par image disponible",
     "none": "Aucun résultat"
   },
   "cloudApproval": {
     "title": "Génération dans le cloud",
-    "waiting": "Vérification du prix avant tout envoi…",
-    "failed": "Impossible de vérifier le prix. Vérifiez la configuration et le tarif du fournisseur, puis réessayez. La génération n’a pas démarré.",
-    "expired": "Le prix a expiré. Annulez et demandez un nouveau tarif.",
-    "summary": "{{stage}} · Images : {{n}} · Total : {{amount}} USD",
+    "waiting": "Préparation de la demande…",
+    "failed": "Vérifiez la connexion et les paramètres du cloud.",
+    "expired": "Confirmation expirée. Relancez la demande.",
+    "summary": "{{stage}} · Images : {{n}}",
     "create": "Création d’image",
     "edit": "Retouche d’image",
     "upscale": "Agrandissement",
@@ -69,10 +138,10 @@
     "mask": "masque de sélection",
     "refs": "images de référence : {{n}}",
     "share": "Le fournisseur recevrait : {{data}}.",
-    "pay": "Payer {{amount}} USD",
+    "pay": "Confirmer la génération payante",
     "confirm": "Confirmer le paiement",
     "cancelled": "Génération dans le cloud annulée.",
-    "previewOnly": "Consultation du tarif uniquement. L’envoi au fournisseur est indisponible. Aucun montant ne sera débité."
+    "previewOnly": "Envoi indisponible. Rien n’a été envoyé."
   },
   "zones": {
     "short": "Cadrage",
@@ -263,8 +332,8 @@
   "shell": {
     "notices": "Avis du studio",
     "sections": {
-      "engines": "Moteurs",
-      "enginesHint": "Les versions du moteur, leur prise en charge sur cet ordinateur, garder ou revenir à une version, et votre propre dossier"
+      "engines": "Moteurs et mises à jour",
+      "enginesHint": "Versions, compatibilité et mises à jour"
     },
     "cmd": {
       "group": "Studio",
@@ -852,6 +921,8 @@
     "size": "fichier {{size}}",
     "weight": "Poids",
     "defaultWeight": "par défaut {{value}}",
+    "applyEdit": "Appliquer pour la retouche : {{steps}} étapes, CFG {{guidance}}",
+    "trainingTags": "Mots-clés fréquents de l’entraînement",
     "defaultWeightHint": "Le fichier n'indique pas de poids propre, le poids par défaut est donc utilisé. Cliquez pour le fixer.",
     "scopeLabel": "Où agit le poids",
     "scope": {
@@ -1501,17 +1572,14 @@
     "mp": "{{value}} Mpx",
     "chooseModel": "Choisir un modèle",
     "cloudControls": {
-      "perImage": "{{price}} par image",
-      "unknown": "Prix inconnu",
       "ranking": "Classement hebdomadaire des images · OpenRouter",
       "search": "Rechercher un modèle ou fournisseur",
       "accepts": "Accepte les images",
       "none": "Aucun modèle cloud disponible. Vérifiez OpenRouter dans les réglages.",
       "editTitle": "Retoucher l’original avec OpenRouter",
       "noEdit": "Aucun éditeur cloud disponible. Vérifiez les réglages OpenRouter.",
-      "editHint": "Seule l’image originale est utilisée, sans les retouches sur la toile. Vérifiez le prix avant l’envoi.",
+      "editHint": "OpenRouter reçoit l’original sans les modifications du canevas.",
       "editPrompt": "Que modifier sur la photo ?",
-      "review": "Voir le prix",
       "text": "Par texte",
       "edit": "Retouche",
       "upscale": "Agrandissement",
@@ -1655,6 +1723,7 @@
       "seedOtherSizeHint": "Verrouille la graine de l'image affichée et ouvre le menu de taille",
       "advanced": "Avancé",
       "help": {
+        "requiredField": "Renseignez « {{name}} »",
         "range": "Plage de {{min}} à {{max}}",
         "defaultValue": "Valeur par défaut {{value}}",
         "enabledWhen": "Disponible quand {{name}} vaut {{value}}"
@@ -2005,6 +2074,15 @@
     "advancedGroup": "Plus de réglages"
   },
   "scenarios": {
+    "editor": {
+      "edit": "Modifier les étapes",
+      "stepLabel": "Nom de l’étape",
+      "moveUp": "Monter",
+      "moveDown": "Descendre",
+      "invalid": "Vérifiez les noms et l’ordre des étapes.",
+      "reviewConflict": "Vérifier les modifications",
+      "save": "Enregistrer les étapes"
+    },
     "rename": "Renommer",
     "renameSave": "Enregistrer le nom",
     "renameSaving": "Enregistrement du nom…",
@@ -2342,6 +2420,8 @@
       "repeatFailed": "L'enregistrement de l'image n'a pas pu être lu, ses réglages ne peuvent donc pas être répétés. Rouvrez l'image."
     },
     "compare": {
+      "currentFacts": "A · Image actuelle",
+      "otherFacts": "B · Image de comparaison",
       "steps": "Comparer les aperçus",
       "step": "Image {{step}}",
       "archive": "Bibliothèque",
@@ -2415,13 +2495,13 @@
     },
     "sections": {
       "models": "Matériel",
-      "modelsHint": "GPU, mémoire, moteurs et composants auxiliaires",
+      "modelsHint": "Carte graphique, mémoire et composants",
       "cloud": "Services cloud",
-      "cloudHint": "La clé OpenRouter pour les moteurs cloud",
+      "cloudHint": "Clé OpenRouter, modèles et lieu de traitement",
       "quality": "Diagnostic",
       "qualityHint": "État du système, journaux et paquet de rapport de bug",
       "network": "Réseau",
-      "networkHint": "Proxy pour le téléchargement des modèles et le cloud",
+      "networkHint": "Mode hors ligne, miroir Hugging Face, débit et proxy",
       "interface": "Langue et apparence",
       "library": "Bibliothèque",
       "libraryHint": "Miniatures, format des originaux, évaluation des images et aperçus de génération",
@@ -2463,6 +2543,7 @@
       "limitOff": "Sans limite",
       "idle": "Décharger un modèle au repos après",
       "idleHint": "La carte est alors libre pour les jeux et les autres programmes, la fenêtre restant ouverte.",
+      "idleQueue": "Dès que la file est vide",
       "idleNever": "Jamais",
       "minutes_one": "{{count}} min",
       "minutes_many": "{{count}} min",
@@ -2547,17 +2628,6 @@
       "restart": "Redémarrez le studio pour appliquer ce choix.",
       "read": "Impossible de lire le périphérique de sélection.",
       "write": "Échec de l’enregistrement. Sélectionnez de nouveau le périphérique."
-    },
-    "estimate": {
-      "title": "Estimation du coût cloud",
-      "model": "Modèle",
-      "count": "Nombre d’images",
-      "range": "Indiquez 1 à 256 images.",
-      "unknown": "Aucun tarif vérifié pour ce modèle.",
-      "hint": "Tarifs du catalogue local pour la génération par texte avec les paramètres par défaut. Aucun envoi ni paiement.",
-      "missing": "Ce profil ne dispose pas de catalogue cloud local. La clé API seule ne fournit pas les tarifs.",
-      "empty": "Aucun modèle texte-image dans le catalogue.",
-      "failed": "Lecture des tarifs locaux impossible."
     },
     "engineTab": "Moteur",
     "redownload": "Retélécharger",
@@ -4082,6 +4152,8 @@
     "nothingFor": "Rien pour « {{word}} ».",
     "resetFilters": "Réinitialiser les filtres",
     "forChosen": "Pour {{name}}",
+    "byName": "Par nom : {{name}}",
+    "byNameHint": "Le site ne propose pas de filtre pour cette base. Vérifiez la compatibilité des résultats.",
     "forChosenHint": "Seulement ce qui convient au modèle choisi sur l'écran Créer",
     "hide": {
       "label": "Masquer",

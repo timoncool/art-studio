@@ -172,7 +172,8 @@ export default function MemorySection() {
             <Hint label={t("prefs.memory.idle")} text={hints.idle} />
             <span id={`${ids.idle}-hint`} className={hint}>{hints.idle}</span>
           </div>
-          <select id={ids.idle} aria-describedby={`${ids.idle}-hint`} className={SELECT} value={idle} disabled={saving === "idle_unload_seconds" || rules.pin} onChange={(event) => void change("idle_unload_seconds", event.target.value)}>
+          <select id={ids.idle} aria-describedby={`${ids.idle}-hint`} className={SELECT} value={rules.idle === 0 ? "queue" : idle} disabled={saving === "idle_unload_seconds" || rules.pin} onChange={(event) => void change("idle_unload_seconds", event.target.value)}>
+            <option value="queue">{t("prefs.memory.idleQueue")}</option>
             {idleChoices(idle).map((seconds) => (
               <option key={seconds} value={seconds}>{seconds === 0 ? t("prefs.memory.idleNever") : t("prefs.memory.minutes", { count: Math.round(seconds / 60) })}</option>
             ))}

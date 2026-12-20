@@ -48,6 +48,22 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("closes only the top non-modal tool with Escape and returns focus to its trigger", async () => {
+  const escape = () => act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape" }));
+  });
+  await click(downloads());
+  await click(exporter());
+  escape();
+  expect(document.getElementById("library-export")).toBeNull();
+  expect(document.activeElement).toBe(exporter());
+  expect(panel()).not.toBeNull();
+  escape();
+  expect(panel()).toBeNull();
+  expect(document.activeElement).toBe(downloads());
+});
+
 it("opens independent windows, moves the downloads window, folds and restores its position without closing export", async () => {
   expect(panel()).toBeNull();
   await click(downloads());

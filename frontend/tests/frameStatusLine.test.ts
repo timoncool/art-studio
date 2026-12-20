@@ -500,7 +500,7 @@ describe("the resource monitor", () => {
     const tab = Array.from(dialog.querySelectorAll("button")).find(button => button.textContent === en.news.tabChangelog)!;
     await act(async () => tab.click());
     expect(tab.getAttribute("aria-pressed")).toBe("true");
-    expect(dialog.querySelector("section h3 span")?.textContent).toBe("v0.0.2");
+    expect(dialog.querySelector("section h3 span")?.textContent).toBe("v1.0.0");
     expect(dialog.textContent).toContain("Seven optional quants");
     const version = dialog.querySelector('time[datetime="2026-12-06"]');
     expect(version?.parentElement?.querySelector("span")?.textContent).toBe("v0.0.1");

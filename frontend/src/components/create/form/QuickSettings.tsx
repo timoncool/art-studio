@@ -1,4 +1,3 @@
-import { offerLabel } from "../cloudChoices";
 import { familyCoverUrl } from "../../../lib/familyCovers";
 import { modelChoiceLabel, modelLabel, modelQuant } from "../modelLabel";
 import { useTranslation } from "react-i18next";
@@ -65,7 +64,7 @@ export default function QuickSettings({ model, hidden, compact }: { model?: Mode
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const models = useCreate(s => s.models);
   const cloud = useCreate(s => s.cloudCreate) || model?.place === "cloud";
   const aspect = useCreate(s => s.aspect);
@@ -73,7 +72,7 @@ export default function QuickSettings({ model, hidden, compact }: { model?: Mode
   const set = useCreate(s => s.set);
   const custom = useKept(s => s.aspects);
   const ratios = [...new Set([...(model ? canonicalSizes(model).map(item => item.aspect) : ASPECTS), ...custom.map(item => item.ratio), aspect])];
-  const choices = models.map(card => ({ id: card.id, text: [modelChoiceLabel(card, models), offerLabel(card, t, i18n.language)].filter(Boolean).join(" · "), disabled: !!card.unavailable }));
+  const choices = models.map(card => ({ id: card.id, text: modelChoiceLabel(card, models), disabled: !!card.unavailable }));
   if (!model) choices.unshift({ id: "", text: t("create.noModel"), disabled: true });
   const controls = (
     <div ref={content} className={`cr-sum${hidden ? " off" : ""}`} inert={hidden}>

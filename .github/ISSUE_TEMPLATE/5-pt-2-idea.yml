@@ -1,0 +1,24 @@
+name: Ideia (Português)
+description: O que deseja fazer? · Art Studio
+labels:
+- enhancement
+body:
+- type: markdown
+  attributes:
+    value: O texto será público no GitHub. Não inclua chaves nem dados pessoais.
+- type: textarea
+  id: problem
+  attributes:
+    label: O que deseja fazer?
+  validations:
+    required: true
+- type: textarea
+  id: idea
+  attributes:
+    label: Como o Art Studio poderia ajudar?
+  validations:
+    required: true
+- type: textarea
+  id: examples
+  attributes:
+    label: Exemplos ou capturas de tela

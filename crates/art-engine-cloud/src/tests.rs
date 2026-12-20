@@ -1971,6 +1971,35 @@ fn provider_response_keeps_wire_cost_and_sums_only_matching_rows() {
     }
 }
 
+#[test]
+fn openrouter_declared_defaults_only_and_verified_seedream_floor() {
+    for (id, expected) in [
+        ("bytedance-seed/seedream-4.5", vec!["2K", "4K"]),
+        ("bytedance-seed/seedream-5-0-flash", vec!["1K", "2K", "4K"]),
+    ] {
+        let doc = serde_json::to_vec(&json!([{
+            "id":id, "architecture":{"input_modalities":["text"],"output_modalities":["image"]},
+            "default_parameters":{"temperature":null, "aspect_ratio":"4:3"},
+            "supported_parameters":{
+                "resolution":{"type":"enum","values":["1K","2K","4K"]},
+                "aspect_ratio":{"type":"enum","values":["1:1","4:3"]},
+                "output_format":{"type":"enum","values":["png","jpeg"],"default":"jpeg"},
+                "quality":{"type":"enum","values":["normal"],"default":"invalid"}
+            }
+        }])).unwrap();
+        let fresh = CloudCatalog::from_openrouter_lists(&doc, &doc).unwrap();
+        let loaded = CloudCatalog::from_snapshot(&fresh.to_snapshot().unwrap()).unwrap();
+        let fields = loaded.openrouter_forms().pop().unwrap().fields;
+        let field = |k: &str| fields.iter().find(|f| f.key == k).unwrap();
+        let FieldKind::Select { options } = &field("resolution").kind else { panic!() };
+        assert_eq!(options.iter().map(|o| o.value.as_str().unwrap()).collect::<Vec<_>>(), expected);
+        assert_eq!(field("resolution").default, None);
+        assert_eq!(field("quality").default, None);
+        assert_eq!(field("aspect_ratio").default, Some(json!("4:3")));
+        assert_eq!(field("output_format").default, Some(json!("jpeg")));
+    }
+}
+
 fn openrouter_joined_fixture() -> CloudCatalog {
     let general = json!({"data":[
         {"id":"fixture/paint", "architecture":{"input_modalities":["text","image"],"output_modalities":["text","image"]},
@@ -2023,6 +2052,41 @@ fn openrouter_join_retains_display_only_models_and_rejects_stale_tariffs() {
 }
 
 #[test]
+fn edit_uses_definitive_input_role_and_uniform_image_schedule() {
+    let route = json!({
+        "input_image_role":"edit", "input_modalities":[{"type":"text"},{"type":"image"}],
+        "supported_parameters":{"input_references":{"min":0,"max":1}},
+        "pricing":[{"billable":"output_image","unit":"image","cost_usd":0.01}]
+    });
+    let load = |endpoints: Value| {
+        let mut catalog = openrouter_joined_fixture();
+        let payload = json!({"id":"fixture/paint","endpoints":endpoints});
+        catalog.set_openrouter_prices("fixture/paint", &serde_json::to_vec(&payload).unwrap()).unwrap();
+        CloudCatalog::from_snapshot(&catalog.to_snapshot().unwrap()).unwrap()
+    };
+    let mut req = request(OPENROUTER);
+    req.operation = Operation::Edit;
+    req.source = Some(art_engine_api::Source { image: Pixels::filled(256, 256, 3, 0), strength: 1.0 });
+    let catalog = load(json!([route]));
+    assert_eq!(catalog.prepare_quote(&req).unwrap().amount_microusd, 10_000);
+    for (key, value) in [
+        ("input_image_role", json!("reference")), ("input_modalities", json!(["text"])),
+        ("supported_parameters", json!({})), ("input_image_role", Value::Null),
+    ] {
+        let mut other = route.clone();
+        other[key] = value;
+        let catalog = load(json!([route, other]));
+        assert_eq!(catalog.form(OPENROUTER).unwrap().operations, vec![Operation::Create]);
+        assert!(catalog.prepare_quote(&req).is_err());
+    }
+    let mut mixed = route.clone();
+    mixed["pricing"][0]["cost_usd"] = json!(0.04);
+    assert!(load(json!([route, mixed])).prepare_quote(&req).is_err());
+    req.references.push(art_engine_api::Reference { image: Pixels::filled(8, 8, 3, 0), weight: 1.0 });
+    assert!(catalog.prepare_quote(&req).is_err());
+}
+
+#[test]
 fn openrouter_does_not_offer_plain_generation_for_required_references_or_svg() {
     let catalog = CloudCatalog::from_openrouter_models(br#"{"data":[
         {"id":"fixture/edit","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
@@ -2070,5 +2134,24 @@ async fn openrouter_mock_images_uses_only_advertised_fields_and_keeps_actual_pix
     assert_eq!(fixture.paid(), 0);
     let output = engine.run(&req, &CancelFlag::new(), &mut Record::default()).unwrap();
     assert_eq!((output.image.width, output.image.height), (128, 64));
+    assert_eq!(output.settings["actual_microusd"], 12_000);
+    assert_eq!(fixture.paid(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keeps_images_even_without_reported_usage() {
+    let fixture = Fixture::new(|_| {
+        let data = base64::engine::general_purpose::STANDARD.encode(png(128, 64));
+        Reply::json("200 OK", json!({"data":[{"b64_json":data, "media_type":"image/png"}]}))
+    });
+    let catalog = openrouter_joined_fixture();
+    let mut req = request(OPENROUTER);
+    req.raw.insert("aspect_ratio".into(), json!("2:1"));
+    req.raw.insert("resolution".into(), json!("1K"));
+    let dir = tempfile::tempdir().unwrap();
+    let engine = authorized(catalog, &fixture, fixture_ledger(dir.path(), 0));
+    engine.load(&set(OPENROUTER), &BUDGET).unwrap();
+    let output = engine.run(&req, &CancelFlag::new(), &mut Record::default()).unwrap();
+    assert!(!output.settings.contains_key("actual_microusd"));
     assert_eq!(fixture.paid(), 1);
 }

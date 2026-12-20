@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleCheck, Download, Loader2, Sparkles, TriangleAlert, X } from "lucide-react";
+import { CircleCheck, Download, Loader2, TriangleAlert, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { checkOutcome, checkProgram, crashAnswer, installUpdate, networkReport, postponeUpdate, seenNews, setupStatusView, shellChanged, startMachineCheck, updateEngine, updatesView, useEngineOffers, useShell, useUpdateCheck } from "../../lib/shell";
-import { openNews } from "../../lib/studioHub";
+import { notify } from "../../lib/notices";
 import { openSettings } from "../../lib/settingsNav";
 import { useCommands } from "../../lib/commands";
 import { errorText, shown, type Shown } from "../../lib/errorText";
@@ -27,7 +27,7 @@ const crashSeen = (): string | null => {
 const button = "shrink-0 px-2.5 py-1 rounded-md border border-[var(--color-border)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40";
 
 /** The strips under the header that belong to the studio itself: an update of the program, updates of the engines
- * with their size and a way to put them off, the news of a new version once, and the crash the last run ended in.
+ * with their size and a way to put them off, and the crash the last run ended in.
  * Its commands go to the palette. */
 export default function ShellNotices() {
   const { t, i18n } = useTranslation();
@@ -165,6 +165,15 @@ export default function ShellNotices() {
     work().then(shellChanged, (e: unknown) => setProblem({ shown: shown(e), again: () => act(what, work) })).finally(() => setBusy(null));
   };
 
+  const announced = useRef<string | null>(null);
+  const version = view?.whats_new;
+  useEffect(() => {
+    if (!version || announced.current === version) return;
+    announced.current = version;
+    notify(t("shell.whatsNew.updated", { version }), "success");
+    void seenNews().then(shellChanged, (error: unknown) => notify(errorText(error), "error"));
+  }, [version, t]);
+
   const network = useShell(networkReport);
   const offered = updates.value?.program && (!updates.value.program.postponed || outcome === "found");
   const done = (work: Promise<unknown>) => { work.then(shellChanged, (e: unknown) => tell(errorText(e), "error")); };
@@ -240,7 +249,7 @@ export default function ShellNotices() {
   const checkLine = outcome === "checking" || outcome === "latest";
   const engineProblems = Object.entries(engineQueue.refused).filter(([id]) => !Object.hasOwn(laterProblems, id));
   const postponeProblems = Object.entries(laterProblems);
-  if (!program && !watchSetup && !view?.whats_new && !showCrash && !problem && !checkProblem && engineProblems.length === 0 && postponeProblems.length === 0 && unread.length === 0 && !checkLine && progress?.state !== "failed" && progress?.state !== "check_failed") return null;
+  if (!program && !watchSetup && !showCrash && !problem && !checkProblem && engineProblems.length === 0 && postponeProblems.length === 0 && unread.length === 0 && !checkLine && progress?.state !== "failed" && progress?.state !== "check_failed") return null;
 
   const strip = "flex items-center gap-3 px-4 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] text-[12px]";
   const notice = "mx-4 my-1 bg-[var(--color-surface)]";
@@ -383,14 +392,6 @@ export default function ShellNotices() {
       {watchSetup && setupError !== null && (
         <Problem className={notice} problem={{ text: t("shell.update.setupUnread", { detail: setupError.text }), code: setupError.code }}
           actions={[{ label: t("shell.problem.retry"), run: reloadSetup }]} />
-      )}
-      {view?.whats_new && (
-        <div data-after-engines="" className={strip}>
-          <Sparkles size={14} className="shrink-0 text-[var(--color-muted)]" />
-          <span className="min-w-0 flex-1">{t("shell.whatsNew.updated", { version: view.whats_new })}</span>
-          <button type="button" className={button} onClick={() => { openNews(); act("seen", seenNews); }}>{t("shell.whatsNew.show")}</button>
-          <button type="button" aria-label={t("shell.whatsNew.dismiss")} title={t("shell.whatsNew.dismiss")} className="shrink-0 p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]" onClick={() => act("seen", seenNews)}><X size={14} /></button>
-        </div>
       )}
       {showCrash && found && (
         <div data-after-engines="" role="alert" className={strip}>

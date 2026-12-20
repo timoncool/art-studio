@@ -77,10 +77,17 @@ cd ../desktop/src-tauri && cargo check    # the shell
   service. A green compiler is not a check of behaviour.
 - `Cargo.lock`, `desktop/src-tauri/Cargo.lock` and `frontend/package-lock.json` are committed and change only
   together with a dependency change.
-- The Studio Hub id `art` is not registered yet: the hub client does not start unless `STUDIO_HUB_URL` is set
-  (`ID_REGISTERED` in `crates/art-server/src/app/hub.rs`). Do not send anything to the live hub.
+- The registered Studio Hub id is `art`. See `crates/art-server/src/app/hub.rs` for the offline and telemetry
+  switches. Use a local test endpoint for synthetic reports; do not file test issues on the live hub.
 
 ## Changelog and commits
+
+- Treat integration and public releases as separate steps. When the owner has requested shipping changes to
+  main, commit and push the requested code, tests, catalogue and documentation together without asking again.
+  Run requested GitHub builds directly from the existing branch using the studio workflows. Independent
+  macOS builds need not wait for the local build queue. Record the commit SHA and Actions run ID.
+- Release conditions apply to tagging and publishing the release, not to an already requested main push or
+  candidate build. Do not publish a release or close issues before the agreed checks and release verification.
 
 - A change a user can see is written to `CHANGELOG.md` in the same commit, in the Unreleased section:
   `### Added`, `### Changed` or `### Fixed`, each item starting with a bold phrase. Internal work is not listed.

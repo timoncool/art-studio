@@ -51,7 +51,8 @@ it("requires deliberate approval, preserves exact money and snapshots the origin
     model, prompt: "sky", count: 2, raw: { key: "value" }, project: "project", first: true,
   } }]);
   expect(document.activeElement).toBe(buttons()[0]);
-  expect(dialog()!.textContent).toContain(price(quote.amount_microusd, i18n.language));
+  expect(dialog()!.textContent).not.toContain(price(quote.amount_microusd, i18n.language));
+  expect(buttons()[1].textContent).toContain(i18n.t("cloudApproval.pay"));
   expect(dialog()!.textContent).toContain("acme/paint");
   expect(dialog()!.textContent).toContain(i18n.t("cloudApproval.mask"));
   expect(dialog()!.textContent).not.toContain(i18n.t("cloudApproval.negative"));

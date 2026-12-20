@@ -266,14 +266,16 @@ fn text_attribute(element: &mut BytesStart<'_>, key: &str, value: &str) -> Resul
     if !valid_xml_text(value) {
         return Err(xml_error(format!("invalid XML character in {key}")));
     }
-    let escaped = quick_xml::escape::escape(value);
-    // Literal tabs and line breaks in attributes are normalized to spaces by XML readers.
+    // XML readers normalize literal whitespace in attributes. Construct the raw
+    // attribute after escaping so push_attribute does not escape our references again.
+    let mut escaped = quick_xml::escape::escape(value);
     if value.contains(['\t', '\n', '\r']) {
-        let escaped = escaped.replace('\t', "&#9;").replace('\n', "&#10;").replace('\r', "&#13;");
-        element.push_attribute((key.as_bytes(), escaped.as_bytes()));
-    } else {
-        element.push_attribute((key.as_bytes(), escaped.as_bytes()));
+        escaped = escaped.replace('\t', "&#9;").replace('\n', "&#10;").replace('\r', "&#13;").into();
     }
+    element.push_attribute(quick_xml::events::attributes::Attribute {
+        key: quick_xml::name::QName(key),
+        value: escaped,
+    });
     Ok(())
 }
 
@@ -415,13 +417,13 @@ fn read_entry(archive: &mut OraZipReader<'_>, name: &str, budget: &mut u64) -> R
 struct Attributes<'a>(HashMap<&'a str, String>);
 
 impl<'a> Attributes<'a> {
-    fn read(element: &'a BytesStart<'_>, reader: &StackReader<'_>) -> Result<Self, OraError> {
+    fn read(element: &'a BytesStart<'_>) -> Result<Self, OraError> {
         let mut values = HashMap::new();
         for attribute in element.attributes() {
             let attribute = attribute.map_err(xml_error)?;
-            let key = str::from_utf8(attribute.key.into_inner()).map_err(xml_error)?;
+            let key = attribute.key.into_inner();
             let value = attribute
-                .decoded_and_normalized_value(XmlVersion::Implicit1_0, reader.decoder())
+                .normalized_value(XmlVersion::Implicit1_0)
                 .map_err(xml_error)?;
             values.insert(key, value.into_owned());
         }
@@ -472,7 +474,7 @@ fn next_markup<'a>(reader: &mut StackReader<'a>) -> Result<Event<'a>, OraError> 
     loop {
         match reader.read_event().map_err(xml_error)? {
             Event::Comment(_) | Event::PI(_) => {}
-            Event::Text(text) if text.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r')) => {}
+            Event::Text(text) if text.as_bytes().iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r')) => {}
             event => return Ok(event),
         }
     }
@@ -480,14 +482,14 @@ fn next_markup<'a>(reader: &mut StackReader<'a>) -> Result<Event<'a>, OraError> 
 
 fn start_element<'a>(event: Event<'a>, name: &str) -> Result<BytesStart<'a>, OraError> {
     match event {
-        Event::Start(element) if element.name().as_ref() == name.as_bytes() => Ok(element),
+        Event::Start(element) if element.name().as_ref() == name => Ok(element),
         _ => Err(xml_error(format!("expected <{name}>"))),
     }
 }
 
 fn end_element(event: Event<'_>, name: &str) -> Result<(), OraError> {
     match event {
-        Event::End(element) if element.name().as_ref() == name.as_bytes() => Ok(()),
+        Event::End(element) if element.name().as_ref() == name => Ok(()),
         _ => Err(xml_error(format!("expected </{name}>"))),
     }
 }
@@ -527,13 +529,13 @@ fn read_children(
                 *remaining_nodes = remaining_nodes.checked_sub(1).ok_or_else(|| OraError::TooLarge(STACK_XML.into()))?;
                 let name = element.name();
                 let child = match name.as_ref() {
-                    b"layer" => {
-                        let attrs = Attributes::read(&element, reader)?;
+                    "layer" => {
+                        let attrs = Attributes::read(&element)?;
                         end_element(next_markup(reader)?, "layer")?;
                         OraNode::Layer(read_layer(archive, attrs, budget)?)
                     }
-                    b"stack" => {
-                        let mut attrs = Attributes::read(&element, reader)?;
+                    "stack" => {
+                        let mut attrs = Attributes::read(&element)?;
                         OraNode::Stack(OraStack {
                             name: attrs.take("name").unwrap_or_default(),
                             opacity: attrs.opacity()?,
@@ -545,12 +547,12 @@ fn read_children(
                     }
                     _ => return Err(xml_error(format!(
                         "unsupported element <{}> in stack",
-                        String::from_utf8_lossy(name.as_ref())
+                        name.as_ref()
                     ))),
                 };
                 children.push(child);
             }
-            Event::End(element) if element.name().as_ref() == b"stack" => return Ok(children),
+            Event::End(element) if element.name().as_ref() == "stack" => return Ok(children),
             _ => return Err(xml_error("expected a layer, stack, or </stack>")),
         }
     }
@@ -582,7 +584,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Ora, OraError> {
         first = next_markup(&mut reader)?;
     }
     let image = start_element(first, "image")?;
-    let attrs = Attributes::read(&image, &reader)?;
+    let attrs = Attributes::read(&image)?;
     let width = attrs.number("w")?.ok_or_else(|| xml_error("missing w"))?;
     let height = attrs.number("h")?.ok_or_else(|| xml_error("missing h"))?;
     check_dimensions(width, height)?;
@@ -592,7 +594,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Ora, OraError> {
         _ => return Err(xml_error("xres and yres must both be present")),
     };
     let root = start_element(next_markup(&mut reader)?, "stack")?;
-    Attributes::read(&root, &reader)?;
+    Attributes::read(&root)?;
     let stack = read_children(&mut reader, &mut archive, 0, &mut remaining_nodes, &mut budget)?;
     end_element(next_markup(&mut reader)?, "image")?;
     if !matches!(next_markup(&mut reader)?, Event::Eof) {

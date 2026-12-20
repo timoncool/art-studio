@@ -32,7 +32,7 @@ impl Pixels {
         } else {
             for line in src.chunks(stride).take(rows) {
                 if layout == GrayAlpha {
-                    for pair in line[..row].chunks_exact(2) {
+                    for pair in line[..row].as_chunks::<2>().0 {
                         data.extend_from_slice(&[pair[0], pair[0], pair[0], pair[1]]);
                     }
                 } else {

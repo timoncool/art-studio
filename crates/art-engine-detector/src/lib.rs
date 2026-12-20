@@ -285,7 +285,7 @@ impl Detector {
         let rgb = resize_rgb_to(image, nw, nh, fast_image_resize::ResizeAlg::Convolution(fast_image_resize::FilterType::Bilinear))?;
         let pixels = (nw * nh) as usize;
         let mut input = vec![0.0f32; pixels * 3];
-        for (i, px) in rgb.chunks_exact(3).enumerate() {
+        for (i, px) in rgb.as_chunks::<3>().0.iter().enumerate() {
             for c in 0..3 { input[c * pixels + i] = px[c] as f32; }
         }
         let tensor = Tensor::from_array(([1usize, 3, nh as usize, nw as usize], input))
@@ -435,7 +435,7 @@ fn to_chw(rgb: &[u8], size: u32, mean: f32, std: f32) -> Vec<f32> {
     let mut out = vec![0.0f32; pixels * 3];
     let scale = 1.0 / 255.0 / std;
     let offset = mean / std;
-    for (i, px) in rgb.chunks_exact(3).enumerate() {
+    for (i, px) in rgb.as_chunks::<3>().0.iter().enumerate() {
         for c in 0..3 {
             out[c * pixels + i] = px[c] as f32 * scale - offset;
         }

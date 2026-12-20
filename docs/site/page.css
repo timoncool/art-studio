@@ -105,15 +105,16 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
   box-shadow: 0 12px 30px rgba(0,0,0,.45);
 }
 
-.gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.shot-open { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: 10px; cursor: zoom-in; }
+.shot-open:focus-visible, .viewer button:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .gallery figure { margin: 0; }
 .gallery img {
-  display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left;
+  display: block; width: 100%; height: auto;
   border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in;
 }
 .gallery figcaption {
   margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.45;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .stars { display: block; }
 
@@ -150,16 +151,18 @@ pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12
 footer { margin: 72px 0 40px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 footer p { margin: 0 0 8px; }
 
-.viewer { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
-.viewer.open { display: flex; }
+.viewer { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
+.viewer[open] { display: flex; }
+body:has(.viewer[open]) { overflow: hidden; }
 .viewer img { max-width: 100%; max-height: 100%; border-radius: 10px; }
 .viewer button { position: absolute; top: 14px; right: 18px; background: none; border: 0; color: #fff; font-size: 34px; cursor: pointer; }
 
 @media (max-width: 860px) {
   .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gallery { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
+  .bento { grid-template-columns: minmax(0, 1fr); }
   .hero { padding-top: 36px; }
   .name { display: none; }
   .utility-bar { flex-direction: column; align-items: stretch; gap: 0; }

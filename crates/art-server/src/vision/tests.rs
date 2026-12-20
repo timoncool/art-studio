@@ -662,10 +662,10 @@ fn edgetam_selection_picks_the_best_candidate_and_applies_sigmoid() {
     let mask_shape = [1, 2, 3, 256, 256];
     let mask = 256 * 256;
     let mut logits = vec![100.0_f32; 2 * 3 * mask];
-    for value in &mut logits[(0 * 3 + 1) * mask..(0 * 3 + 2) * mask] {
+    for value in &mut logits[mask..2 * mask] {
         *value = 2.0;
     }
-    for value in &mut logits[(1 * 3 + 0) * mask..(1 * 3 + 1) * mask] {
+    for value in &mut logits[3 * mask..4 * mask] {
         *value = -2.0;
     }
     let masks = select_masks(&iou_shape, &iou_scores, &mask_shape, &logits).unwrap();
@@ -680,7 +680,7 @@ fn edgetam_selection_picks_the_best_candidate_and_applies_sigmoid() {
     bad_iou[1] = f32::NAN;
     assert_eq!(select_masks(&iou_shape, &bad_iou, &mask_shape, &logits).err().unwrap().detail, "iou scores");
     let mut bad_logits = logits.clone();
-    bad_logits[(0 * 3 + 1) * mask] = f32::INFINITY;
+    bad_logits[mask] = f32::INFINITY;
     assert_eq!(select_masks(&iou_shape, &iou_scores, &mask_shape, &bad_logits).err().unwrap().detail, "mask logits");
     assert_eq!(select_masks(&iou_shape, &iou_scores, &[1, 2, 3, 128, 256], &logits).err().unwrap().detail, "mask shape");
 }
@@ -734,7 +734,7 @@ fn benchmark_interactive_selection() {
         for step in 0..=10 {
             let point = Point { x: (x + step) * width / 1000, y: y * height / 1000, label: PointLabel::Positive };
             let started = std::time::Instant::now();
-            let selected = if step == 10 { backend.select(&embedding, &[], Some(area.clone())) }
+            let selected = if step == 10 { backend.select(&embedding, &[], Some(area)) }
                 else { backend.select(&embedding, &[point], None) }.unwrap();
             samples.push(started.elapsed());
             if !matches!(step, 0 | 9 | 10) { continue; }

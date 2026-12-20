@@ -1,0 +1,26 @@
+name: Question (Français)
+description: Votre question · Art Studio
+labels:
+- question
+body:
+- type: markdown
+  attributes:
+    value: Ce message sera public sur GitHub. Ne saisissez ni clés ni données personnelles.
+- type: textarea
+  id: question
+  attributes:
+    label: Votre question
+  validations:
+    required: true
+- type: input
+  id: version
+  attributes:
+    label: Version d’Art Studio
+- type: input
+  id: os
+  attributes:
+    label: Version du système
+- type: input
+  id: gpu
+  attributes:
+    label: Carte graphique et pilote

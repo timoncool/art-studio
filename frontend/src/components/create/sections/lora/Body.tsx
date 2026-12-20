@@ -14,7 +14,7 @@ import { useModels } from "../../../models/modelsStore";
 import { useCreate } from "../../createStore";
 import { coverOf } from "./cover";
 import { shownOf } from "../../taskViews";
-import { enabledOf, fitOf, hasWord, recommendedWeight, refusalOf, stops, triggersOf, weightText, withoutWord, withTriggers, type Entry, type Heard } from "./logic";
+import { enabledOf, fitOf, hasWord, recommendedEdit, recommendedWeight, refusalOf, stops, triggersOf, weightText, withoutWord, withTriggers, type Entry, type Heard } from "./logic";
 import { useLora } from "./store";
 import CompareButton from "../grid/CompareButton";
 import "./lora.css";
@@ -22,7 +22,7 @@ import "./lora.css";
 const SLIDER_MIN = -2;
 const SLIDER_MAX = 2;
 
-function Weight({ entry, asset }: { entry: Entry; asset: Asset | undefined }) {
+function Weight({ entry, asset, target }: { target?: string; entry: Entry; asset: Asset | undefined }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   const setWeight = useLora((s) => s.setWeight);
@@ -31,7 +31,7 @@ function Weight({ entry, asset }: { entry: Entry; asset: Asset | undefined }) {
     setDraft(null);
   };
   const familyWeight = useFamilies((s) => s.overview?.families.find((one) => one.id === entry.family)?.lora_weight);
-  const recommended = recommendedWeight(asset, familyWeight);
+  const recommended = recommendedWeight(asset, familyWeight, target);
   const atDefault = entry.weight === recommended;
   return (
     <div className="lr-weight">
@@ -75,7 +75,8 @@ function EntryCard({ entry, model, asset, ready, refusal }: { entry: Entry; mode
   const toggle = useLora((s) => s.toggle);
   const remove = useLora((s) => s.remove);
   const missing = ready && !asset;
-  const fit = fitOf(model, entry.family);
+  const recommendation = entry.enabled && recommendedEdit(asset, model);
+  const fit = fitOf(model, entry.family, entry.alsoFits);
   const level = asset && asset.examples.length > 0 ? asset.examples[0].adult_level : 0;
   const badge = missing ? t("lora.badge.missing") : stops(fit) ? t("lora.badge.incompatible") : refusal !== null ? t("lora.badge.noEffect") : fit === "unknown" ? t("lora.badge.unknownBase") : null;
   return (
@@ -97,7 +98,10 @@ function EntryCard({ entry, model, asset, ready, refusal }: { entry: Entry; mode
         <button type="button" className="cr-icon lr-x" title={t("lora.remove", { name: entry.name })} aria-label={t("lora.remove", { name: entry.name })} onClick={() => remove(entry.asset)}><X size={14} /></button>
       </div>
       {refusal !== null && <p className="lr-reason bad" role="alert">{refusal}</p>}
-      <Weight entry={entry} asset={asset} />
+      <Weight entry={entry} asset={asset} target={model?.family} />
+      {recommendation && <button type="button" className="cr-chip" onClick={() => useCreate.getState().setForm(recommendation)}>
+        {t("lora.applyEdit", recommendation)}
+      </button>}
       <Triggers entry={entry} />
     </li>
   );

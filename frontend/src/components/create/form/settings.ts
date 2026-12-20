@@ -92,7 +92,11 @@ export function valueOf(settings: Settings, model: ModelCard, kept: Kept | undef
   const typed = typedOf(settings, field);
   if (field === "guidance" && typed === PENDING_STYLE_GUIDANCE) return undefined;
   if (rawKey(field) !== null) {
-    return (typed === undefined ? defaultOf(model, kept, field) : typed) ?? modelDefault(model, field);
+    const value = (typed === undefined ? defaultOf(model, kept, field) : typed) ?? modelDefault(model, field);
+    // A saved choice may have disappeared in the next provider schema.
+    const param = model.place === "cloud" ? paramOf(model, field) : undefined;
+    if (param?.kind === "choice" && !param.choices.includes(String(value))) return param.default;
+    return value;
   }
   return typed === undefined ? defaultOf(model, kept, field) : typed;
 }
@@ -158,8 +162,7 @@ export function settingsPart(settings: Settings, model: ModelCard, kept: Kept | 
     if (param && paramAvailability(param, model, settings, kept) !== "active") continue;
     const value = valueOf(settings, model, kept, field);
     const defaultValue = modelDefault(model, field);
-    // OpenRouter defaults are Studio's choices, not necessarily the provider's.
-    // In particular /images switches to pixel dimensions if no aspect/resolution is sent.
+    // Unknown provider defaults stay unset; send only explicit or declared options.
     if (value == null || (model.place !== "cloud" && (param ? value === defaultValue : same(value, defaultValue)))) continue;
     const key = rawKey(field);
     if (key !== null) raw[key] = value;

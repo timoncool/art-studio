@@ -23,9 +23,9 @@ const language = "de-DE";
 const captured = 1_735_689_600;
 const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
 const number = new Intl.NumberFormat(language);
-const compare = { ...en.viewer.compare, currentFacts: "Current work facts", otherFacts: "Compared work facts" };
+const compare = en.viewer.compare;
 const labels = { ...compare, this: compare.currentFacts, other: compare.otherFacts };
-const translation = { ...en, viewer: { ...en.viewer, compare } };
+const translation = en;
 const [a, b, c] = ["a", "b", "c"].map((id, index): IndexedWork => ({
   id, n: index + 1, prompt: `Prompt ${id}`, model: `Model ${id}`, operation: "create",
   width: 1024 + index * 128, height: 1024 + index * 256, created_at: captured + index * 86_400,

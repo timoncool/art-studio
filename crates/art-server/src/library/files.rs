@@ -273,6 +273,47 @@ fn decode_png_reader(
     Ok((pixels, text.unwrap_or_default(), metadata))
 }
 
+pub(super) fn dynamic(p:Pixels)->Result<image::DynamicImage,LibraryError>{
+    use image::DynamicImage as I;
+    let (w,h)=(p.width,p.height);
+    match p.channels{
+        1=>image::GrayImage::from_raw(w,h,p.data).map(I::ImageLuma8),
+        3=>image::RgbImage::from_raw(w,h,p.data).map(I::ImageRgb8),
+        _=>image::RgbaImage::from_raw(w,h,p.data).map(I::ImageRgba8)
+    }.ok_or_else(||LibraryError::NotPicture("invalid image".into()))
+}
+
+fn boxed_extension(path: &Path) -> Option<&str> {
+    path.extension()?.to_str().filter(|ext| ext.eq_ignore_ascii_case("jph") || ext.eq_ignore_ascii_case("jxl"))
+}
+
+/// Standalone exports need not carry a recipe. Managed reads still require a matching work ID.
+pub(crate) fn open_picture(path: impl AsRef<Path>) -> Result<image::DynamicImage, String> {
+    use std::io::Read;
+    let path = path.as_ref();
+    if boxed_extension(path).is_some() {
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let mut bytes = Vec::new();
+        file.take(DECODED_MAX_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        let pixels = art_media::decode_boxed(&bytes, None)?;
+        return dynamic(pixels).map_err(|e| format!("{e:?}"));
+    }
+    image::open(path).map_err(|e| e.to_string())
+}
+
+pub(crate) fn dimensions(path: impl AsRef<Path>) -> Result<(u32, u32), String> {
+    let path = path.as_ref();
+    if let Some(ext) = boxed_extension(path) {
+        // The fast header reader dispatches on the exact lowercase JXL suffix.
+        if ext != "jxl" && ext.eq_ignore_ascii_case("jxl") {
+            let image = open_picture(path)?;
+            return Ok((image.width(), image.height()));
+        }
+        return art_media::dimensions(path);
+    }
+    image::image_dimensions(path).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,45 +431,4 @@ mod tests {
         }
         assert_eq!(next_number(dir.path()).unwrap(), 8);
     }
-}
-
-pub(super) fn dynamic(p:Pixels)->Result<image::DynamicImage,LibraryError>{
-    use image::DynamicImage as I;
-    let (w,h)=(p.width,p.height);
-    match p.channels{
-        1=>image::GrayImage::from_raw(w,h,p.data).map(I::ImageLuma8),
-        3=>image::RgbImage::from_raw(w,h,p.data).map(I::ImageRgb8),
-        _=>image::RgbaImage::from_raw(w,h,p.data).map(I::ImageRgba8)
-    }.ok_or_else(||LibraryError::NotPicture("invalid image".into()))
-}
-
-fn boxed_extension(path: &Path) -> Option<&str> {
-    path.extension()?.to_str().filter(|ext| ext.eq_ignore_ascii_case("jph") || ext.eq_ignore_ascii_case("jxl"))
-}
-
-/// Standalone exports need not carry a recipe. Managed reads still require a matching work ID.
-pub(crate) fn open_picture(path: impl AsRef<Path>) -> Result<image::DynamicImage, String> {
-    use std::io::Read;
-    let path = path.as_ref();
-    if boxed_extension(path).is_some() {
-        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        let mut bytes = Vec::new();
-        file.take(DECODED_MAX_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-        let pixels = art_media::decode_boxed(&bytes, None)?;
-        return dynamic(pixels).map_err(|e| format!("{e:?}"));
-    }
-    image::open(path).map_err(|e| e.to_string())
-}
-
-pub(crate) fn dimensions(path: impl AsRef<Path>) -> Result<(u32, u32), String> {
-    let path = path.as_ref();
-    if let Some(ext) = boxed_extension(path) {
-        // The fast header reader dispatches on the exact lowercase JXL suffix.
-        if ext != "jxl" && ext.eq_ignore_ascii_case("jxl") {
-            let image = open_picture(path)?;
-            return Ok((image.width(), image.height()));
-        }
-        return art_media::dimensions(path);
-    }
-    image::image_dimensions(path).map_err(|e| e.to_string())
 }

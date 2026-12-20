@@ -7,7 +7,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{create_api, fail::Fail, http::refuse, Localize};
+use super::{cloud_generation::{self, Approval, Decision}, create_api, fail::Fail, http::refuse, Localize};
 use crate::{
     library,
     region::{self, RegionError, RegionOperation, RegionOptions, RegionSettings, RegionSpec, REVIEW_PURPOSE},
@@ -17,6 +17,7 @@ use crate::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Edit {
+    cloud_approval: Option<Approval>,
     // Older clients and saved region recipes always went ahead of regular jobs.
     #[serde(default = "legacy_region_first")]
     first: bool,
@@ -56,6 +57,35 @@ pub(super) fn failed(error: &RegionError) -> Response {
         _ => StatusCode::BAD_REQUEST,
     };
     refuse(status, error.code, error.localize())
+}
+
+async fn review_payment(state: &AppState, asked: &mut Edit, quote: bool) -> Result<Option<Decision>, Response> {
+    let approval = asked.cloud_approval.take();
+    if quote == approval.is_some() { return Err(cloud_generation::confirmation_required()); }
+    let seed = approval.as_ref().map(|a| a.seed).or(asked.options.seed).unwrap_or_else(crate::create::new_seed);
+    if asked.options.seed.is_some_and(|s| s != seed) || seed != crate::create::seed_of(seed, 0) {
+        return Err(cloud_generation::confirmation_required());
+    }
+    asked.options.seed = Some(seed);
+    let session = state.engines.cloud_session().ok_or_else(cloud_generation::confirmation_required)?;
+    let deps = create_api::deps(state);
+    let (source, mask, composite) = (asked.source_work.clone(), asked.mask_input.clone(), asked.source_input.clone());
+    let actor = super::context::current_actor();
+    let spec = RegionSpec { operation: asked.operation, settings: asked.area.clone(), options: asked.options.clone(), point: asked.point, ladder_lora: asked.ladder_lora.clone() };
+    let result = tokio::task::spawn_blocking(move || {
+        let selection = region::read_selection(&deps.library, mask)?.with_source_input(composite);
+        let pairs = region::pipeline::cloud_inputs(&deps, &source, &selection, &spec, &session)?;
+        Ok::<_, RegionError>(cloud_generation::authorize(&session, &actor, Some(&source), pairs, approval))
+    }).await;
+    super::http::joined(result)?.map_err(|e| failed(&e))
+}
+
+pub(super) async fn quote(State(state): State<AppState>, Json(mut asked): Json<Edit>) -> Response {
+    match review_payment(&state, &mut asked, true).await {
+        Ok(Some(Decision::Quote(value))) => Json(value).into_response(),
+        Ok(other) => cloud_generation::decision_error(other),
+        Err(error) => error,
+    }
 }
 
 pub(super) async fn edit(State(state): State<AppState>, asked: Result<Json<Edit>, JsonRejection>) -> Response {
@@ -108,11 +138,18 @@ pub(super) async fn repeat(state: &AppState, mut recipe: Value, project: Option<
 }
 
 async fn queue(state: &AppState, asked: Edit, feed_task: Option<String>) -> Result<String, Fail> {
-    let Edit { first, source_work, source_input, mask_input, pid, operation, options, area, point, ladder_lora } = asked;
+    let mut asked = asked;
+    let permits = if asked.options.model.starts_with("cloud:") || asked.cloud_approval.is_some() {
+        match review_payment(state, &mut asked, false).await.map_err(Fail::of)? {
+            Some(Decision::Paid(permits)) => permits,
+            other => return Err(Fail::of(cloud_generation::decision_error(other))),
+        }
+    } else { Vec::new() };
+    let Edit { first, source_work, source_input, mask_input, pid, operation, options, area, point, ladder_lora, .. } = asked;
     let library = state.library.clone();
     let check = state.clone();
     let requested_project = pid.clone();
-    let selection = tokio::task::spawn_blocking(super::carry(move || {
+    let mut selection = tokio::task::spawn_blocking(super::carry(move || {
         if let Some(pid) = &requested_project {
             check.check_project(pid).map_err(|error| Fail::of(super::projects_api::failed(&error)))?;
         }
@@ -122,6 +159,7 @@ async fn queue(state: &AppState, asked: Edit, feed_task: Option<String>) -> Resu
     })).await.map_err(|_| Fail::of(failed(&RegionError::failed("mask_input"))))??;
     let spec = RegionSpec { operation, settings: area, options, point, ladder_lora };
     let deps = create_api::deps(state);
+    selection.permits = permits;
     let job = region::enqueue_region_request(&deps, source_work, pid, selection, spec, feed_task, first).await;
     job.map_err(|error| Fail::of(failed(&error)))
 }

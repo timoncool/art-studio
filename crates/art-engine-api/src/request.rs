@@ -34,6 +34,9 @@ pub struct Request {
     pub exact_colour: Option<ExactColour>,
     pub control: Vec<Control>,
     pub loras: Vec<Lora>,
+    /// Content IDs in LoRA order, when resolved by the asset library. Paths can be renamed.
+    #[serde(default)]
+    pub lora_ids: Vec<String>,
     /// Resolved textual inversion inputs as (file path, prompt token).
     pub embeddings: Vec<(PathBuf, String)>,
     pub upscale: Option<Upscale>,
@@ -64,6 +67,7 @@ impl Request {
             exact_colour: None,
             control: Vec::new(),
             loras: Vec::new(),
+            lora_ids: Vec::new(),
             embeddings: Vec::new(),
             upscale: None,
             preview_every: 0,

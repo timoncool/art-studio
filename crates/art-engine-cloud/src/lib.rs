@@ -313,19 +313,23 @@ impl CloudEngine {
             return Err(EngineError::Cancelled);
         }
         let image = self.decode(provider, output, request, cancel).await?;
-        if actual.is_none() && (cost.is_some() || provider != Provider::Fal) {
+        if provider != Provider::Openrouter && actual.is_none() && (cost.is_some() || provider != Provider::Fal) {
             return Err(CloudError::CostPending.into());
         }
         if cancel.abandoned() {
             return Err(EngineError::Cancelled);
         }
+        let mut settings = Map::from_iter([
+            ("provider".into(), json!(provider)), ("model".into(), json!(model.id())),
+            ("cloud_spend_id".into(), json!(reservation)), ("cloud_spend_status".into(), json!(status)),
+        ]);
+        if let Some(value) = actual {
+            settings.insert("actual_microusd".into(), json!(value));
+        }
         Ok(Output {
             image, seed: request.seed, peak_vram_bytes: None, peak_source: None,
             timings: Timings { load_ms: 0, steps_ms: sampling_ms, decode_ms: decode_start.elapsed().as_millis() as u64 },
-            settings: Map::from_iter([
-                ("provider".into(), json!(provider)), ("model".into(), json!(model.id())),
-                ("cloud_spend_id".into(), json!(reservation)), ("cloud_spend_status".into(), json!(status)),
-            ]),
+            settings,
         })
     }
 

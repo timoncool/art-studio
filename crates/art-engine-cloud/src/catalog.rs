@@ -315,6 +315,9 @@ impl CloudCatalog {
 
     fn insert(&mut self, mut snapshot: SnapshotModel) -> Result<(), CloudError> {
         let provider = snapshot.form.provider;
+        if provider == Provider::Openrouter && snapshot.form.source["or_meta"]["images"] == true {
+            openrouter_models::normalize_image_options(&mut snapshot.form);
+        }
         let id = &snapshot.form.id;
         if !valid_model_id(provider, id) {
             return Err(CloudError::Invalid);
@@ -2353,7 +2356,22 @@ impl Model {
     pub(crate) fn confirmed_request_quote(
         &self, values: &Map<String, Value>, request: &Request,
     ) -> Option<ConfirmedRequestQuote> {
+        let (provider_payload_digest, actual_inputs) = self.checked_payload(values, request)?;
         let rate = self.snapshot.exact_tariff.as_ref()?;
+        let input = match rate.usd_per_input_image.as_deref() {
+            Some(price) => Some((price, actual_inputs)),
+            None if actual_inputs == 0 || self.provider() == Provider::Fal => None,
+            None => return None,
+        };
+        let charges = std::iter::once((rate.usd_per_output.as_str(), 1)).chain(input);
+        Some(ConfirmedRequestQuote {
+            amount_microusd: crate::spend::quote_microusd(charges).ok()??,
+            pricing_revision: rate.revision()?,
+            provider_payload_digest,
+        })
+    }
+
+    fn checked_payload(&self, values: &Map<String, Value>, request: &Request) -> Option<([u8; 32], u64)> {
         if request.family != self.family_id() || !self.supports(request.operation) {
             return None;
         }
@@ -2417,20 +2435,8 @@ impl Model {
             return None;
         }
 
-        let input = match rate.usd_per_input_image.as_deref() {
-            Some(price) => Some((price, actual_inputs)),
-            None if actual_inputs == 0 || self.provider() == Provider::Fal => None,
-            None => return None,
-        };
-        let charges = std::iter::once((rate.usd_per_output.as_str(), 1)).chain(input);
-        let amount_microusd = crate::spend::quote_microusd(charges).ok()??;
-        let provider_payload_digest =
-            crate::provider_payload_digest(self.provider(), self.id(), payload).ok()?;
-        Some(ConfirmedRequestQuote {
-            amount_microusd,
-            pricing_revision: rate.revision()?,
-            provider_payload_digest,
-        })
+        let digest = crate::provider_payload_digest(self.provider(), self.id(), payload).ok()?;
+        Some((digest, actual_inputs))
     }
 
     pub(crate) fn quote(&self, values: &Map<String, Value>, request: &Request) -> Result<Quote, CloudError> {

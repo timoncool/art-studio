@@ -13,13 +13,11 @@
 [![Stars](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![Status](https://img.shields.io/badge/status-beta_0.0.2-3b82f6?style=flat-square)](#status)
+[![Status](https://img.shields.io/badge/status-1.0.0-3b82f6?style=flat-square)](#status)
 
 </div>
 
-> **[Preview 0.0.2](https://github.com/timoncool/art-studio/releases/tag/v0.0.2)** · [7 GGUF + 4 LoRA](https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md)
->
-> **Public beta (0.0.1).** Download installers for Windows, Linux and macOS on the [Releases](https://github.com/timoncool/art-studio/releases/latest) page. Engine builds and model catalogues update independently from the app.
+> **[Art Studio 1.0.0](CHANGELOG.md)** Download installers for Windows, Linux and macOS on the [Releases](https://github.com/timoncool/art-studio/releases/latest) page. Engine builds and model catalogues update independently from the app.
 
 **[Website](https://timoncool.github.io/art-studio/)** · **[Download](https://github.com/timoncool/art-studio/releases/latest)**
 
@@ -53,16 +51,17 @@ The skill the server serves is [docs/mcp-skill.md](docs/mcp-skill.md); start wit
 
 ## Status
 
-**In beta 0.0.1:**
+**In Art Studio 1.0.0**
 
 - **First run** — detects the graphics card, recommends a model set for it and downloads missing files with resume and SHA-256 verification.
 - **Creating** — prompt, model and size, live step previews, variations, presets, styles, LoRA stacks and reference images; FLUX.3 Image Klein, Qwen-Image 2.1 Turbo, MiniMax H3-Image and Krea 2 Turbo verified on RTX 4090.
-- **Canvas & editing** — layered editor with OpenRaster import/export, canvas extend, region redraw with quality checks, editable text layers and masks, colour adjustments, upscale (Fast/Detail/Huge) and pose presets.
-- **Library** — prompt and expression search, dominant color palette filter, exact duplicate groups, saved searches, seeded random paging, batch actions and trash undo.
+- **Canvas & editing** — Paint a mask or click to select an object. Replace it, refine details or extend the background. Adjust steps, working resolution and padding around the mask. Accept the result as a layer or restore the mask without generating again.
+- **Library** — Variations of a prompt form a stack. Find images by words, colors or flags, compare two with a slider, or bring a recipe back to the canvas. Export a date range or folder as originals, PNG, WebP or JPEG. Originals are stored losslessly as HTJ2K (`.jph`).
 - **Comparison grids** — compare prompts, models, LoRA strengths, seeds and sizes on up to three axes and save the grid as an image.
-- **Models & catalogs** — 13 curated model sets across 20 families with VRAM fit estimates and one-click install, plus live browsing across Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.
-- **Engine & independent updates** — signed `stable-diffusion.cpp` builds (CUDA 13, CUDA 12, Vulkan, Metal, all-variants CPU) and model catalogues update independently from the app, with engine version hold and rollback.
-- Library is a separate section. Manage engines in Settings → Engines; open the assistant from the top bar. Training, Scenarios, Plugins and Animations are announcement pages, not working tools.
+- **Models & catalogs** — Check the publication date, file size and memory estimate before choosing a variant. Browse curated sets or search Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.
+- **Engine & independent updates** — CUDA, Vulkan, Metal and CPU engines and the model catalog update separately from the app. Choose the device and how long to keep a model in memory in Settings.
+- **Optional cloud generation** — Route creation and editing to OpenRouter independently. The available controls depend on the model. When editing a selection, the studio preserves pixels outside the mask and its feathered edge.
+- **In development** — Training, Scenarios, Plugins and Animations are preview pages, not working tools.
 - **Six interface languages** — English, Russian, Chinese, Spanish, French, Portuguese.
 
 
@@ -101,14 +100,21 @@ Backends on the same machine (`FLUX.3 Image Klein Q4_K_M`, `1024×1024`, 16 step
 
 | Set | What it is for | Card memory |
 |---|---|---|
-| FLUX.3 Image Klein | light: fast pictures and editing by references | from 8 GB (4 GB with swapping), CPU too |
-| Qwen-Image 2.1 | main: Turbo for speed, the full model for quality | from 12 GB (8 GB with swapping) |
-| Krea 2 Turbo | photographs | from 12 GB |
-| Ideogram 4.0 | text in pictures | from 12 GB |
-| Fibo 2.0 | composition from a structured prompt | from 12 GB |
-| MiniMax H3-Image | the top quality | from 24 GB |
+| Qwen-Image 2.1 | Turbo for quick drafts, standard for longer runs | 12 / 8 GB |
+| FLUX.3 Image Klein | Lightweight generation and reference edits | 8 / 4 GB |
+| Z-Image Turbo | Quick photographic images | 8 / 6 GB |
+| MOSS Image SFT | Generate or edit with instructions | 8 / 6 GB |
+| Iris 3B | Small text-to-image model | 4 GB |
+| P-H3-Image | Create from a reference or edit with text | 16 / 12 GB |
+| MiniMax H3-Image | Large model with a 32B visual encoder | 24 / 16 GB |
+| Ming-Image 0.2 Design | Designs with lettering or transparent backgrounds | 16 / 12 GB |
+| Ideogram 4.0 | Text in images | 12 GB |
+| Fibo 2.0 | Structured composition or masked changes with Edit Turbo | 12 / 8 GB |
+| Krea 2 Turbo | Portraits and photographs | 12 GB |
+| Nucleus-Image (Sparse MoE) | Text-to-image with a sparse mixture of experts | 16 / 12 GB |
+| Ideogram 4.6 dev | Lettering and layout with the newer development version | 16 / 12 GB |
 
-Each model's licence is shown in the app before the download.
+VRAM is a guide for the default set, not a hard limit. The second figure assumes some weights are offloaded to RAM. Check the selected version, file sizes and licence in **Models → Base models**. Original training weights are listed separately from generator presets.
 
 ## Manual Windows component downloads
 

@@ -26,6 +26,7 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
         exact_colour,
         control,
         loras,
+        lora_ids: _,
         embeddings,
         upscale,
         preview_every,

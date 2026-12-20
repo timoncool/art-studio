@@ -13,7 +13,7 @@
 [![Étoiles](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![Dernier commit](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![État du projet](https://img.shields.io/badge/status-beta_0.0.2-3b82f6?style=flat-square)](#état-du-projet)
+[![État du projet](https://img.shields.io/badge/status-1.0.0-3b82f6?style=flat-square)](#état-du-projet)
 
 **[Site web](https://timoncool.github.io/art-studio/fr.html)** · **[Télécharger](https://github.com/timoncool/art-studio/releases/latest)**
 
@@ -21,9 +21,7 @@
 
 </div>
 
-> **[Version de test 0.0.2](https://github.com/timoncool/art-studio/releases/tag/v0.0.2)** · [7 GGUF + 4 LoRA](https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md)
->
-> **Bêta publique (0.0.1).** Téléchargez les paquets pour Windows, Linux et macOS sur la page [Releases](https://github.com/timoncool/art-studio/releases/latest). Le moteur et le catalogue de modèles se mettent à jour indépendamment de l’application.
+> **[Art Studio 1.0.0](CHANGELOG.md)** Téléchargez les paquets pour Windows, Linux et macOS sur la page [Releases](https://github.com/timoncool/art-studio/releases/latest). Le moteur et le catalogue de modèles se mettent à jour indépendamment de l’application.
 
 ## Présentation
 
@@ -54,16 +52,17 @@ Le guide fourni par le serveur se trouve dans [docs/mcp-skill.md](docs/mcp-skill
 
 ## État du projet
 
-**Dans la bêta 0.0.1 :**
+**Dans Art Studio 1.0.0**
 
 - **Premier démarrage** — détecte la carte graphique, recommande un ensemble de modèles adapté et télécharge les fichiers manquants avec reprise et vérification SHA-256.
 - **Création** — prompt, modèle et dimensions, aperçu en direct à chaque étape, variations, préréglages, styles, piles de LoRA et images de référence ; FLUX.3 Image Klein, Qwen-Image 2.1 Turbo, MiniMax H3-Image et Krea 2 Turbo vérifiés sur RTX 4090.
-- **Canevas et retouche** — éditeur par calques avec import/export OpenRaster, extension de canevas, retouche locale vérifiée, calques et masques de texte éditables, corrections de couleur, agrandissement (Fast/Detail/Huge) et poses prédéfinies.
-- **Bibliothèque** — recherche par prompt et expressions, filtre par palette de couleurs dominantes, détection des doublons exacts, recherches enregistrées, pagination aléatoire avec graine, actions par lot et annulation de corbeille.
+- **Canevas et retouche** — Peignez un masque ou cliquez sur un objet pour le sélectionner. Remplacez-le, affinez les détails ou prolongez le décor. Réglez le nombre de pas, la résolution de travail et la marge. Acceptez le résultat comme calque ou retrouvez le masque sans relancer la génération.
+- **Bibliothèque** — Les variantes d’une même consigne forment une pile. Recherchez par mots, couleurs ou marqueurs, comparez deux images au curseur ou rechargez une recette sur le canevas. Exportez une période ou un dossier au format d’origine, en PNG, WebP ou JPEG. Les originaux sont enregistrés sans perte en HTJ2K (`.jph`).
 - **Grilles de comparaison** — comparez prompts, modèles, intensités LoRA, graines et dimensions sur jusqu’à trois axes et enregistrez la grille en image.
-- **Modèles et catalogues** — 12 packs (19 familles) avec estimation VRAM et installation en un clic, plus navigation en direct sur Civitai, Hugging Face, CivArchive, ModelScope et OpenModelDB.
-- **Moteur et mises à jour indépendantes** — les builds signés de `stable-diffusion.cpp` (CUDA 13, CUDA 12, Vulkan, Metal, CPU multi-variantes) et le catalogue de modèles se mettent à jour indépendamment de l’application, avec maintien et retour arrière.
-- La bibliothèque est une section distincte. Gérez les moteurs dans Paramètres → Moteurs et ouvrez l’assistant depuis la barre supérieure. Entraînement, Scénarios, Extensions et Animations sont des pages d’annonce, pas des outils actifs.
+- **Modèles et catalogues** — Consultez la date de publication, la taille et la mémoire estimée avant de choisir une variante. Explorez la sélection ou recherchez sur Civitai, Hugging Face, CivArchive, ModelScope et OpenModelDB.
+- **Moteur et mises à jour indépendantes** — Les moteurs CUDA, Vulkan, Metal et CPU et le catalogue se mettent à jour séparément de l’application. Choisissez le périphérique et la durée de maintien du modèle en mémoire dans les réglages.
+- **Génération en ligne facultative** — Utilisez OpenRouter pour la création, la retouche ou les deux. Les paramètres dépendent du modèle. Lors d’une retouche locale, les pixels hors du masque et de son contour progressif restent intacts.
+- **En développement** — Entraînement, Scénarios, Extensions et Animations sont des pages de présentation.
 - **Six langues d’interface** — anglais, russe, chinois, espagnol, français et portugais.
 
 **En préparation :** modèles de vision/profondeur complets (actuellement fixture CPU de débogage), entraînement LoRA sur votre GPU et écosystème d’extensions.
@@ -103,14 +102,21 @@ Moteurs sur la même machine (`FLUX.3 Image Klein Q4_K_M`, `1024×1024`, 16 éta
 
 | Ensemble | Usage | Mémoire graphique |
 |---|---|---|
-| FLUX.3 Image Klein | Modèle léger : génération rapide et retouche à partir d’images de référence | Dès 8 Go (4 Go avec mémoire d’échange), fonctionne aussi sur CPU |
-| Qwen-Image 2.1 | Modèle principal : Turbo pour la vitesse, modèle complet pour la qualité | Dès 12 Go (8 Go avec mémoire d’échange) |
-| Krea 2 Turbo | Photographies | Dès 12 Go |
-| Ideogram 4.0 | Texte dans les images | Dès 12 Go |
-| Fibo 2.0 | Composition à partir d’une description structurée | Dès 12 Go |
-| MiniMax H3-Image | Qualité maximale | Dès 24 Go |
+| Qwen-Image 2.1 | Turbo pour les essais rapides, version standard pour davantage d’étapes | 12 / 8 Go |
+| FLUX.3 Image Klein | Création légère et retouche avec références | 8 / 4 Go |
+| Z-Image Turbo | Photographies en quelques étapes | 8 / 6 Go |
+| MOSS Image SFT | Création et retouche sur instruction | 8 / 6 Go |
+| Iris 3B | Petit modèle de génération à partir de texte | 4 Go |
+| P-H3-Image | Création avec référence et retouche guidée par texte | 16 / 12 Go |
+| MiniMax H3-Image | Grand modèle avec encodeur visuel de 32 milliards de paramètres | 24 / 16 Go |
+| Ming-Image 0.2 Design | Créations graphiques avec texte ou fond transparent | 16 / 12 Go |
+| Ideogram 4.0 | Texte dans l’image | 12 Go |
+| Fibo 2.0 | Composition structurée et retouche avec masque dans Edit Turbo | 12 / 8 Go |
+| Krea 2 Turbo | Portraits et photographies | 12 Go |
+| Nucleus-Image (Sparse MoE) | Génération par mélange parcimonieux d’experts | 16 / 12 Go |
+| Ideogram 4.6 dev | Lettrage et mise en page dans la nouvelle version expérimentale | 16 / 12 Go |
 
-L’application affiche la licence de chaque modèle avant le téléchargement.
+La mémoire indiquée est une estimation pour le jeu par défaut. Le second chiffre suppose un transfert partiel des poids vers la RAM. Consultez la version, la taille et la licence dans **Modèles → Modèles de base**. Les poids d’entraînement figurent à part des versions de génération.
 
 ## Compiler à partir des sources
 

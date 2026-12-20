@@ -24,4 +24,8 @@ test('the workflow builds, checksums, and uploads an Art Studio DMG artifact wit
   assert.match(upload, /^- uses: actions\/upload-artifact@v4$/m);
   assert.match(upload, /path: \|\n\s+\$\{\{ runner\.temp \}\}\/art-studio-macos\/Art-Studio_\*_aarch64\.dmg\n\s+\$\{\{ runner\.temp \}\}\/art-studio-macos\/SHA256SUMS\.txt/);
   assert.doesNotMatch(workflow, /gh\s+release|git\s+(?:tag|push)|(?:release|publish)[\w/-]*@|:\s+write\b/i);
+  assert.match(workflow, /hdiutil attach -readonly -nobrowse/);
+  assert.match(workflow, /codesign --verify --deep --strict/);
+  assert.match(workflow, /node scripts\/check-installed-window\.mjs/);
+  assert.match(workflow, /hdiutil detach "\$mount"/);
 });

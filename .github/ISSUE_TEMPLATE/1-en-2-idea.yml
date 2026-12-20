@@ -1,0 +1,24 @@
+name: Idea (English)
+description: What do you want to do? · Art Studio
+labels:
+- enhancement
+body:
+- type: markdown
+  attributes:
+    value: Your issue will be visible to everyone on GitHub. Do not include API keys or personal information.
+- type: textarea
+  id: problem
+  attributes:
+    label: What do you want to do?
+  validations:
+    required: true
+- type: textarea
+  id: idea
+  attributes:
+    label: How could Art Studio help?
+  validations:
+    required: true
+- type: textarea
+  id: examples
+  attributes:
+    label: Examples or screenshots

@@ -1,7 +1,7 @@
 import PromptVoice from "../../voice/PromptVoice";
 import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from "react";
 import { pageZoom, UI_SCALE_EVENT } from "../../../lib/uiScale";
-import { ChevronDown, ChevronUp, GripHorizontal, PanelBottom, PanelsTopLeft, ArrowUp } from "lucide-react";
+import { ChevronDown, ChevronUp, GripHorizontal, PanelBottom, PanelsTopLeft, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
 import type { Bounds, Host, Operation, Point } from "./regionApi";
@@ -30,6 +30,7 @@ function InpaintModel({ cards, selected, value, set, busy }: {
   const auto = inpaintChoice(cards, selected);
   const actual = inpaintChoice(cards, selected, value);
   const method = (card: ModelCard) => {
+    if (card.place === "cloud") return "OpenRouter · " + t("canvasRegion.inpaint.software");
     const route = regionMethod(card.caps);
     const key = route === "marked_reference" || route === "reference_only" ? route
       : card.inpaint ?? (route === "native_mask" ? "native" : "software");
@@ -147,7 +148,7 @@ export default function RegionBar({ box: forwardedBox, host, docked, toggleDock,
             }} />
           <button type="button" className="region-primary" aria-label={t("canvasRegion.generate")}
             title={t("canvasRegion.generate")} disabled={busy || reason !== null} onClick={run} aria-busy={launching}>
-            <ArrowUp size={16} aria-hidden />
+            <Sparkles size={16} aria-hidden />
           </button>
         </>}
         {framing ? <select className="region-model" aria-label={t("canvasRegion.model")} value={model?.id ?? ""} onChange={(event) => change({ frameModel: event.currentTarget.value })}>

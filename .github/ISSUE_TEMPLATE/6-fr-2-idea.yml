@@ -1,0 +1,24 @@
+name: Idée (Français)
+description: Que voulez-vous faire ? · Art Studio
+labels:
+- enhancement
+body:
+- type: markdown
+  attributes:
+    value: Ce message sera public sur GitHub. Ne saisissez ni clés ni données personnelles.
+- type: textarea
+  id: problem
+  attributes:
+    label: Que voulez-vous faire ?
+  validations:
+    required: true
+- type: textarea
+  id: idea
+  attributes:
+    label: Comment Art Studio pourrait-il vous aider ?
+  validations:
+    required: true
+- type: textarea
+  id: examples
+  attributes:
+    label: Exemples ou captures

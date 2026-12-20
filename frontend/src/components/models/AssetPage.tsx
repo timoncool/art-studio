@@ -8,6 +8,7 @@ import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { askPromptFocus } from "../create/promptFocus";
 import { useEscapeLayer } from "../../lib/escape";
+import { activationWords } from "../../lib/catalog";
 import { fmtBytes } from "../../lib/format";
 import { exampleFacts } from "./exampleFacts";
 import ExampleGenerate from "./ExampleGenerate";
@@ -62,7 +63,7 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
     [asset, adult],
   );
   const base = baseWord(asset, families);
-  const words = asset.triggers.map((one) => one.word);
+  const words = activationWords(asset.triggers);
   const exactCounts = new Map<string, number>();
   const normalizedCounts = new Map<string, number>();
   for (const { word, count } of asset.header?.tags ?? []) {

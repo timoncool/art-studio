@@ -1253,7 +1253,7 @@ fn enlarge_upscaler(
             imageops::resize(&channel, ow, oh, imageops::FilterType::Lanczos3).into_raw()
         });
         let mut rgba = Vec::with_capacity(ow as usize * oh as usize * 4);
-        for (index, pixel) in output.image.data.chunks_exact(3).enumerate() {
+        for (index, pixel) in output.image.data.as_chunks::<3>().0.iter().enumerate() {
             rgba.extend_from_slice(pixel);
             rgba.push(alpha.as_ref().map_or(255, |values| values[index]));
         }

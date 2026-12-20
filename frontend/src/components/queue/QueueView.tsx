@@ -140,9 +140,9 @@ function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProbl
     >
       {pictures.length > 0 && <ResultThumb key={pictures[0].id} picture={pictures[0]} count={pictures.length} task={row.id} blur={blur} />}
       <span className="qu-main">
-        <span className="qu-title" title={row.prompt}>
-          <b>{t(`queue.operation.${row.operation as Operation}`)}</b>{row.prompt && <span className="qu-prompt">{row.prompt}</span>}
-          {!row.prompt && <span className="qu-prompt">{row.model}</span>}
+        <span className="qu-title" title={row.prompt || row.model}>
+          {row.operation !== "create" && <b>{t(`queue.operation.${row.operation as Operation}`)}</b>}
+          <span className="qu-prompt" dir="auto">{row.prompt || row.model}</span>
         </span>
         <span className="qu-line mono">
           <span className="qu-ico" aria-hidden="true" draggable={movable && open}>

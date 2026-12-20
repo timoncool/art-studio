@@ -26,7 +26,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/art-studio/og-en.jpg" />
 <link rel="preload" as="image" href="screenshots/en-01-create.webp" fetchpriority="high" />
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/","inLanguage":"en","description":"Free, open-source native desktop studio for Windows, macOS and Linux: generate and edit images locally with FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 and Z-Image Turbo. Built-in Qwen3.5 VLM assistant, voice prompt dictation, layered canvas, comparison grids and MCP.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"0.0.1","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-en.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/en-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/","inLanguage":"en","description":"Free, open-source native desktop studio for Windows, macOS and Linux: generate and edit images locally with FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 and Z-Image Turbo. Built-in Qwen3.5 VLM assistant, voice prompt dictation, layered canvas, comparison grids and MCP.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"1.0.0","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-en.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/en-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
 <style>
 :root {
   --bg: #0b0b0e;
@@ -135,15 +135,16 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
   box-shadow: 0 12px 30px rgba(0,0,0,.45);
 }
 
-.gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.shot-open { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: 10px; cursor: zoom-in; }
+.shot-open:focus-visible, .viewer button:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .gallery figure { margin: 0; }
 .gallery img {
-  display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left;
+  display: block; width: 100%; height: auto;
   border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in;
 }
 .gallery figcaption {
   margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.45;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .stars { display: block; }
 
@@ -180,16 +181,18 @@ pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12
 footer { margin: 72px 0 40px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 footer p { margin: 0 0 8px; }
 
-.viewer { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
-.viewer.open { display: flex; }
+.viewer { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
+.viewer[open] { display: flex; }
+body:has(.viewer[open]) { overflow: hidden; }
 .viewer img { max-width: 100%; max-height: 100%; border-radius: 10px; }
 .viewer button { position: absolute; top: 14px; right: 18px; background: none; border: 0; color: #fff; font-size: 34px; cursor: pointer; }
 
 @media (max-width: 860px) {
   .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gallery { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
+  .bento { grid-template-columns: minmax(0, 1fr); }
   .hero { padding-top: 36px; }
   .name { display: none; }
   .utility-bar { flex-direction: column; align-items: stretch; gap: 0; }
@@ -238,19 +241,21 @@ footer p { margin: 0 0 8px; }
     <h1>Create and edit images locally.</h1>
     <p class="lead">One native desktop app for open image model families, layered canvas editing, comparison grids, built-in VLM assistant and local voice dictation. No Python, no cloud required.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v0.0.1</small></a>
+      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v1.0.0</small></a>
       <a class="btn" href="#recent-work">Recent workflows</a>
       <a class="btn" href="donate.html?lang=en">Support the project</a>
     </div>
-    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS (Apple silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/releases/tag/v0.0.2">Preview v0.0.2</a></p>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_1.0.0_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_1.0.0_aarch64.dmg" data-package="macos">macOS (Apple silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
     <p class="note">Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 (CUDA 13, CUDA 12, Vulkan, CPU) and macOS Apple Silicon (Metal). Models and engines download inside the app with SHA-256 verification.</p>
-    <figure class="hero-shot"><img src="screenshots/en-01-create.webp" alt="Create: prompt, voice dictation, references, live preview and model settings." width="923" height="1024" fetchpriority="high" /></figure>
+    <figure class="hero-shot"><button type="button" class="shot-open"><img src="screenshots/en-01-create.webp" alt="Create: prompt, voice dictation, references, live preview and model settings." width="923" height="1024" fetchpriority="high" /></button></figure>
   </section>
 
   <section id="recent-work">
     <h2>Recent workflows</h2>
     <h3>Pick up from any frame</h3><p>Since <strong>0.0.1</strong> we’ve brought generation, editing and the library together. Choose a finished image in the strip to restore its prompt, model and saved settings. Make another variation or edit a detail on the canvas. The original stays in your library.</p><p class="note">Library is a separate section. Manage engines in Settings → Engines; open the assistant from the top bar. Training, Scenarios, Plugins and Animations are announcement pages, not working tools.</p>
     <div class="bento" style="align-items:start">
+      <details class="tile"><summary style="cursor:pointer"><strong>Change a colour without changing the background</strong></summary><p>Paint a mask over a cup and type “green ceramic cup”. In the settings next to the model, <strong>padding</strong> controls how much of the surrounding scene the model sees when working on the crop. <strong>Feathering</strong> blends the result along the edge. Increase the crop resolution to refine a pattern.</p><p>Compare the result with the original. Restore the mask to change the selection without another run. Accept a result as a layer to draw the next mask over the edited picture.</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>Create and edit with OpenRouter</strong></summary><p>Generate on your own GPU and use a cloud model just for editing. In <strong>Cloud</strong>, add your key and choose which operations go to the provider. For edits, choose a model that accepts an image.</p><p>The provider receives the prompt, settings and, for edits, the image or crop. Cloud generation costs money. Local generation needs no key.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Select an object by clicking it. Or name it</strong></summary><p>There's a beetle on a flower in the picture. Click it with the <strong>magic wand</strong> or draw a box around it: EdgeTAM will suggest an outline. If it selects only a wing, add a point on the beetle's back. Remove an unwanted petal with a minus point.</p><p>Hard to hit the right spot? Choose text search and type <code>beetle</code>. The studio uses <strong>SAM 3</strong> for this kind of selection. You can see and refine the outline before applying it, then make the cut.</p><p>Object selection requires the corresponding vision models to be installed and available.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Move the subject and restore the background</strong></summary><p>Select the object and choose <strong>Cut and fill</strong>. The cutout goes to a layer; with MI-GAN available, the studio can try to restore the background. Move or resize the cutout without moving the scene.</p><p>For ordinary <strong>inpainting</strong>, paint a mask with the mask brush or select an area, then choose Inpainting and a compatible installed model. Adjust the brush size and the area’s expansion and blend before generating. The MI-GAN eraser is a separate tool; its result goes on a new layer.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Try lettering directly on the picture</strong></summary><p>Select <strong>T</strong> and click the sign. Or drag out a box to fit a long name more easily. The lettering stays on a text layer: move it, reopen it and edit it.</p><p>Add a line, rectangle or circle. Shapes have fill and stroke; for a selection, you can colour just the outline. For more complex work, open <strong>miniPaint</strong> from the studio: the full editor is downloaded separately when you need it.</p></details>
@@ -259,7 +264,7 @@ footer p { margin: 0 0 8px; }
       <details class="tile"><summary style="cursor:pointer"><strong>When you don't want to start with an empty field</strong></summary><p>The die next to the prompt picks an example from <strong>200 detailed Civitai prompts</strong>. They're cleaned of links to other people's LoRAs and service annotations. Like the lighting or angle? Keep that part and change the subject.</p><p>Want your own examples? Open <code>prompts/examples.txt</code> in the studio's data folder. One line is one prompt. Save the file and click the die again: there's no need to restart the studio.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Ask about what you see</strong></summary><p>Drag a picture from the canvas or gallery into chat. You'll see an attachment thumbnail. Ask, for example, “How would I describe this lighting to recreate it in the evening?” <strong>Dragging alone sends nothing.</strong></p><p>Choose a local vision model or connect OpenRouter. The list shows which models accept images and which work with text. The local assistant can reuse an encoder already downloaded with a generator; the interface shows which one.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Dictate the idea before you forget it</strong></summary><p>Click the <strong>microphone</strong> next to the field you want to fill and describe the scene. Recognised words are appended to the text you've typed. You can edit them before sending, whether you're dictating a question to the assistant or a description for one poster zone.</p><p>In <strong>Voice input</strong>, select the language pack and device. Recognition runs on your computer. If the pack hasn't been downloaded yet, the studio shows its size and installation progress.</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>Choose the model first, then the right size</strong></summary><p>In <strong>Base models</strong>, versions are grouped by family. Select a model and compare its quantizations. These are differently sized versions of the same weights, making it easier to decide how much space to give the model. The generator shows which variant is selected and which are already on disk.</p><p>Different models have different starting settings. Try <strong>Fast</strong>, <strong>Balanced</strong> and <strong>Quality</strong>. For finer control, expand the steps and sampler settings. On Hugging Face, searching by base model also covers fine-tunes and merges.</p><p><strong>0.0.2</strong> adds Q5_K_M, Q6_K and Q8_0 for Ideogram 4.6, Q6_K_XL for Qwen Image 2.1 and Turbo, and Q5_K_S and UD-Q5_K_XL for MiniMax H3. For a quick draft, choose Krea 2 Turbo or MOSS Image SFT, open <strong>LoRA</strong>, then download and select a 3- or 4-step adapter for a new generation. Keep MOSS at or below 1024 × 1024 pixels in total. Auto does not download these extras.</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>Choose the model first, then the right size</strong></summary><p>In <strong>Base models</strong>, versions are grouped by family. Select a model and compare its quantizations. These are differently sized versions of the same weights, making it easier to decide how much space to give the model. The generator shows which variant is selected and which are already on disk.</p><p>Different models have different starting settings. Try <strong>Fast</strong>, <strong>Balanced</strong> and <strong>Quality</strong>. For finer control, expand the steps and sampler settings. On Hugging Face, searching by base model also covers fine-tunes and merges.</p><p><strong>1.0.0</strong> adds Q5_K_M, Q6_K and Q8_0 for Ideogram 4.6, Q6_K_XL for Qwen Image 2.1 and Turbo, and Q5_K_S and UD-Q5_K_XL for MiniMax H3. For a quick draft, choose Krea 2 Turbo or MOSS Image SFT, open <strong>LoRA</strong>, then download and select a 3- or 4-step adapter for a new generation. Keep MOSS at or below 1024 × 1024 pixels in total. Auto does not download these extras.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>From a Civitai example to your own variation</strong></summary><p>Open an example you like in a model card. Under the description, click <strong>Generate</strong>. The studio selects an available local model and transfers compatible settings from the example. Before launching, you can see which model and size will be used.</p><p>If the creator didn't specify every setting, or you have a different set of weights, the result will be a variation. Other people's add-ons aren't downloaded automatically. Blurred thumbnails now have a separate reveal button.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Follow the batch, not just the counter</strong></summary><p>During generation, intermediate frames appear on the canvas. If you leave to view earlier works, click <strong>Back to generation</strong>. Compatible models can compute several variations together, while each result retains its own settings and seed.</p><p>In the queue, hover over a thumbnail to inspect the result, or expand the row to copy the prompt. You can stop after the current image. To show how the image took shape, enable preview recording and export the generation progress as <strong>GIF, WebP or MP4</strong>.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Find that image by its colours</strong></summary><p>Remember the dark blue sea and orange coat, but not the prompt? Select <strong>both colours</strong> in the Library filters. You can add a third. To search by content, type a description of the scene or open similar works from a familiar picture.</p><p>Save a useful set of filters to return to it later. The Library loads more works as you scroll. You can download several selected originals together in one ZIP archive.</p></details>
@@ -274,33 +279,33 @@ footer p { margin: 0 0 8px; }
     <div class="bento">
       <article class="tile">
         <h3>Prompt, references, presets and local voice dictation</h3>
-        <figure class="shot"><img src="screenshots/en-02-home.webp" alt="Home: quick prompt start, curated examples." loading="lazy" width="1024" height="640" /></figure>
-        <p>Write a prompt or dictate it with your microphone via local Parakeet v3.</p>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/en-02-home.webp" alt="Home: quick prompt start, curated examples." loading="lazy" width="1024" height="640" /></button></figure>
+        <p>Write a prompt or dictate it with your microphone via local Parakeet v3. Improve or translate prompts with the built-in Qwen3.5 VLM assistant, attach references, stack LoRAs and preview live steps as the picture forms.</p>
       </article>
       <article class="tile">
         <h3>Model families, curated sets and live catalogs</h3>
-        <figure class="shot"><img src="screenshots/en-03-models.webp" alt="Models: curated sets with VRAM fit, families and live catalogs." loading="lazy" width="1024" height="640" /></figure>
-        <p>FLUX.3 Image Klein, Qwen-Image 2.1 (+ uncensored), Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3, Z-Image Turbo, MOSS-Image and more in Q4–Q8 GGUFs.</p>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/en-03-models.webp" alt="Models: curated sets with VRAM fit, families and live catalogs." loading="lazy" width="1024" height="640" /></button></figure>
+        <p>Check the publication date, file size and memory estimate before choosing a variant. Browse curated sets or search Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.</p>
       </article>
       <article class="tile">
         <h3>Library with palette, expression search and deduplication</h3>
-        <figure class="shot"><img src="screenshots/en-04-library.webp" alt="Library: gallery, color palette filter and saved searches." loading="lazy" width="923" height="1024" /></figure>
-        <p>Search past works by prompt expressions, dominant color swatches, model, date or rating, find exact pixel duplicates, save searches, inspect recipes and replay upscales in one click.</p>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/en-04-library.webp" alt="Library: gallery, color palette filter and saved searches." loading="lazy" width="923" height="1024" /></button></figure>
+        <p>Variations of a prompt form a stack. Find images by words, colors or flags, compare two with a slider, or bring a recipe back to the canvas. Export a date range or folder as originals, PNG, WebP or JPEG.</p>
       </article>
       <article class="tile">
         <h3>Layered Canvas editor</h3>
-        <figure class="shot"><img src="screenshots/en-05-canvas.webp" alt="Canvas: layered editing, masks, text layers and colour adjustments." loading="lazy" width="923" height="1024" /></figure>
-        <p>Edit regions with quality checks, extend canvas borders, place editable text layers and masks, adjust colours non-destructively, upscale (Fast / Detail / Huge tiled) and import or export OpenRaster (.ora).</p>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/en-05-canvas.webp" alt="Canvas: layered editing, masks, text layers and colour adjustments." loading="lazy" width="923" height="1024" /></button></figure>
+        <p>Paint a mask or click to select an object. Replace it, refine details or extend the background. Adjust steps, working resolution and padding around the mask. Accept the result as a layer or restore the mask without generating again.</p>
       </article>
       <article class="tile">
         <h3>Built-in VLM Assistant and Agent (MCP)</h3>
-        <figure class="shot"><img src="screenshots/en-06-assistant.webp" alt="Assistant: built-in Qwen3.5 VLM, vision actions and Agent (MCP)." loading="lazy" width="923" height="1024" /></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/en-06-assistant.webp" alt="Assistant: built-in Qwen3.5 VLM, vision actions and Agent (MCP)." loading="lazy" width="923" height="1024" /></button></figure>
         <p>Run Qwen3.5-4B locally (or reuse already downloaded Qwen3-VL / Qwen3.5 encoders with zero extra disk) with automatic VRAM handoff, or switch to Agent (MCP), OpenRouter or any OpenAI-compatible server.</p>
       </article>
       <article class="tile">
         <h3>9-target native engine &amp; independent updates</h3>
-        <figure class="shot"><img src="screenshots/en-07-settings.webp" alt="Settings: engines, CUDA/Vulkan/CPU runtime selection, keys and hotkeys." loading="lazy" width="923" height="1024" /></figure>
-        <p>stable-diffusion.cpp runs natively inside the app across CUDA 13, CUDA 12, Vulkan, Metal and all-variants CPU (from baseline x64 to AVX-512).</p>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/en-07-settings.webp" alt="Settings: engines, CUDA/Vulkan/CPU runtime selection, keys and hotkeys." loading="lazy" width="923" height="1024" /></button></figure>
+        <p>CUDA, Vulkan, Metal and CPU engines and the model catalog update separately from the app. Choose the device and how long to keep a model in memory in Settings.</p>
       </article>
     </div>
   </section>
@@ -334,11 +339,11 @@ footer p { margin: 0 0 8px; }
 
   <section id="privacy">
     <h2>Private by default</h2>
-    <p class="sub">Your prompts, models and generated pictures stay on your own disk.</p>
+    <p class="sub">When generating locally, your prompt and image stay on your computer.</p>
     <div class="bento">
       <div class="tile"><h3>No account</h3><p>No sign-up or subscription. Initial setup shows the statistics box checked. Sending starts only after setup is confirmed. A saved opt-out or an environment prohibition is respected.</p></div>
       <div class="tile"><h3>Local by default</h3><p>image generation, VLM assistant and speech recognition run on your own hardware.</p></div>
-      <div class="tile"><h3>Cloud only by choice</h3><p>OpenRouter, fal.ai and Runware stay off until you enter your own API key.</p></div>
+      <div class="tile"><h3>Cloud only by choice</h3><p>Route creation and editing to OpenRouter independently. The available controls depend on the model. When editing a selection, the studio preserves pixels outside the mask and its feathered edge.</p></div>
     </div>
   </section>
 
@@ -350,7 +355,7 @@ footer p { margin: 0 0 8px; }
 Rust axum ┘        │
                    ├─ stable-diffusion.cpp   (C++/CUDA 13, CUDA 12, Vulkan, Metal, CPU)
                    ├─ llama.cpp                (Built-in Qwen3.5-4B VLM + Agent MCP)
-                   └─ transcribe.cpp           (Local voice prompt dictation: Parakeet v3)</pre>
+                   └─ tinyasr                  (Local voice prompt dictation: Parakeet v3)</pre>
   </section>
 
   <section id="start">
@@ -361,7 +366,7 @@ Rust axum ┘        │
       <li><b>Write or dictate</b><span>type a prompt, speak it into the mic, or attach a reference image.</span></li>
       <li><b>Generate &amp; refine</b><span>compare results in the feed or grids, edit regions on the Canvas and export.</span></li>
     </ol>
-    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v0.0.1</small></a></div>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v1.0.0</small></a></div>
   </section>
 
   <section id="faq">
@@ -391,26 +396,22 @@ Rust axum ┘        │
   </footer>
 </main>
 
-<div class="viewer" id="viewer" aria-hidden="true">
-  <button type="button" aria-label="Close">×</button>
+<dialog class="viewer" id="viewer" aria-label="Screenshots">
+  <button type="button" autofocus aria-label="Close screenshot">×</button>
   <img id="viewer-image" alt="" />
-</div>
+</dialog>
 <script>
 const viewer = document.getElementById('viewer');
 const viewerImage = document.getElementById('viewer-image');
-const closeViewer = () => { viewer.classList.remove('open'); viewer.setAttribute('aria-hidden', 'true'); };
-document.addEventListener('click', (event) => {
-  const image = event.target.closest('.hero-shot img, .tile img, .gallery img');
-  if (image) {
+document.querySelectorAll('button.shot-open').forEach((button) => {
+  button.addEventListener('click', () => {
+    const image = button.querySelector('img');
     viewerImage.src = image.src;
     viewerImage.alt = image.alt;
-    viewer.classList.add('open');
-    viewer.setAttribute('aria-hidden', 'false');
-    return;
-  }
-  if (event.target.closest('#viewer')) closeViewer();
+    viewer.showModal();
+  });
 });
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeViewer(); });
+viewer.addEventListener('click', () => viewer.close());
 fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
   .then((response) => (response.ok ? response.json() : Promise.reject(new Error('GitHub answered ' + response.status))))
   .then((release) => {

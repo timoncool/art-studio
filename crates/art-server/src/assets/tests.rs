@@ -1,5 +1,13 @@
 use super::*;
 
+#[test]
+fn h3_cross_compatibility_is_per_file_not_a_family_alias() {
+    let digest = "1ff65dc8e810abfc282c7dcbfb60906645e7ce5756c7af62ed2998ba21f87186";
+    assert_eq!(extra_lora_targets(Some("minimax-h3-image"), digest), &["p-h3-image"]);
+    assert!(extra_lora_targets(Some("minimax-h3-image"), &digest[..32]).is_empty());
+    assert!(extra_lora_targets(Some("p-h3-image"), digest).is_empty());
+}
+
 /// A safetensors file of one four-byte tensor with `metadata` as its `__metadata__`.
 pub(crate) fn tiny_safetensors(metadata: Value) -> Vec<u8> {
     let header = json!({ "__metadata__": metadata, "w": { "dtype": "F32", "shape": [1], "data_offsets": [0, 4] } }).to_string();

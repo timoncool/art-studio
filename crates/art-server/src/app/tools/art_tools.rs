@@ -483,8 +483,7 @@ pub(super) const REGION_EDIT: Tool = Tool {
             "options": region_options(),
             "area": region_area(),
             "point": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2,
-                "description": "Remove only: x, y of a pixel inside the selection" },
-            "ladder_lora": { "type": "string", "description": "local asset for an explicitly configured family-specific removal or inpaint step" }
+                "description": "Optional for Remove only: x, y of a pixel inside the selection" }
         }), &["source_work", "mask_input", "operation", "options"]);
         schema["additionalProperties"] = json!(false);
         schema
@@ -778,7 +777,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "region_review_list",
-            description: "List only To check records from region editing. Filter by source work id and paginate with before from next. Use work_get for the latest failed check and all attempts.",
+            description: "List historical review records from older versions. New region edits are not graded. Filter by source work id and paginate with before from next. Use work_get for the latest failed check and all attempts.",
             schema: || object(json!({
                 "source_work": { "type": "string" }, "before": { "type": "integer" },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 200 }

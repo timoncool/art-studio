@@ -9,6 +9,7 @@ import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
 import { useCreate } from "../../createStore";
 import { coverOf } from "./cover";
+import { activationWords } from "../../../../lib/catalog";
 import { fitOf, folderOf, groupJump, pickerGroups, stops, type Fit, type Pick } from "./logic";
 import { useLora } from "./store";
 import { speedOf } from "./speed";
@@ -27,6 +28,7 @@ function Reason({ fit, asset, model }: { fit: Fit; asset: Asset; model: string }
 function Detail({ pick, modelName, apply }: { pick: Pick; modelName: string; apply: (pick: Pick) => void }) {
   const { t } = useTranslation();
   const { asset, fit } = pick;
+  const words = activationWords(asset.triggers);
   const entry = useLora((s) => s.entries.find((one) => one.asset === asset.id));
   const [n, setN] = useState<number | null>(null);
   const shown = asset.examples.find((example) => example.n === n) ?? (asset.examples.length > 0 ? asset.examples[0] : null);
@@ -38,9 +40,9 @@ function Detail({ pick, modelName, apply }: { pick: Pick; modelName: string; app
       <small className="lr-muted">{asset.base ? t("lora.for", { base: asset.base }) : t("lora.baseUnknown")} · {t("lora.size", { size: fmtBytes(asset.bytes) })}</small>
       {fit !== "ok" && <p className={`lr-reason${stops(fit) ? " bad" : ""}`}><Reason fit={fit} asset={asset} model={modelName} /></p>}
       {asset.description && <p className="lr-text">{asset.description}</p>}
-      {asset.triggers.length > 0 && (
+      {words.length > 0 && (
         <div className="lr-chips" aria-label={t("lora.triggers")}>
-          {asset.triggers.map((trigger) => <span key={trigger.word} className="md-chip">{trigger.word}</span>)}
+          {words.map((word) => <span key={word} className="md-chip">{word}</span>)}
         </div>
       )}
       {asset.examples.length === 0 ? <p className="lr-muted">{t("lora.picker.noExamples")}</p> : (
@@ -84,7 +86,7 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   const filter = category.startsWith("folder:") && !folders.includes(category.slice(7)) ? "all" : category;
   const groups = useMemo(() => pickerGroups(assets.filter((asset) =>
     (!likedOnly || favorites.includes(asset.id)) &&
-    (filter === "all" || (filter === "compatible" ? !!model && fitOf(model, asset.family) === "ok" : filter === "folder:" + folderOf(asset)))
+    (filter === "all" || (filter === "compatible" ? !!model && fitOf(model, asset.family, asset.also_fits) === "ok" : filter === "folder:" + folderOf(asset)))
   ), model, text, recent), [assets, favorites, filter, likedOnly, model, text, recent]);
   const items = useMemo(() => groups.flatMap((group) => group.picks), [groups]);
   const dialog = useRef<HTMLDivElement>(null);
@@ -136,7 +138,7 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   const apply = ({ asset }: Pick) => {
     const { models, modelId } = useCreate.getState();
     const currentModel = models.find((card) => card.id === modelId);
-    const fit = fitOf(currentModel, asset.family);
+    const fit = fitOf(currentModel, asset.family, asset.also_fits);
     if (currentModel && stops(fit)) {
       setSaid(fit === "unsupported" ? t("lora.reason.unsupported", { model: currentModel.name }) : t("lora.reason.wrongFamily", { base: asset.base || asset.family || "", model: currentModel.name }));
       return;

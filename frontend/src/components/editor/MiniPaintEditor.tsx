@@ -45,6 +45,7 @@ type MiniPaintWindow = Window & {
   State?: { action_history: unknown[]; action_history_index: number };
   AppConfig?: { WIDTH: number; HEIGHT: number; layers?: { type: string; link?: HTMLImageElement }[] };
   Layers?: {
+    Base_gui?: { prepare_canvas: () => void; GUI_preview?: { zoom_auto: () => void } };
     convert_layers_to_canvas: (context: CanvasRenderingContext2D) => void;
     insert: (layer: Record<string, unknown>) => Promise<unknown>;
   };
@@ -140,6 +141,16 @@ async function insertPicture(win: MiniPaintWindow, work: string, name: string, c
     });
   }
   if (!current()) return;
+  // Size the empty document, not the imported layer. miniPaint 4.16 can
+  // skip auto-resize when only height differs (e.g. 1024×768 → 1024×1024).
+  const config = win.AppConfig;
+  const gui = win.Layers!.Base_gui;
+  if (config && gui && (config.WIDTH !== img.naturalWidth || config.HEIGHT !== img.naturalHeight)) {
+    config.WIDTH = img.naturalWidth;
+    config.HEIGHT = img.naturalHeight;
+    gui.prepare_canvas();
+    gui.GUI_preview?.zoom_auto();
+  }
   await win.Layers!.insert({
     name, type: "image", data: img,
     width: img.naturalWidth, height: img.naturalHeight,
@@ -148,7 +159,6 @@ async function insertPicture(win: MiniPaintWindow, work: string, name: string, c
   if (!current()) return;
   // miniPaint 4.16 clones the decoded image. Its insert promise alone does not
   // guarantee that the displayed layer is ready for the first PNG export.
-  const config = win.AppConfig;
   const layer = config?.layers?.find(item => item.type === "image")?.link;
   if (layer?.decode) await layer.decode();
   if (!current()) return;

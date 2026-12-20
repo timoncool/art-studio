@@ -119,11 +119,11 @@ describe("the narrow header overflow", () => {
       (trigger as HTMLElement).focus();
       await press(trigger!, "ArrowDown");
       const items = Array.from(document.querySelectorAll('[role="menuitem"]'));
-      expect(items.map((item) => item.textContent)).toEqual(["What's new", "Keyboard shortcuts", "Help", "Settings"]);
+      expect(items.map((item) => item.textContent)).toEqual(["What's new", "Help", "Settings"]);
       expect(document.activeElement).toBe(items[0]);
       await press(items[0], "End");
-      expect(document.activeElement).toBe(items[3]);
-      await press(items[3], "Escape");
+      expect(document.activeElement).toBe(items[2]);
+      await press(items[2], "Escape");
       expect(document.activeElement).toBe(trigger);
       expect(trigger?.getAttribute("aria-expanded")).toBe("false");
 
@@ -584,6 +584,7 @@ describe("the help beside the work", () => {
       await i18n.changeLanguage(language);
       useFrame.getState().openHelp();
     });
+    expect(byText("[data-help-panel] button", translations.hotkeys.title)).toBeDefined();
     const rollback = document.querySelector('[data-help-part="rollback"] p')?.textContent;
     expect(rollback).toContain("library.db.schema-N.bak");
     expect(rollback).toContain("library.db.schema-N-2.bak");

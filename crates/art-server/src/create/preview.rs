@@ -385,7 +385,7 @@ mod tests {
         assert_eq!(slot.raw(Some(1)).unwrap().data.len(), half_budget);
         assert_eq!(slot.raw(Some(2)).unwrap().data.len(), half_budget);
 
-        assert_eq!(slot.put_owned(Pixels::filled((1) as u32, 1, 1, 0)), Some(3));
+        assert_eq!(slot.put_owned(Pixels::filled(1_u32, 1, 1, 0)), Some(3));
         assert!(slot.raw(Some(1)).is_none());
         assert_eq!(slot.raw(Some(2)).unwrap().data.len(), half_budget);
         assert_eq!(slot.raw(Some(3)).unwrap().data.len(), 1);

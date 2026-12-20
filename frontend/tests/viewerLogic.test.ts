@@ -111,6 +111,17 @@ describe("appliedRows", () => {
     expect(by.guidance).toBe("3.5");
     expect(by.loras).toBe("style.safetensors × 0.8");
   });
+  it("labels LoRA by id with the actual strength, not just an ambiguous filename", () => {
+    const assets = ["Fibo", "FLUX"].map(id => ({ id, name: "ForceEdit " + id, file: id + "/weights.safetensors" }));
+    const saved = work({ recipe: { model: "m1", prompt: "mint", loras: [{ asset: "FLUX", weight: 1 }] } },
+      { loras: [{ file: "weights.safetensors", weight: 0.8 }] });
+    const label = () => appliedRows(saved, assets).find(row => row.key === "loras")?.value;
+    expect(label()).toBe("ForceEdit FLUX × 0.8");
+    assets.pop();
+    expect(label()).toBe("weights.safetensors × 0.8");
+    saved.origin.settings = {};
+    expect(label()).toBeUndefined();
+  });
   it("has no row for a value neither the record nor the adapter reported", () => {
     const rows = appliedRows(work({}, { sampler: "euler" }));
     const by = Object.fromEntries(rows.map((row) => [row.key, row.value]));

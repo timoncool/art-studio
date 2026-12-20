@@ -10,6 +10,7 @@ export type SourceInfo = {
   key_set: boolean; key_source: KeySource | null; environment_variable: string;
   adult_toggle: boolean; many_families: boolean; sorts: Sort[]; periods: boolean;
   family_filter?: boolean;
+  name_only_families?: string[];
   kind_filter?: readonly Kind[] | null;
 };
 export type Media = { url: string; width: number | null; height: number | null; kind: "image" | "video"; preview_url: string | null; adult_level: number };
@@ -45,6 +46,11 @@ export type KeyState = { source: string; set: boolean; key_source: KeySource | n
 
 /** Where an installed file came from: the site and the ids its page names it with. */
 export type Origin = { source: string; entry: string; version: string; file: string; url: string };
+// ss_tag_frequency describes the dataset, not words that activate a LoRA.
+// Keep it in metadata and search, never add it to the prompt.
+export const activationWords = (triggers: { from: string; word: string }[]) =>
+  triggers.filter(item => item.from === "site" || item.from === "sidecar").map(item => item.word);
+
 export type Trigger = { word: string; from: "site" | "sidecar" | "header" };
 /** An example kept on the disk with an installed file; its picture is `/assets/{id}/examples/{n}`. */
 export type KeptExample = {

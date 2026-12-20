@@ -1419,6 +1419,12 @@ impl JobQueue {
         changed(if paused { "paused" } else { "resumed" }, &[]);
     }
 
+    /// Keep a loaded model between frames and between queued jobs, including paused work.
+    pub(crate) async fn queue_empty_for_unload(&self) -> bool {
+        let g = self.inner.lock().await;
+        g.running.is_none() && g.queue.is_empty() && self.admission.lock().expect("queue admission lock").is_none()
+    }
+
     /// The queue as a whole.
     pub async fn state(&self) -> Value {
         let g = self.inner.lock().await;
@@ -1871,6 +1877,22 @@ mod tests {
         let first = q.enqueue(JobMeta::new(JobKind::Image, None), gated(rx)).await.unwrap();
         until_status(q, &first, "running").await;
         (tx, first)
+    }
+
+    #[tokio::test]
+    async fn unload_requires_no_running_or_waiting_jobs() {
+        let q = JobQueue::new();
+        assert!(q.queue_empty_for_unload().await);
+        let (tx, first) = waiting_behind_a_gate(&q).await;
+        assert!(!q.queue_empty_for_unload().await);
+        q.set_paused(true).await;
+        let next = q.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!(2)))).await.unwrap();
+        tx.send(()).unwrap();
+        until_status(&q, &first, "done").await;
+        assert!(!q.queue_empty_for_unload().await);
+        q.set_paused(false).await;
+        until_status(&q, &next, "done").await;
+        assert!(q.queue_empty_for_unload().await);
     }
 
     #[tokio::test]

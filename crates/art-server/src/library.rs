@@ -67,14 +67,16 @@ impl WorksExpression {
     }
 }
 
+type WorkCallback = std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>;
+
 pub(crate) struct Library {
     data: PathBuf,
     index: Mutex<Option<Connection>>,
     thumb_lock: Mutex<()>,
     preview_cache: Mutex<thumb_cache::Recent>,
     palette_cache: index::PaletteCache,
-    on_measured: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
-    on_added: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
+    on_measured: WorkCallback,
+    on_added: WorkCallback,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

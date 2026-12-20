@@ -1,0 +1,57 @@
+name: Ошибка (Русский)
+description: Что случилось? · Art Studio
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: Текст обращения будет виден всем на GitHub. Не указывайте ключи и личные данные.
+- type: textarea
+  id: what
+  attributes:
+    label: Что случилось?
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Как повторить
+- type: textarea
+  id: expected
+  attributes:
+    label: Что вы ожидали?
+- type: input
+  id: version
+  attributes:
+    label: Версия Art Studio
+- type: dropdown
+  id: package
+  attributes:
+    label: Система и сборка
+    options:
+    - Windows — .exe
+    - Windows — .zip
+    - macOS — .dmg
+    - Linux — AppImage
+    - Linux — .deb
+    - …
+- type: input
+  id: os
+  attributes:
+    label: Версия системы
+- type: input
+  id: gpu
+  attributes:
+    label: Видеокарта и драйвер
+- type: input
+  id: model
+  attributes:
+    label: Модель
+- type: textarea
+  id: log
+  attributes:
+    label: Диагностический журнал
+- type: textarea
+  id: attachments
+  attributes:
+    label: Скриншоты или файлы

@@ -541,10 +541,8 @@ pub fn status(models_root: &Path) -> VoiceStatus {
     };
     let install_pct = if installing && phase == "extract" {
         100
-    } else if total > 0 {
-        (done.min(total) * 100 / total) as u8
     } else {
-        0
+        (done.min(total) * 100).checked_div(total).unwrap_or(0) as u8
     };
 
     VoiceStatus {
@@ -690,7 +688,9 @@ pub fn transcribe_wav(models_root: &Path, wav: &Path) -> Result<String, String> 
         return Ok(String::new());
     }
     let models = voice_models(&asr_file, &vad_file)?;
-    let transcription = tinyasr::Transcription::new(&models, &pcm, &[], tinyasr::DEFAULT_BEAM);
+    let mut transcription = tinyasr::Transcription::new(&models, &[], tinyasr::DEFAULT_BEAM);
+    transcription.push(&pcm);
+    transcription.finish();
     let mut words: Vec<tinyasr::Word> = Vec::new();
     for piece in transcription {
         words.extend(piece);

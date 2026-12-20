@@ -1,0 +1,24 @@
+name: 建议 (中文)
+description: 你想做什么？ · Art Studio
+labels:
+- enhancement
+body:
+- type: markdown
+  attributes:
+    value: 此议题将在 GitHub 上公开。请勿填写密钥或个人信息。
+- type: textarea
+  id: problem
+  attributes:
+    label: 你想做什么？
+  validations:
+    required: true
+- type: textarea
+  id: idea
+  attributes:
+    label: Art Studio 可以如何帮助你？
+  validations:
+    required: true
+- type: textarea
+  id: examples
+  attributes:
+    label: 示例或截图

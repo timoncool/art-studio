@@ -42,7 +42,7 @@ pub const ENGINE_ID: &str = "sdcpp";
 
 /// The revisions of the engine's source this adapter is written against, latest first.
 /// A library of another revision is refused, since option keys may have changed.
-pub const PINS: &[&str] = &["e018b8b", "3e73864", "862b312", "1f496eb", "ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
+pub const PINS: &[&str] = &["afa86a6", "e018b8b", "3e73864", "862b312", "1f496eb", "ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
 
 /// How this adapter talks to the library: the options and calls of the opaque C API (`docs/guides/c_api.md` of
 /// the fork) as of `PINS`. A release of the engine in the program's catalogue names its protocol; one this adapter
@@ -56,7 +56,7 @@ pub fn joint_batch_revision(commit: &str) -> bool {
 }
 
 pub fn extended_image_batch(commit: &str) -> bool {
-    commit.len() >= 7 && ["e018b8be95450e0a2a3b9a152306e369761b973d", "3e73864accd8ec0819e18d2723ac9a9adf2a04fc"]
+    commit.len() >= 7 && ["afa86a6824994b0cab220ab0807a3165a7229ed0", "e018b8be95450e0a2a3b9a152306e369761b973d", "3e73864accd8ec0819e18d2723ac9a9adf2a04fc"]
         .iter().any(|revision| revision.starts_with(commit))
 }
 
@@ -947,6 +947,22 @@ impl SdcppEngine {
 impl Engine for SdcppEngine {
     fn describe(&self) -> EngineManifest {
         let loaded = locked(&self.library).as_ref().map(|library| library.version());
+        // Multiple locations (custom, managed, bundled) may supply one backend.
+        // Keep its priority and advertise the working location if any is present.
+        let mut backends: Vec<Backend> = Vec::new();
+        for runtime in self.runtimes() {
+            let present = Self::present(&runtime);
+            if let Some(existing) = backends.iter_mut().find(|b| b.id == runtime.backend) {
+                if present { existing.unavailable = None; }
+                continue;
+            }
+            backends.push(Backend {
+                id: runtime.backend,
+                unavailable: (!present).then(|| Unavailable {
+                    code: "engine_library_missing".into(), detail: runtime.dir.join(library::FILE).display().to_string(),
+                }),
+            });
+        }
         EngineManifest {
             id: ENGINE_ID.into(),
             name: "stable-diffusion.cpp".into(),
@@ -959,15 +975,7 @@ impl Engine for SdcppEngine {
                 url: "https://github.com/timoncool/stable-diffusion.cpp".into(),
             },
             place: Place::Local,
-            backends: self
-                .runtimes()
-                .iter()
-                .map(|runtime| Backend {
-                    id: runtime.backend,
-                    unavailable: (!Self::present(runtime))
-                        .then(|| Unavailable { code: "engine_library_missing".into(), detail: runtime.dir.join(library::FILE).display().to_string() }),
-                })
-                .collect(),
+            backends,
             families: self.families().into_iter().map(|known| known.family).collect(),
         }
     }
@@ -1189,7 +1197,10 @@ impl Engine for SdcppEngine {
             settings.insert("flow_shift".into(), json!(shift));
         }
         // Pass the full table once. SDCPP itself slices it for init_image.
-        if (native_grid && request.operation == Operation::Create) || fixed_refine {
+        if let Some(sigmas) = profiles::pdmd_sigmas(request) {
+            options.floats("sample.sigmas", &sigmas)?;
+            settings.insert("sigmas".into(), json!(sigmas));
+        } else if (native_grid && request.operation == Operation::Create) || fixed_refine {
             options.floats("sample.sigmas", &defaults.custom_sigmas)?;
             settings.insert("sigmas".into(), json!(defaults.custom_sigmas));
         }
@@ -1605,6 +1616,13 @@ mod tests {
         let families = engine.describe().families;
         assert_eq!(families.iter().filter(|family| family.id == "flux3-klein").count(), 1);
         assert_eq!(families.iter().find(|family| family.id == "flux3-klein").unwrap().defaults.steps, 9);
+    }
+
+    #[test]
+    fn repeated_runtime_locations_have_one_backend_card() {
+        let runtime = engine_nowhere().runtimes().remove(0);
+        let engine = SdcppEngine::new(vec![runtime.clone(), runtime]);
+        assert_eq!(engine.describe().backends.len(), 1);
     }
 
     #[test]

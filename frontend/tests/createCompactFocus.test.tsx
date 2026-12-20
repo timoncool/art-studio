@@ -506,7 +506,7 @@ it("edits four compact choices without reopening settings or mutating a running 
   act(() => useCreate.setState({ models: [model, { ...model, id: "new", name: "New" }], modelId: model.id,
     tasks: [task], activeTask: task.id, activeUnit: 0, prompt: "next idea" }));
   expect(element(".cr-stage-actions").compareDocumentPosition(element(".cr-stage")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const send = element(".cr-main .cr-send").closest("button")!;
+  const send = element(".cr-main .cr-send.lucide-sparkles").closest("button")!;
   expect(send.textContent).toBe("");
   expect(send.disabled).toBe(false);
   const fields = () => host.querySelectorAll<HTMLSelectElement>(".cr-sum:not(.off) select");

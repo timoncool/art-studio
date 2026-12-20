@@ -147,6 +147,9 @@ pub(crate) struct SourceInfo {
     pub(crate) adult_toggle: bool,
     /// Whether one search may name several families.
     pub(crate) many_families: bool,
+    /// Families the site can only look up by name, not as exact base filters.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) name_only_families: Vec<&'static str>,
     pub(crate) family_filter: bool,
     pub(crate) kind_filter: Option<&'static [Kind]>,
     pub(crate) sorts: Vec<Sort>,
@@ -643,6 +646,7 @@ impl Catalog {
                     environment_variable: spec.environment_variable,
                     adult_toggle: spec.adult_toggle,
                     many_families: spec.many_families,
+                    name_only_families: if spec.id == "civitai" { families::name_only_families() } else { Vec::new() },
                     family_filter: source.family_filter(),
                     kind_filter: source.kind_filter(),
                     sorts: spec.sorts.to_vec(),

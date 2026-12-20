@@ -329,7 +329,7 @@ it("shows progress and retries only one stalled iframe navigation, ignoring late
   }
 });
 
-it("keeps the editor inert until the actual miniPaint clone has decoded at the source size", async () => {
+it.each([[1248, 832], [1248, 768], [1024, 768]])("fits a %i×%i document and stays inert until the miniPaint clone is decoded", async (width, height) => {
   await open();
   await settle();
   const iframe = frame()!;
@@ -346,13 +346,19 @@ it("keeps the editor inert until the actual miniPaint clone has decoded at the s
   const create = doc.createElement.bind(doc);
   vi.spyOn(doc, "createElement").mockImplementation(tag => tag === "img" ? original : create(tag));
   Object.defineProperty(iframe, "contentDocument", { value: doc });
+  const config = { WIDTH: width, HEIGHT: height, layers: [{ type: "image", link: target }] };
+  const prepare = vi.fn();
+  const fit = vi.fn();
   Object.defineProperty(iframe, "contentWindow", { value: {
-    document: doc, Layers: { insert }, State: history,
-    AppConfig: { WIDTH: 1248, HEIGHT: 832, layers: [{ type: "image", link: target }] },
+    document: doc, Layers: { insert, Base_gui: { prepare_canvas: prepare, GUI_preview: { zoom_auto: fit } } }, State: history,
+    AppConfig: config,
   } });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("picture", { headers: { "Content-Type": "image/png" } })));
   await act(async () => { iframe.dispatchEvent(new Event("load")); });
   await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  expect(config).toMatchObject({ WIDTH: 1248, HEIGHT: 832 });
+  expect(prepare).toHaveBeenCalledTimes(height === 832 ? 0 : 1);
+  expect(fit).toHaveBeenCalledTimes(height === 832 ? 0 : 1);
   expect(insert).toHaveBeenCalledWith(expect.objectContaining({ data: original, width: 1248, height: 832, width_original: 1248, height_original: 832 }));
   expect(host?.querySelector(".ed-save")).toBeNull();
   expect(iframe.hasAttribute("inert")).toBe(true);

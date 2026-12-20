@@ -1,3 +1,4 @@
+import { activationWords } from "../../../../lib/catalog";
 import type { Asset, ModelCard, Refusal } from "../../../../lib/art";
 import { exampleLoras } from "../../../models/modelsLogic";
 
@@ -10,6 +11,7 @@ export type Entry = {
   asset: string;
   name: string;
   family: string | null;
+  alsoFits?: string[];
   base: string | null;
   triggers: string[];
   weight: number;
@@ -21,11 +23,11 @@ export type Entry = {
 /** How a LoRA stands to a model; the first two decide `lora_unsupported` and `lora_wrong_family` of the service. */
 export type Fit = "ok" | "unknown" | "unsupported" | "wrong_family";
 
-export function fitOf(model: ModelCard | undefined, family: string | null): Fit {
+export function fitOf(model: ModelCard | undefined, family: string | null, alsoFits?: string[]): Fit {
   if (!model) return "ok";
   if (!model.caps.lora) return "unsupported";
   if (family === null) return "unknown";
-  return family === model.family ? "ok" : "wrong_family";
+  return family === model.family || alsoFits?.includes(model.family) ? "ok" : "wrong_family";
 }
 
 export const stops = (fit: Fit): boolean => fit === "unsupported" || fit === "wrong_family";
@@ -49,7 +51,24 @@ export function clampWeight(value: number): number {
 
 export const weightText = (weight: number): string => String(weight);
 
-export function recommendedWeight(asset: Asset | undefined, familyWeight?: number): number {
+// The edit adapter was trained for two evaluations without CFG. Do not match
+// by filename: numerous unrelated adapters are named pytorch_lora_weights.
+export function recommendedEdit(asset: Asset | undefined, model: ModelCard | undefined) {
+  if (model?.family !== "fibo2-edit-turbo" || asset?.family !== model.family || asset.kind !== "lora" ||
+      asset.sha256 !== "115e574e040a9cd61a5646c84678010ae4142f4929bfbc51314bb2b652d61a45" ||
+      asset.bytes !== 538811072) return null;
+  return { steps: "2", guidance: "1" };
+}
+
+export function recommendedWeight(asset: Asset | undefined, familyWeight?: number, target?: string): number {
+  // Fine Manga Sketch was trained on Krea Base. On Turbo the family
+  // default clips to white; use the tested starting point on first add only.
+  if (target === "krea2-turbo" && asset?.family === target &&
+      asset.sha256 === "142c40804923d419003de9eea0b7e2fd8a8ca69e0e85011f582cb454255e8301") return 0.4;
+  // The H3 variant lists a separate P-H3 recipe. Don't borrow the examples'
+  // settings or trigger from the author's Krea / Qwen variants.
+  if (target === "p-h3-image" && asset?.also_fits?.includes(target) &&
+      asset.sha256 === "1ff65dc8e810abfc282c7dcbfb60906645e7ce5756c7af62ed2998ba21f87186") return 0.9;
   if (asset) {
     const name = asset.name.trim().toLocaleLowerCase();
     for (const example of asset.examples) {
@@ -61,12 +80,12 @@ export function recommendedWeight(asset: Asset | undefined, familyWeight?: numbe
 }
 
 export function entryOf(asset: Asset, weight = DEFAULT_WEIGHT): Entry {
-  return { asset: asset.id, name: asset.name, family: asset.family, base: asset.base, triggers: asset.triggers.map((one) => one.word), weight, enabled: true, autoOff: false };
+  return { asset: asset.id, name: asset.name, family: asset.family, alsoFits: asset.also_fits, base: asset.base, triggers: activationWords(asset.triggers), weight, enabled: true, autoOff: false };
 }
 
 /** The entry with what the installed file says now; the weight and the switches stay the person's. */
 export function refreshed(entry: Entry, asset: Asset): Entry {
-  return { ...entry, name: asset.name, family: asset.family, base: asset.base, triggers: asset.triggers.map((one) => one.word) };
+  return { ...entry, name: asset.name, family: asset.family, alsoFits: asset.also_fits, base: asset.base, triggers: activationWords(asset.triggers) };
 }
 
 const WORD = String.raw`[\p{L}\p{N}_]`;
@@ -126,7 +145,7 @@ export function reconcile(entries: Entry[], model: ModelCard | undefined): { ent
   const off: Entry[] = [];
   const back: Entry[] = [];
   const next = entries.map((entry) => {
-    const stopped = stops(fitOf(model, entry.family));
+    const stopped = stops(fitOf(model, entry.family, entry.alsoFits));
     if (stopped && entry.enabled) {
       off.push(entry);
       return { ...entry, enabled: false, autoOff: true };
@@ -164,7 +183,7 @@ export type Group = { id: string; recent: boolean; folder: string; picks: Pick[]
 
 /** Each folder can have two groups so its other picks never precede compatible picks from another folder. */
 export function pickerGroups(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Group[] {
-  const picks = assets.filter((asset) => matches(asset, text)).map((asset) => ({ asset, fit: fitOf(model, asset.family) }));
+  const picks = assets.filter((asset) => matches(asset, text)).map((asset) => ({ asset, fit: fitOf(model, asset.family, asset.also_fits) }));
   const groups: Group[] = [];
   const recentPicks = recent.flatMap((id) => picks.filter((pick) => pick.fit === "ok" && pick.asset.id === id));
   if (recentPicks.length > 0) groups.push({ id: "recent", recent: true, folder: "", picks: recentPicks });

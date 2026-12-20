@@ -1,4 +1,75 @@
 {
+  "editions": {
+    "parameters": "Parámetros: {{n}} mil millones",
+    "published": "En Hugging Face desde {{date}}",
+    "weights": "Pesos SafeTensors",
+    "repository": "Archivos del autor",
+    "original": "Pesos originales",
+    "single": "Un archivo",
+    "parts": "{{n}} partes",
+    "hint": "Para entrenar y usar en otras aplicaciones. La descarga no cambia el modelo de generación.",
+    "featured": "Ajustes finos populares",
+    "downloads": "Descargas",
+    "likes": "Me gusta",
+    "changed": "Los archivos han cambiado. Revísalos antes de descargar.",
+    "only": "Solo pesos elegidos",
+    "all": "Todos los archivos de la versión",
+    "selectParts": "Seleccionar todas las partes ({{n}})"
+  },
+  "partsBrowser": {
+    "devices": "Dispositivos y memoria",
+    "mirrorHint": "Usar hf-mirror.com para archivos públicos verificados. Si falla, usar huggingface.co. Los archivos con clave se descargan del sitio original.",
+    "mirrorError": "No se pudo leer o guardar el ajuste del espejo.",
+    "title": "Componentes",
+    "search": "Buscar modelo, componente o cuantización",
+    "all": "Todos",
+    "installed": "Instalados",
+    "missing": "Sin instalar",
+    "empty": "Sin coincidencias",
+    "encoder": "Codificadores de texto",
+    "decoder": "Decodificadores y vistas previas",
+    "tools": "Análisis de imágenes",
+    "adapters": "Proyectores y tokenizadores",
+    "runtime": "Bibliotecas del sistema",
+    "other": "Otros componentes",
+    "details": "Detalles de la versión",
+    "updates": "Motores y actualizaciones",
+    "hold": "Omitir actualizaciones de esta versión",
+    "mirror": "Espejo de Hugging Face",
+    "actual": "Coste",
+    "generate": "Generar"
+  },
+  "issueForm": {
+    "bug": "Error",
+    "idea": "Sugerencia",
+    "question": "Pregunta",
+    "what": "¿Qué ha ocurrido?",
+    "steps": "Pasos para reproducirlo",
+    "expected": "¿Qué esperabas?",
+    "problem": "¿Qué quieres hacer?",
+    "proposal": "¿Cómo podría ayudarte Art Studio?",
+    "examples": "Ejemplos o capturas",
+    "ask": "Tu pregunta",
+    "version": "Versión de Art Studio",
+    "package": "Sistema y paquete",
+    "os": "Versión del sistema",
+    "gpu": "Tarjeta gráfica y controlador",
+    "model": "Modelo",
+    "log": "Registro de diagnóstico",
+    "files": "Capturas o archivos",
+    "attach": "Adjuntar registro técnico",
+    "public": "Studio Hub publicará un informe en GitHub. No incluyas claves ni datos personales.",
+    "preview": "Vista previa",
+    "send": "Enviar",
+    "github": "Abrir en GitHub",
+    "sent": "Informe creado",
+    "error": "No se pudo enviar. Puedes usar el formulario de GitHub.",
+    "rate": "Demasiados informes. Inténtalo en {{min}} min.",
+    "offline": "Modo sin conexión activado.",
+    "min": "Al menos 10 caracteres",
+    "close": "Cerrar",
+    "long": "Texto demasiado largo para el enlace. Cópialo al formulario de GitHub."
+  },
   "transfers": {
     "move": "Mover ventana",
     "empty": "No hay transferencias",
@@ -37,8 +108,8 @@
     "remove": "Quitar la imagen adjunta"
   },
   "cloudList": {
-    "loading": "Obteniendo modelos y precios…",
-    "status": "Modelos de imagen: {{total}} · Con precio fijo: {{priced}}",
+    "loading": "Cargando modelos…",
+    "status": "Modelos disponibles: {{available}} de {{total}}",
     "refresh": "Actualizar",
     "chat": "Abrir asistente",
     "error": "No se pudo actualizar el catálogo. Comprueba la conexión y la clave.",
@@ -48,17 +119,15 @@
     "noApi": "Sin esquema de imágenes síncronas",
     "vector": "Solo gráficos vectoriales",
     "noPrompt": "No admite texto",
-    "noPrice": "Sin precio verificado por imagen",
     "unsupported": "Modo no disponible",
-    "priced": "Precio por imagen disponible",
     "none": "No hay coincidencias"
   },
   "cloudApproval": {
     "title": "Generación en la nube",
-    "waiting": "Comprobando el precio antes de enviar los datos…",
-    "failed": "No se pudo verificar el precio. Revisa los ajustes y la tarifa del proveedor e inténtalo de nuevo. No se inició la generación.",
-    "expired": "El precio ha caducado. Cancela y vuelve a solicitarlo.",
-    "summary": "{{stage}} · Imágenes: {{n}} · Total: {{amount}} USD",
+    "waiting": "Preparando solicitud…",
+    "failed": "No se pudo preparar la solicitud. Revisa la conexión y los ajustes de la nube.",
+    "expired": "La confirmación caducó. Vuelve a empezar.",
+    "summary": "{{stage}} · Imágenes: {{n}}",
     "create": "Creación de imagen",
     "edit": "Edición de imagen",
     "upscale": "Ampliación",
@@ -69,10 +138,10 @@
     "mask": "máscara de selección",
     "refs": "imágenes de referencia: {{n}}",
     "share": "El proveedor recibiría: {{data}}.",
-    "pay": "Pagar {{amount}} USD",
+    "pay": "Confirmar ejecución de pago",
     "confirm": "Confirmar pago",
     "cancelled": "Generación en la nube cancelada.",
-    "previewOnly": "Solo se puede consultar el precio. El envío al proveedor no está disponible. No se realizará ningún cargo."
+    "previewOnly": "Envío no disponible. No se ha enviado nada."
   },
   "zones": {
     "short": "Zonas",
@@ -263,8 +332,8 @@
   "shell": {
     "notices": "Avisos del estudio",
     "sections": {
-      "engines": "Motores",
-      "enginesHint": "Las versiones del motor, su soporte en este equipo, retener o volver a una versión y su propia carpeta"
+      "engines": "Motores y actualizaciones",
+      "enginesHint": "Versiones, compatibilidad y actualizaciones"
     },
     "cmd": {
       "group": "Estudio",
@@ -852,6 +921,8 @@
     "size": "archivo {{size}}",
     "weight": "Peso",
     "defaultWeight": "por defecto {{value}}",
+    "applyEdit": "Aplicar para edición: {{steps}} pasos, CFG {{guidance}}",
+    "trainingTags": "Etiquetas frecuentes de entrenamiento",
     "defaultWeightHint": "El archivo no indica un peso propio, así que se usa el predeterminado. Haz clic para fijarlo.",
     "scopeLabel": "Dónde actúa el peso",
     "scope": {
@@ -1501,17 +1572,14 @@
     "mp": "{{value}} Mpx",
     "chooseModel": "Elegir un modelo",
     "cloudControls": {
-      "perImage": "{{price}} / imagen",
-      "unknown": "Precio desconocido",
       "ranking": "Clasificación semanal de imágenes · OpenRouter",
       "search": "Buscar modelo o proveedor",
       "accepts": "Admite fotos",
       "none": "No hay modelos en la nube disponibles. Revisa OpenRouter en los ajustes.",
       "editTitle": "Editar el original con OpenRouter",
       "noEdit": "No hay modelos para editar fotos en la nube. Revisa los ajustes de OpenRouter.",
-      "editHint": "Se usará la imagen original sin los cambios del lienzo. Comprueba el precio antes de enviar.",
+      "editHint": "OpenRouter recibirá la imagen original sin los cambios del lienzo.",
       "editPrompt": "¿Qué quieres cambiar en la imagen?",
-      "review": "Ver precio",
       "text": "Desde texto",
       "edit": "Editar imagen",
       "upscale": "Ampliar",
@@ -1655,6 +1723,7 @@
       "seedOtherSizeHint": "Fija la semilla de la imagen en pantalla y abre el menú de tamaño",
       "advanced": "Avanzado",
       "help": {
+        "requiredField": "Completa «{{name}}»",
         "range": "Intervalo {{min}}–{{max}}",
         "defaultValue": "Valor predeterminado {{value}}",
         "enabledWhen": "Disponible cuando {{name}} es {{value}}"
@@ -2005,6 +2074,15 @@
     "advancedGroup": "Más ajustes"
   },
   "scenarios": {
+    "editor": {
+      "edit": "Editar pasos",
+      "stepLabel": "Nombre del paso",
+      "moveUp": "Subir",
+      "moveDown": "Bajar",
+      "invalid": "Revisa los nombres y el orden de los pasos.",
+      "reviewConflict": "Revisar cambios",
+      "save": "Guardar pasos"
+    },
     "rename": "Cambiar nombre",
     "renameSave": "Guardar nombre",
     "renameSaving": "Guardando nombre…",
@@ -2342,6 +2420,8 @@
       "repeatFailed": "No se pudo leer el registro de la imagen, así que no se pueden repetir sus ajustes. Vuelve a abrir la imagen."
     },
     "compare": {
+      "currentFacts": "A · Imagen actual",
+      "otherFacts": "B · Imagen de comparación",
       "steps": "Comparar fotogramas",
       "step": "Fotograma {{step}}",
       "archive": "Biblioteca",
@@ -2415,13 +2495,13 @@
     },
     "sections": {
       "models": "Hardware y componentes",
-      "modelsHint": "GPU, memoria, motores y componentes auxiliares",
+      "modelsHint": "Tarjeta gráfica, memoria y componentes",
       "cloud": "Nube",
-      "cloudHint": "La clave de OpenRouter para motores en la nube",
+      "cloudHint": "Clave de OpenRouter, modelos y procesamiento",
       "quality": "Diagnóstico",
       "qualityHint": "Estado del sistema, registros y paquete de informe de error",
       "network": "Red",
-      "networkHint": "Proxy para descargar modelos y para la nube",
+      "networkHint": "Modo sin conexión, espejo de Hugging Face, velocidad y proxy",
       "interface": "Idioma y aspecto",
       "library": "Biblioteca",
       "libraryHint": "Miniaturas, formato de los originales, evaluación de imágenes y vistas previas",
@@ -2463,6 +2543,7 @@
       "limitOff": "Sin límite",
       "idle": "Descargar un modelo inactivo tras",
       "idleHint": "La tarjeta queda libre para juegos y otros programas mientras la ventana sigue abierta.",
+      "idleQueue": "Cuando la cola esté vacía",
       "idleNever": "Nunca",
       "minutes_one": "{{count}} minuto",
       "minutes_many": "{{count}} de minutos",
@@ -2547,17 +2628,6 @@
       "restart": "Reinicia el estudio para aplicar el cambio.",
       "read": "No se pudo consultar el dispositivo de selección.",
       "write": "No se pudo guardar el cambio. Vuelve a elegir un dispositivo."
-    },
-    "estimate": {
-      "title": "Coste estimado en la nube",
-      "model": "Modelo",
-      "count": "Imágenes",
-      "range": "Indica de 1 a 256 imágenes.",
-      "unknown": "Este modelo no tiene una tarifa verificada.",
-      "hint": "Precios del catálogo local para generar a partir de texto con los ajustes predeterminados. No se envían solicitudes ni se realizan pagos.",
-      "missing": "El perfil no tiene catálogo local de modelos en la nube. La clave API no incluye las tarifas.",
-      "empty": "No hay modelos de texto a imagen en el catálogo.",
-      "failed": "No se pudieron leer los precios locales."
     },
     "engineTab": "Motor",
     "redownload": "Re-descargar",
@@ -4082,6 +4152,8 @@
     "nothingFor": "Nada para «{{word}}».",
     "resetFilters": "Restablecer los filtros",
     "forChosen": "Para {{name}}",
+    "byName": "Por nombre: {{name}}",
+    "byNameHint": "El sitio no tiene un filtro para esta base. Comprueba la compatibilidad de los resultados.",
     "forChosenHint": "Solo lo que sirve para el modelo elegido en la pantalla Crear",
     "hide": {
       "label": "Ocultar",

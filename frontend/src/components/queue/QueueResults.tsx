@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Check, Copy, ImageOff } from "lucide-react";
-import { art, type Work } from "../../lib/art";
+import { art, type Operation, type Work } from "../../lib/art";
 import { loadRuns } from "../../lib/runJournal";
 import { appliedRows } from "../viewer/viewerLogic";
 import { useQueue } from "./queueStore";
@@ -145,7 +145,10 @@ function QueueFacts({ row, picture }: { row: QueueRow; picture?: Picture }) {
     {id && !work && <span role="status" className="qu-line">{t(work === null ? "queue.resultGone" : "queue.loading")}</span>}
     {prompt && <p dir="auto">{prompt}</p>}
     {recipe?.negative && <p dir="auto">− {recipe.negative}</p>}
-    <dl>{keys.map(key => <div key={key}><dt>{t(labels[key])}</dt><dd>{fields.get(key)}</dd></div>)}</dl>
+    <dl>
+      <div><dt>{t("create.search.group.operation")}</dt><dd>{t(`queue.operation.${row.operation as Operation}`)}</dd></div>
+      {keys.map(key => <div key={key}><dt>{t(labels[key])}</dt><dd>{fields.get(key)}</dd></div>)}
+    </dl>
     <div className="qu-copy">
       {prompt && <CopyField label={t("queue.copyPrompt")} value={prompt} />}
       {seed != null && <CopyField label={t("queue.copySeed")} value={String(seed)} />}

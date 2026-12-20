@@ -1,9 +1,14 @@
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File};
+#[cfg(test)]
+use std::fs::Metadata;
+#[cfg(any(test, windows))]
+use std::fs::OpenOptions;
 use std::io::{ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 
 use super::{Library, LibraryError, ThumbPrune, io};
@@ -21,10 +26,12 @@ impl Library {
         self.thumb_lock.lock().map_err(|error| io(&self.data, error))
     }
 
+    #[cfg(test)]
     pub(crate) fn thumb(&self, id: &str, width: u32) -> Result<PathBuf, LibraryError> {
         self.thumb_with_snapshot_hook(id, width, || {})
     }
 
+    #[cfg(test)]
     fn thumb_with_snapshot_hook(
         &self,
         id: &str,
@@ -141,6 +148,7 @@ impl Library {
         Ok(parent)
     }
 
+    #[cfg(test)]
     fn thumb_dir_exists(&self, dir: &Path) -> Result<bool, LibraryError> {
         let cache = self.data.join("cache");
         for path in [self.data.as_path(), &cache, dir] {
@@ -697,6 +705,7 @@ fn source_signature(path: &Path) -> Result<(u64, SystemTime), LibraryError> {
     Ok((metadata.len(), modified))
 }
 
+#[cfg(test)]
 fn thumb_name(id: &str, width: u32, source: &Path, length: u64, modified: SystemTime, bytes: &[u8]) -> String {
     let nanos = match modified.duration_since(UNIX_EPOCH) {
         Ok(after) => after.as_nanos() as i128,
@@ -731,6 +740,7 @@ fn thumb_owner(name: &str) -> Option<&str> {
     fields.next().is_none().then_some(id)
 }
 
+#[cfg(test)]
 fn cache_metadata(path: &Path) -> Result<Option<Metadata>, LibraryError> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => Ok(Some(metadata)),
@@ -739,18 +749,19 @@ fn cache_metadata(path: &Path) -> Result<Option<Metadata>, LibraryError> {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 fn is_link(metadata: &Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), test))]
 fn is_link(metadata: &Metadata) -> bool {
     metadata.file_type().is_symlink()
 }
 
+#[cfg(test)]
 fn touch_thumb(
     path: &Path,
     validate_source: impl FnOnce() -> Result<(), LibraryError>,

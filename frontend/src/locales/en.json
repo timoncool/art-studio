@@ -1,4 +1,75 @@
 {
+  "editions": {
+    "parameters": "Parameters: {{n}}B",
+    "published": "On Hugging Face since {{date}}",
+    "weights": "SafeTensors weights",
+    "repository": "All files by the author",
+    "original": "Original",
+    "single": "Single file",
+    "parts": "{{n}} parts",
+    "hint": "For training and other apps. Downloading does not change your generation model.",
+    "featured": "Popular fine-tunes",
+    "downloads": "Downloads",
+    "likes": "Likes",
+    "changed": "Files have changed. Check them before downloading.",
+    "only": "Selected weights only",
+    "all": "All version files",
+    "selectParts": "Select all parts ({{n}})"
+  },
+  "partsBrowser": {
+    "devices": "Devices and memory",
+    "mirrorHint": "Use hf-mirror.com for verified public files. Fall back to huggingface.co if unavailable. Authenticated files always use the original site.",
+    "mirrorError": "Could not read or save the mirror setting.",
+    "title": "Components",
+    "search": "Search models, components or quants",
+    "all": "All",
+    "installed": "Installed",
+    "missing": "Not installed",
+    "empty": "No matching components",
+    "encoder": "Text encoders",
+    "decoder": "Decoders and previews",
+    "tools": "Image analysis",
+    "adapters": "Projectors and tokenizers",
+    "runtime": "Runtime libraries",
+    "other": "Other components",
+    "details": "Build details",
+    "updates": "Engines and updates",
+    "hold": "Skip updates for this build",
+    "mirror": "Hugging Face mirror",
+    "actual": "Cost",
+    "generate": "Generate"
+  },
+  "issueForm": {
+    "bug": "Bug",
+    "idea": "Idea",
+    "question": "Question",
+    "what": "What happened?",
+    "steps": "Steps to reproduce",
+    "expected": "What did you expect?",
+    "problem": "What do you want to do?",
+    "proposal": "How could Art Studio help?",
+    "examples": "Examples or screenshots",
+    "ask": "Your question",
+    "version": "Art Studio version",
+    "package": "System and package",
+    "os": "System version",
+    "gpu": "Graphics card and driver",
+    "model": "Model",
+    "log": "Diagnostic log",
+    "files": "Screenshots or attachments",
+    "attach": "Attach technical log",
+    "public": "This creates a public GitHub issue via Studio Hub. Do not include keys or private information.",
+    "preview": "Preview report",
+    "send": "Send",
+    "github": "Open on GitHub",
+    "sent": "Issue created",
+    "error": "Could not submit. You can open the GitHub form instead.",
+    "rate": "Too many reports. Try again in {{min}} min.",
+    "offline": "Offline mode is on.",
+    "min": "At least 10 characters",
+    "close": "Close",
+    "long": "Your text is too long for a GitHub link. Copy it into the form."
+  },
   "transfers": {
     "move": "Move window",
     "empty": "No transfers yet",
@@ -37,8 +108,8 @@
     "remove": "Remove attached image"
   },
   "cloudList": {
-    "loading": "Fetching models and pricing…",
-    "status": "Image models: {{total}} · Fixed prices: {{priced}}",
+    "loading": "Loading models…",
+    "status": "Available models: {{available}} of {{total}}",
     "refresh": "Refresh",
     "chat": "Open assistant",
     "error": "Catalog refresh failed. Check your connection and key.",
@@ -48,17 +119,15 @@
     "noApi": "No synchronous image API schema",
     "vector": "Vector output only",
     "noPrompt": "No text prompt input",
-    "noPrice": "No verified price per image",
     "unsupported": "Mode unavailable",
-    "priced": "Price per image available",
     "none": "No matching models"
   },
   "cloudApproval": {
     "title": "Cloud generation",
-    "waiting": "Checking the price before sending anything…",
-    "failed": "The price could not be verified. Check the provider and its pricing, then try again. No image was requested.",
-    "expired": "The price has expired. Cancel and request a new price.",
-    "summary": "{{stage}} · Images: {{n}} · Total: USD {{amount}}",
+    "waiting": "Preparing request…",
+    "failed": "Could not prepare this request. Check connectivity and cloud settings.",
+    "expired": "Confirmation expired. Start again.",
+    "summary": "{{stage}} · Images: {{n}}",
     "create": "Create image",
     "edit": "Edit image",
     "upscale": "Enlarge image",
@@ -69,10 +138,10 @@
     "mask": "selection mask",
     "refs": "reference images: {{n}}",
     "share": "The provider would receive: {{data}}.",
-    "pay": "Pay USD {{amount}}",
+    "pay": "Confirm paid run",
     "confirm": "Confirm payment",
     "cancelled": "Cloud generation cancelled.",
-    "previewOnly": "Price preview only. Sending to this provider is unavailable. Nothing will be charged."
+    "previewOnly": "Submission is unavailable. Nothing was sent."
   },
   "zones": {
     "short": "Zones",
@@ -263,8 +332,8 @@
   "shell": {
     "notices": "Notices of the studio",
     "sections": {
-      "engines": "Engines",
-      "enginesHint": "The engine builds, their support on this computer, holding and going back to a build, and your own folder"
+      "engines": "Engines and updates",
+      "enginesHint": "Engine versions, compatibility and updates"
     },
     "cmd": {
       "group": "Studio",
@@ -850,6 +919,8 @@
     "size": "file {{size}}",
     "weight": "Weight",
     "defaultWeight": "default {{value}}",
+    "applyEdit": "Apply edit settings: {{steps}} steps, CFG {{guidance}}",
+    "trainingTags": "Frequent training tags",
     "defaultWeightHint": "The file names no weight of its own, so the default is used. Click to set it.",
     "scopeLabel": "Where the weight acts",
     "scope": {
@@ -1494,17 +1565,14 @@
     "mp": "{{value}} MP",
     "chooseModel": "Choose a model",
     "cloudControls": {
-      "perImage": "{{price}} / image",
-      "unknown": "Price unknown",
       "ranking": "Weekly image ranking · OpenRouter",
       "search": "Find a model or provider",
       "accepts": "Accepts images",
       "none": "No available cloud models. Check OpenRouter in Settings.",
       "editTitle": "Edit original with OpenRouter",
       "noEdit": "No cloud editor accepts this image. Check OpenRouter in Settings.",
-      "editHint": "Only the original image is used, without canvas changes. Review the price before sending.",
+      "editHint": "OpenRouter receives the original image without canvas changes.",
       "editPrompt": "What should change in the image?",
-      "review": "Check price",
       "text": "From text",
       "edit": "Edit image",
       "upscale": "Upscale",
@@ -1648,6 +1716,7 @@
       "seedOtherSizeHint": "Locks the seed of the picture on screen and opens the size menu",
       "advanced": "Advanced",
       "help": {
+        "requiredField": "Required: {{name}}",
         "range": "Range {{min}}–{{max}}",
         "defaultValue": "Default {{value}}",
         "enabledWhen": "Available when {{name}} is {{value}}"
@@ -1991,6 +2060,15 @@
     "advancedGroup": "More settings"
   },
   "scenarios": {
+    "editor": {
+      "edit": "Edit steps",
+      "stepLabel": "Step name",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "invalid": "Check the step names and order.",
+      "reviewConflict": "Review changes",
+      "save": "Save steps"
+    },
     "rename": "Rename",
     "renameSave": "Save name",
     "renameSaving": "Saving name…",
@@ -2327,6 +2405,8 @@
       "repeatFailed": "The record of the picture could not be read, so its settings cannot be repeated. Reopen the picture."
     },
     "compare": {
+      "currentFacts": "A · Current image",
+      "otherFacts": "B · Comparison image",
       "steps": "Compare preview frames",
       "step": "Frame {{step}}",
       "archive": "Library",
@@ -2400,13 +2480,13 @@
     },
     "sections": {
       "models": "Hardware",
-      "modelsHint": "GPU, memory, engines and supporting components",
+      "modelsHint": "Graphics card, RAM and model components",
       "cloud": "Cloud",
-      "cloudHint": "The OpenRouter key for cloud engines",
+      "cloudHint": "OpenRouter key, models and processing location",
       "quality": "Diagnostics",
       "qualityHint": "System state, logs and a bug-report pack",
       "network": "Network",
-      "networkHint": "Proxy for model downloads and the cloud",
+      "networkHint": "Offline mode, Hugging Face mirror, speed and proxy",
       "interface": "Language and look",
       "library": "Library",
       "libraryHint": "Thumbnails, original file format, image analysis and generation previews",
@@ -2448,6 +2528,7 @@
       "limitOff": "No limit",
       "idle": "Unload an idle model after",
       "idleHint": "The card is then free for games and other programs while the window stays open.",
+      "idleQueue": "When the queue is empty",
       "idleNever": "Never",
       "minutes_one": "{{count}} minute",
       "minutes_other": "{{count}} minutes",
@@ -2530,17 +2611,6 @@
       "restart": "Restart the studio to apply your choice.",
       "read": "Could not read the selection device.",
       "write": "Could not save the setting. Select a device again."
-    },
-    "estimate": {
-      "title": "Cloud cost estimate",
-      "model": "Model",
-      "count": "Images",
-      "range": "Enter 1–256 images.",
-      "unknown": "No verified price for this model.",
-      "hint": "Local catalogue rates for text-to-image at default settings. No request or payment is made.",
-      "missing": "This profile has no local cloud catalogue. An API key alone does not provide rates.",
-      "empty": "The catalogue has no text-to-image models.",
-      "failed": "Could not read local prices."
     },
     "engineTab": "Engine",
     "redownload": "Re-download",
@@ -4057,6 +4127,8 @@
     "nothingFor": "Nothing for “{{word}}”.",
     "resetFilters": "Reset the filters",
     "forChosen": "For {{name}}",
+    "byName": "By name: {{name}}",
+    "byNameHint": "The site has no filter for this base. Check compatibility in the results.",
     "forChosenHint": "Only what suits the model chosen on the Create screen",
     "hide": {
       "label": "Hide",

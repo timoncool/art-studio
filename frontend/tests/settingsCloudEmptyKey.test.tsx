@@ -73,19 +73,18 @@ it("refuses to check an empty OpenRouter key and only reads local settings on op
     if (!check) throw new Error("Missing key check button");
     expect(check.disabled).toBe(true);
     await act(async () => check.click());
-    expect(dialog.textContent).toContain(en.settings.estimate.missing);
+    expect(fetchRequest.mock.calls.some(([url]) => url === estimatesUrl)).toBe(false);
     expect(fetchRequest.mock.calls).toEqual([
       [settingsUrl, { headers: expect.any(Headers) }],
       [policyUrl, { headers: expect.any(Headers) }],
       [engineUrl, { headers: expect.any(Headers) }],
-      [estimatesUrl, { headers: expect.any(Headers) }],
     ]);
 
     const done = Array.from(dialog.querySelectorAll("button")).find((button) => button.textContent === en.prefs.done);
     if (!done) throw new Error("Missing settings Done button");
     await act(async () => done.click());
     expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(fetchRequest).toHaveBeenCalledTimes(4);
+    expect(fetchRequest).toHaveBeenCalledTimes(3);
   } finally {
     act(() => root.unmount());
     host.remove();

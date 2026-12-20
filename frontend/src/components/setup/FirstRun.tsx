@@ -1,3 +1,4 @@
+import HfMirror from "./HfMirror";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, KeyRound, Loader2, RefreshCw } from "lucide-react";
@@ -223,6 +224,7 @@ export default function FirstRun() {
           <span>{t("firstRun.lowMemory")}<span className="block text-[12px] text-[var(--color-muted)]">{t("firstRun.lowMemoryHint")}</span></span>
         </label>
       )}
+      {mode !== "cloud" && <HfMirror disabled={busy} />}
       <section aria-label={t("firstRun.setsTitle")}>
         <div className="text-[13px] font-semibold">{t("firstRun.setsTitle")}</div>
         <ul className="mt-2 space-y-1.5">

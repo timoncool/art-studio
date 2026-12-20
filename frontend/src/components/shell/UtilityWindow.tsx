@@ -56,7 +56,9 @@ export default function UtilityWindow({ id, title, width, anchor, close, childre
     close();
     anchor.current?.focus({ preventScroll: true });
   };
-  useEscapeLayer(dismiss, true, false, root);
+  // This is a non-modal tool. A modal scope would never match topModal(),
+  // leaving Escape inert even while focus is inside the tool.
+  useEscapeLayer(dismiss, true, false);
   return createPortal(<section id={id} ref={root} tabIndex={-1} className="cr-float utility-window" role="dialog"
     aria-label={title} style={{ left: x, top: y, width: w, maxHeight: Math.max(80, bounds.h - 12) }}>
     <div className="utility-head">

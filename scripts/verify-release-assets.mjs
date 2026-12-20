@@ -15,7 +15,8 @@ const components = [
 ];
 
 const usage = [
-  'Usage: node scripts/verify-release-assets.mjs (--check | --write-checksums) --staging <dir> --version <version> --component-inventory <json>',
+  'Usage: node scripts/verify-release-assets.mjs (--check | --write-checksums) --staging <dir> --version <version> (--studio-only | --component-inventory <json>)',
+  'Use --studio-only for the seven desktop files alone. Do not mix it with separate component archives.',
   'Stage files directly in <dir>. List each built archive in the inventory object using keys component/platform.',
   '  art-trainer-cpu and art-plugin-animation: windows-x86_64, linux-x86_64, macos-aarch64',
   '  art-trainer-cuda: windows-x86_64 and linux-x86_64; art-trainer-mlx: macos-aarch64',
@@ -46,6 +47,12 @@ function selectAssets(names, version, inventory) {
     name.endsWith('_' + version + '_amd64.AppImage') || name === 'Art-Studio-' + version + '-linux-x86_64-experimental.AppImage');
   const dmg = select('macOS Apple Silicon DMG', (name) => name.endsWith('_' + version + '_aarch64.dmg'));
   const updater = select('latest.json', (name) => name === 'latest.json');
+  if (inventory === undefined) {
+    const desktop = [installer, signature, portable, deb, appimage, dmg, updater].sort();
+    const unexpected = names.filter((name) => name !== sumsName && !desktop.includes(name));
+    if (unexpected.length) throw new Error('Unexpected files in studio-only staging: ' + unexpected.join(', '));
+    return { installer, signature, portable, updater, names: desktop };
+  }
   const slots = components.map(([component, platform]) => component + '/' + platform);
   if (!inventory || Array.isArray(inventory) || typeof inventory !== 'object' ||
       Object.keys(inventory).some((slot) => !slots.includes(slot))) {
@@ -128,6 +135,7 @@ async function main() {
       staging: { type: 'string' },
       version: { type: 'string' },
       'component-inventory': { type: 'string' },
+      'studio-only': { type: 'boolean' },
       help: { type: 'boolean' },
     },
   });
@@ -137,13 +145,15 @@ async function main() {
   }
 
   const { check, 'write-checksums': write, staging, version, 'component-inventory': inventory } = values;
-  if (Boolean(check) === Boolean(write) || !staging || !version || !inventory ||
+  if (Boolean(check) === Boolean(write) || !staging || !version ||
+      Boolean(values['studio-only']) === Boolean(inventory) ||
       !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version)) {
     throw new Error(usage);
   }
 
   const directory = resolve(staging);
-  const assets = selectAssets(await readdir(directory), version, JSON.parse(await readFile(inventory, 'utf8')));
+  const manifest = values['studio-only'] ? undefined : JSON.parse(await readFile(inventory, 'utf8'));
+  const assets = selectAssets(await readdir(directory), version, manifest);
   for (const name of assets.names) {
     if (/[\r\n\\]/.test(name)) throw new Error('Unsupported checksum filename: ' + JSON.stringify(name));
     const stat = await lstat(join(directory, name));

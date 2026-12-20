@@ -5,12 +5,20 @@ import { useCreate } from "../src/components/create/createStore";
 import { useAssets } from "../src/components/models/assetsStore";
 import { FiltersMenu, PresetsMenu } from "../src/components/models/FilterMenus";
 import { filterCount } from "../src/components/models/filterCount";
-import { filtersFor } from "../src/components/models/modelsLogic";
+import { filtersFor, toggleFamily } from "../src/components/models/modelsLogic";
 import ModelsScreen from "../src/components/models/ModelsScreen";
 import { useModels } from "../src/components/models/modelsStore";
 import type { ModelCard } from "../src/lib/art";
 import type { SourceInfo } from "../src/lib/catalog";
 import i18n from "../src/lib/i18n";
+
+it("keeps name-only Civitai searches separate from exact bases", () => {
+  const site = { many_families: true, sorts: ["downloads"] as SourceInfo["sorts"], name_only_families: ["p-h3-image", "iris"] };
+  expect(filtersFor(site, ["iris", "krea", "p-h3-image"]).families).toEqual(["krea"]);
+  expect(toggleFamily(site, ["krea"], "p-h3-image")).toEqual(["p-h3-image"]);
+  expect(toggleFamily(site, ["p-h3-image"], "krea")).toEqual(["krea"]);
+  expect(toggleFamily(site, ["p-h3-image"], "p-h3-image")).toEqual([]);
+});
 
 const off = { installed: false, early: false, paid: false, banned: false };
 const initial = useModels.getInitialState();
@@ -156,6 +164,9 @@ it("keeps primary controls outside the scrolling base chips", async () => {
   expect(familyChips.map((chip) => chip.textContent)).toEqual([
     i18n.t("models.forChosen", { name: model.name }),
   ]);
+  await act(async () => familyChips[0].click());
+  expect(bases.querySelectorAll("button.md-pick.on")).toHaveLength(1);
+  await act(async () => familyChips[0].click());
   const lora = [...kind.querySelectorAll("button")].find((button) => button.textContent === i18n.t("models.kinds.lora"))!;
   await act(async () => lora.click());
   expect(lora.getAttribute("aria-pressed")).toBe("true");

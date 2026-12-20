@@ -142,7 +142,7 @@ pub(crate) mod testing {
 
     pub(crate) fn pair() -> &'static minisign::KeyPair {
         static PAIR: OnceLock<minisign::KeyPair> = OnceLock::new();
-        PAIR.get_or_init(|| minisign::KeyPair::generate_unencrypted_keypair().expect("a test key"))
+        PAIR.get_or_init(|| minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).expect("a test key"))
     }
 
     /// The signature of `text` as `tauri signer sign` writes it.
@@ -208,7 +208,7 @@ mod tests {
         use base64::Engine;
 
         let package = b"package";
-        let key = minisign::KeyPair::generate_unencrypted_keypair().expect("an untrusted test key");
+        let key = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).expect("an untrusted test key");
         let signature = minisign::sign(Some(&key.pk), &key.sk, &package[..], None, None).expect("signed");
         let signature = base64::engine::general_purpose::STANDARD.encode(signature.into_string());
         let refusal = check_package_bytes(&package[..], package.len() as u64, &sha256(package), signature.as_bytes())

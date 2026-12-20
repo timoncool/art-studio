@@ -895,7 +895,7 @@ fn a_catalogue_without_the_program_s_signature_is_never_taken() {
     let tampered = |url: &str| if url.ends_with(".sig") { Ok(signature.clone()) } else { Ok(changed.clone()) };
     assert_eq!(store.refresh(&["https://host.example/components.json".to_string()], false, &tampered).unwrap_err().code, "signature_mismatch");
     // another key's signature
-    let other = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let other = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let foreign = {
         use base64::Engine;
         let signed = minisign::sign(Some(&other.pk), &other.sk, std::io::Cursor::new(next.as_bytes()), None, None).unwrap();

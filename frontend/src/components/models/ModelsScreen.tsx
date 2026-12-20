@@ -227,6 +227,7 @@ export default function ModelsScreen() {
   const isBanned = (card: Pick<Card, "source" | "author">) => !!card.author && banned.includes(authorKey(card.source, card.author));
   const offered = useMemo(() => offeredFamilies(families, hiddenBases), [families, hiddenBases]);
   const chosenFamily = chosenSet && offered.some((family) => family.id === chosenSet.family) ? chosenSet.family : null;
+  const chosenByName = !!chosenFamily && source?.name_only_families?.includes(chosenFamily);
   const onlyChosen = !!chosenFamily && !!filters && filters.families.length === 1 && filters.families[0] === chosenFamily;
   const version = entry?.versions.find((one) => one.id === versionId);
   const fileToGet = opened && version ? primaryFile(version.files.filter((file) => !file.installed)) : null;
@@ -337,12 +338,12 @@ export default function ModelsScreen() {
                     onClick={() => act.toggleFamily("ideogram4-6")}>{t("studioTools.ideogramPreview")}</button>
                 )}
                 {chosenFamily && chosenSet && (
-                  <button type="button" className={`md-pick${onlyChosen ? " on" : ""}`} aria-pressed={onlyChosen} title={t("models.forChosenHint")} onClick={() => (onlyChosen ? act.anyBase() : act.onlyBase(chosenFamily))}>
-                    {t("models.forChosen", { name: chosenSet.name })}
+                  <button type="button" className={`md-pick${onlyChosen ? " on" : ""}`} aria-pressed={onlyChosen} title={t(chosenByName ? "models.byNameHint" : "models.forChosenHint")} onClick={() => (onlyChosen ? act.anyBase() : act.onlyBase(chosenFamily))}>
+                    {t(chosenByName ? "models.byName" : "models.forChosen", { name: chosenSet.name })}
                   </button>
                 )}
-                {filters.families.length > 0 && offered.filter((family) => filters.families.includes(family.id)).map((family) => (
-                  <button key={family.id} type="button" className="md-pick on" aria-pressed={true} onClick={() => act.toggleFamily(family.id)}>{family.name}</button>
+                {filters.families.length > 0 && offered.filter((family) => !(onlyChosen && family.id === chosenFamily) && filters.families.includes(family.id)).map((family) => (
+                  <button key={family.id} type="button" className="md-pick on" aria-pressed={true} onClick={() => act.toggleFamily(family.id)}>{source.name_only_families?.includes(family.id) ? t("models.byName", { name: family.name }) : family.name}</button>
                 ))}
               </div>
             )}

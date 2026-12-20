@@ -24,13 +24,13 @@ export type SettingsPanes = { models: ReactNode; cloud: ReactNode; network: Reac
 
 const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
   { id: "models", icon: Boxes },
+  { id: "engines", icon: Cpu },
   { id: "cloud", icon: Cloud },
   { id: "network", icon: Globe },
-  { id: "engines", icon: Cpu },
-  { id: "interface", icon: Languages },
   { id: "library", icon: Library },
   { id: "detectors", icon: ScanEye },
   { id: "voice", icon: Mic },
+  { id: "interface", icon: Languages },
   { id: "keys", icon: Keyboard },
   { id: "agent", icon: Plug },
   { id: "privacy", icon: BarChart3 },
@@ -107,11 +107,11 @@ export default function SettingsModal({ target, request, panes, managePartFocus 
       <div ref={attachDialog} role="dialog" aria-modal="true" aria-labelledby={titleId}
         tabIndex={-1}
         className="w-[min(94vw,900px)] h-[min(88vh,760px)] flex rounded-xl glass-panel anim-pop overflow-hidden" onClick={(e) => e.stopPropagation()}>
-        <nav aria-label={t("prefs.title")} className="hidden sm:flex w-56 shrink-0 flex-col gap-1 border-r border-[var(--color-border)] p-3 overflow-y-auto">
+        <nav aria-label={t("prefs.title")} className="hidden sm:flex w-56 shrink-0 flex-col gap-0.5 border-r border-[var(--color-border)] p-3 overflow-y-auto">
           <h2 className="px-2 pt-1 pb-2 font-semibold">{t("prefs.title")}</h2>
           {available.map(({ id, icon: Icon }) => (
             <button key={id} type="button" onClick={() => choose(id)} aria-current={section === id ? "page" : undefined} title={t(LABEL[id][1])}
-              className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${section === id ? "bg-[var(--color-surface-2)] text-[var(--color-text)] shadow-[inset_2px_0_0_var(--color-accent)]" : "text-[var(--color-muted)] hover:bg-[var(--color-surface-2)]/60 hover:text-[var(--color-text)]"}`}>
+              className={`${["library", "interface", "privacy"].includes(id) ? "mt-2" : ""} flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors ${section === id ? "bg-[var(--color-surface-2)] text-[var(--color-text)] shadow-[inset_2px_0_0_var(--color-accent)]" : "text-[var(--color-muted)] hover:bg-[var(--color-surface-2)]/60 hover:text-[var(--color-text)]"}`}>
               <Icon size={15} className={`mt-0.5 shrink-0 ${section === id ? "text-[var(--color-accent)]" : ""}`} />
               <span className="min-w-0 text-[13px] font-medium">{t(LABEL[id][0])}</span>
             </button>

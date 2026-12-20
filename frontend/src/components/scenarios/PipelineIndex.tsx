@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronRight, Pencil, Plus } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import { useProjects } from "../projects/projectStore";
-import PipelineEditor, { type PipelineTranslation } from "./PipelineEditor";
+import PipelineEditor from "./PipelineEditor";
 import { createPipelineDraft, getPipeline, listPipelines, renamePipeline, type Pipeline } from "./pipelineClient";
 
 type ReadResult<T> = { status: "loading" | "failed" } | { status: "ready"; value: T };
@@ -29,7 +29,7 @@ function compareRegistryOrder(a: Pipeline, b: Pipeline): number {
 }
 
 export default function PipelineIndex() {
-  const { t } = useTranslation() as { t: PipelineTranslation };
+  const { t } = useTranslation();
   const [list, setList] = useState<ReadResult<Pipeline[]>>({ status: "loading" });
   const [listAttempt, setListAttempt] = useState(0);
   const [selected, setSelected] = useState<{ pipeline: Pipeline; needsRead: boolean } | null>(null);

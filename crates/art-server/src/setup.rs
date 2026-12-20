@@ -2109,6 +2109,18 @@ fn fetch_planned(
     }
 }
 
+// Only public, hash-verified Hub artifacts may go through the optional mirror.
+// Keep the canonical URL in the manifest, cache keys and install records.
+fn hf_mirror_url(file: Wanted<'_>) -> Option<String> {
+    let path = file.url.strip_prefix("https://huggingface.co/")?;
+    if file.bearer.is_some() || path.contains(['?', '#']) || !path.contains("/resolve/")
+        || !file.sha256.is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return None;
+    }
+    Some(format!("https://hf-mirror.com/{path}"))
+}
+
 /// Downloads, verifies and publishes the planned files; `part_ids[ci]` names a part in the progress. Answers
 /// the SHA-256 of every file, in the order planned.
 fn fetch_planned_run(
@@ -2149,16 +2161,29 @@ fn fetch_planned_run(
     let ncomp = part_ids.len();
     let comp_done: Vec<Arc<AtomicU64>> = (0..ncomp).map(|_| Arc::new(AtomicU64::new(0))).collect();
     let mut comp_total = vec![0u64; ncomp];
+    let use_mirror = crate::engines::selection::load_selection(&models_root)["huggingface_mirror"] == "on";
+    let mirrors: Vec<_> = planned.iter().map(|p| if use_mirror { hf_mirror_url(p.f) } else { None }).collect();
     let mut tasks: Vec<Task> = Vec::new();
     let mut open_files: Vec<Arc<File>> = Vec::new(); // держим хендлы живыми до конца пула
-    for p in planned {
+    for (p, mirror) in planned.iter().zip(&mirrors) {
         if cancel() {
             return Err(cancelled());
         }
         if let Some(parent) = p.part.parent() {
             std::fs::create_dir_all(parent).map_err(|e| DlError::new("io", t!("setup-create", path = parent.display().to_string(), error = e.to_string())))?;
         }
-        let (total, ranged) = probe(agent, p.f.url, p.f.bearer, cancel)?;
+        let candidate = mirror.as_deref().and_then(|url| {
+            let (size, ranged) = probe_once(agent, url, None, cancel).ok()?;
+            (size > 0 && p.f.size.is_none_or(|want| size == want)).then_some((url, size, ranged))
+        });
+        let (url, total, ranged) = match candidate {
+            Some(hit) => hit,
+            None if cancel() => return Err(cancelled()),
+            None => {
+                let (size, ranged) = probe(agent, p.f.url, p.f.bearer, cancel)?;
+                (p.f.url, size, ranged)
+            }
+        };
         if let Some(want) = p.f.size.filter(|want| total != 0 && total != *want) {
             return Err(DlError::new(
                 "size_mismatch",
@@ -2167,7 +2192,7 @@ fn fetch_planned_run(
         }
         comp_total[p.ci] += p.f.size.unwrap_or(total);
         if !(ranged && total > 0) {
-            tasks.push(Task::Whole { url: p.f.url, bearer: p.f.bearer, dest: p.part.clone(), ci: p.ci,
+            tasks.push(Task::Whole { url, bearer: p.f.bearer, dest: p.part.clone(), ci: p.ci,
             });
             continue;
         }
@@ -2206,7 +2231,7 @@ fn fetch_planned_run(
             if completed.contains(&start) {
                 comp_done[p.ci].fetch_add(end - start + 1, Ordering::Relaxed);
             } else {
-                tasks.push(Task::Range { file: file.clone(), url: p.f.url, bearer: p.f.bearer, start, end, ci: p.ci, done: done.clone(),
+                tasks.push(Task::Range { file: file.clone(), url, bearer: p.f.bearer, start, end, ci: p.ci, done: done.clone(),
                 });
             }
             start += CHUNK;
@@ -2600,6 +2625,22 @@ fn retire(root: &Path, retired: &[&str]) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn hf_mirror_is_limited_to_verified_public_hub_files() {
+        let mut f = Wanted { url: "https://huggingface.co/org/repo/resolve/abc/file", dest_rel: "models/file",
+            size: Some(7), sha256: Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            extract: Extract::None, bearer: None, pinned: None };
+        assert_eq!(hf_mirror_url(f).as_deref(), Some("https://hf-mirror.com/org/repo/resolve/abc/file"));
+        f.bearer = Some("key");
+        assert!(hf_mirror_url(f).is_none());
+        f.bearer = None;
+        assert!(hf_mirror_url(Wanted { sha256: None, ..f }).is_none());
+        for url in ["https://huggingface.co.evil/org/r/resolve/x/y", "https://huggingface.co/r/resolve/x/y?token=a",
+                    "https://huggingface.co/api/models/org/repo"] {
+            assert!(hf_mirror_url(Wanted { url, ..f }).is_none());
+        }
+    }
 
     #[test]
     fn completion_and_removal_hooks_keep_the_component_claimed() {

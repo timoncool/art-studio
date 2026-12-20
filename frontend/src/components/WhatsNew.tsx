@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Sparkles, X, ExternalLink } from "lucide-react";
+import { Newspaper, X, ExternalLink } from "lucide-react";
 import { StudioIssue } from "./StudioIssue";
 import newsData from "../data/news.json";
 import { HUB_GRADIENTS, HUB_TEXT, hubMediaUrl, hubText, openHubTarget, reportNotice, useHubState, type HubButton, type HubState } from "../lib/studioHub";
@@ -271,7 +271,7 @@ function WhatsNewModal({ active, onClose, news, restoreFocus }: {
       <div ref={dialog} role="dialog" aria-modal={active ? true : undefined} aria-label={t("news.title")} tabIndex={-1}
         className="w-[min(94vw,760px)] max-h-[88dvh] flex flex-col overflow-hidden rounded-xl glass-panel anim-pop px-5 py-[min(1.25rem,3dvh)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex shrink-0 items-center justify-between mb-[min(0.75rem,2dvh)]">
-          <span className="flex items-center gap-2 font-semibold"><Sparkles size={17} className="text-[var(--color-accent)]" />{t("news.title")}</span>
+          <span className="flex items-center gap-2 font-semibold"><Newspaper size={17} className="text-[var(--color-accent)]" />{t("news.title")}</span>
           <button ref={close} type="button" onClick={dismiss} aria-label={t("news.close")} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
         </div>
         <div className="flex min-h-0 flex-col overflow-y-auto">
@@ -321,7 +321,7 @@ export default function WhatsNew({ showTrigger, moreTrigger, request, active, op
     <>
       {showTrigger && <button ref={trigger} type="button" onClick={(event) => onOpen(event.currentTarget)} title={t("news.title")} aria-label={t("news.title")}
         className="relative p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
-        <Sparkles size={16} />
+        <Newspaper size={16} />
         {unseen && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--color-accent)]" />}
       </button>}
       {shownRequest !== 0 && <WhatsNewModal active={active} onClose={onClose} news={NEWS} restoreFocus={restoreFocus} />}

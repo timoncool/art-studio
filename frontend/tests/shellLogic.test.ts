@@ -20,11 +20,11 @@ const en = JSON.parse(readFileSync(join(import.meta.dirname, "..", "src", "local
 const text = (key: string): unknown => key.split(".").reduce<unknown>((node, part) => (node && typeof node === "object" ? (node as Record<string, unknown>)[part] : undefined), en);
 
 describe("the header at the narrowest widths", () => {
-  it("moves the news and keyboard shortcuts into the same overflow as Help and Settings", () => {
+  it("moves the news into the same overflow as Help and Settings", () => {
     expect(headerLevel(NARROW_BELOW)).toBe("tight");
     const level = headerLevel(NARROW_BELOW - 1);
     expect(level).toBe("narrow");
-    expect(inMenu(level)).toEqual(["news", "shortcuts", "help", "settings"]);
+    expect(inMenu(level)).toEqual(["news", "help", "settings"]);
     expect(placeOf(level, "layouts")).toBe("icon");
     expect(placeOf(level, "monitor")).toBe("icon");
   });

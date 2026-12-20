@@ -99,10 +99,6 @@ async fn discover(key: &str, models_root: &Path) -> Result<CloudCatalog, Error> 
     )?;
     let mut catalog =
         CloudCatalog::from_openrouter_lists(&account, &images).map_err(|_| Error::Format)?;
-    let ranks = rankings::load(key, true, models_root).await;
-    catalog.set_openrouter_rankings(ranks.as_of.as_deref(), |id, canonical| {
-        ranks.rank(id, canonical)
-    });
     let ids = catalog.openrouter_price_ids();
     let mut rates = stream::iter(ids)
         .map(|id| {

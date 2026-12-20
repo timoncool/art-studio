@@ -60,7 +60,6 @@ async fn a_saved_member_replays_its_own_recipe_not_the_last_form_or_the_first_se
     let (tasks, _) = Tasks::open(&data, &library);
     tasks.attach(&jobs);
     let deps = Deps {
-        vision: std::sync::Arc::new(crate::vision::Vision::new(None)),
         jobs, library, tasks, previews: Previews::default(),
         engines: Arc::new(Engines::bare_with(testing::without_negative())),
         assets: Arc::new(Assets::new(root.path())),

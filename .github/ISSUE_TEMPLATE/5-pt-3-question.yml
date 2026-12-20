@@ -1,0 +1,26 @@
+name: Pergunta (Português)
+description: Sua pergunta · Art Studio
+labels:
+- question
+body:
+- type: markdown
+  attributes:
+    value: O texto será público no GitHub. Não inclua chaves nem dados pessoais.
+- type: textarea
+  id: question
+  attributes:
+    label: Sua pergunta
+  validations:
+    required: true
+- type: input
+  id: version
+  attributes:
+    label: Versão do Art Studio
+- type: input
+  id: os
+  attributes:
+    label: Versão do sistema
+- type: input
+  id: gpu
+  attributes:
+    label: Placa de vídeo e driver

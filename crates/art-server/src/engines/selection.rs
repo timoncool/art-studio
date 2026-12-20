@@ -130,7 +130,7 @@ fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
 /// among them. The proxy changes only through its own form, where the password goes to the secret store and the
 /// route is rebuilt at once.
 pub fn is_selection_key(key: &str) -> bool {
-    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url" | "download_limit_kbps" | "storage_format" | "image_metrics" | "save_preview_gif" | "preview_mode" | "preview_interval" | "preview_source")
+    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "huggingface_mirror" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url" | "download_limit_kbps" | "storage_format" | "image_metrics" | "save_preview_gif" | "preview_mode" | "preview_interval" | "preview_source")
         || super::rules::is_key(key)
         || quant_family(key).is_some()
         || part_target(crate::families::doc(), key).is_some()
@@ -160,7 +160,7 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "preview_mode" => matches!(value, "auto" | "proj" | "tae" | "vae" | "off"),
         "preview_interval" => matches!(value, "auto" | "1" | "2" | "4" | "8"),
         "preview_source" => matches!(value, "denoised" | "noisy"),
-        "image_metrics" | "save_preview_gif" | "offline" => matches!(value, "on" | "off"),
+        "image_metrics" | "save_preview_gif" | "offline" | "huggingface_mirror" => matches!(value, "on" | "off"),
         // below 256 KB/s a 16 MB piece of a download, with four of them sharing the limit, would outlast the ten minutes
         // a piece is given and be fetched again for ever
         "download_limit_kbps" => value.parse::<u64>().is_ok_and(|kbps| kbps == 0 || (256..=10_000_000).contains(&kbps)),

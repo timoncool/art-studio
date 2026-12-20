@@ -1,4 +1,4 @@
-//! Read-only preflight. A displayed estimate is not a permission, reservation or queue entry.
+//! Issue a single-use quote for the exact materialized series. Payment is never stored in a recipe.
 use art_engine_api::{Operation, Request};
 use axum::{
     extract::State,
@@ -13,7 +13,194 @@ use crate::{create, AppState};
 
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
-struct Item {
+
+use art_engine_api::{CancelFlag, Engine, EngineError, MemoryBudget, ModelSet, Output, Sink};
+use art_engine_cloud::{CloudCatalog, CloudEngine, CloudError, CloudStage, ConfirmedRequestQuote, Provider, SpendLedger, SpendStatus};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
+use uuid::Uuid;
+use super::{cloud_policy::{self, Route, Stage}, cloud_quote::{QuoteBinding, QuoteBook, QuoteScope}};
+
+/// Retired on key change, catalog refresh or profile restart. Ordinary Engine::run
+/// on the registry entry is deliberately not authorized for paid requests.
+pub(crate) struct Session {
+    profile: Uuid,
+    book: QuoteBook,
+    live: Arc<AtomicBool>,
+    root: PathBuf,
+    client: reqwest::Client,
+    catalog: CloudCatalog,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Approval {
+    quote_id: Uuid,
+    amount_microusd: u64,
+    pub(super) seed: u64,
+}
+
+struct Ticket {
+    session: Arc<Session>,
+    quote: ConfirmedRequestQuote,
+    stage: Stage,
+    seed: u64,
+}
+
+/// In memory only. Clones of a queued job share a single-use permission.
+#[derive(Clone)]
+pub(crate) struct Permit(Arc<Mutex<Option<Ticket>>>);
+
+impl std::fmt::Debug for Permit {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { fmt.write_str("CloudPermit") }
+}
+
+fn stage_of(operation: Operation) -> Stage {
+    match operation {
+        Operation::Create => Stage::Create,
+        Operation::Edit | Operation::Refine | Operation::Fill => Stage::Edit,
+        Operation::Upscale => Stage::Upscale,
+    }
+}
+
+impl Session {
+    pub(crate) fn new(root: &Path, catalog: CloudCatalog, client: reqwest::Client, live: Arc<AtomicBool>) -> Self {
+        let profile = Uuid::new_v4();
+        Self { profile, book: QuoteBook::new(profile), live, root: root.to_owned(), client, catalog }
+    }
+
+    fn allowed(&self, stage: Stage) -> bool {
+        self.live.load(Ordering::Acquire)
+            && !crate::netpolicy::offline(&super::models_root(&self.root))
+            && cloud_policy::load(&self.root).is_ok_and(|p| p.route(stage) == Route::Cloud)
+    }
+
+    fn ledger(&self) -> Result<(SpendLedger, u64), CloudError> {
+        let settings = crate::engines::selection::load_selection(&super::models_root(&self.root));
+        let dollars = settings["cloud_daily_limit_usd"].as_str().unwrap_or("0").parse::<f64>()
+            .ok().filter(|v| (0.0..=10_000.0).contains(v)).ok_or(CloudError::Invalid)?;
+        let limit = if dollars == 0.0 { 0 } else { ((dollars * 1_000_000.).floor() as u64).max(1) };
+        Ok((SpendLedger::open(&self.root.join("data"), limit)?, limit))
+    }
+
+    fn remaining(&self) -> Result<u64, CloudError> {
+        let (ledger, cap) = self.ledger()?;
+        if cap == 0 { return Ok(u64::MAX); }
+        let entries = ledger.spend_log(chrono::Utc::now().date_naive())?;
+        entries.into_iter().filter(|e| e.status != SpendStatus::Failed).try_fold(cap, |remaining, e| {
+            let held = e.actual_microusd.or(e.estimated_microusd.filter(|_| e.estimate_exact)).ok_or(CloudError::CostPending)?;
+            Ok(remaining.saturating_sub(held))
+        })
+    }
+}
+
+impl Permit {
+    pub(crate) fn run(&self, set: &ModelSet, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<(Output, String), EngineError> {
+        let ticket = self.0.lock().map_err(|_| CloudError::Disabled)?.take().ok_or(CloudError::Disabled)?;
+        let session = ticket.session;
+        if !session.allowed(ticket.stage) || request.seed != ticket.seed || stage_of(request.operation) != ticket.stage
+            || session.catalog.prepare_quote(request)? != ticket.quote {
+            return Err(CloudError::Disabled.into());
+        }
+        let (ledger, _) = session.ledger()?;
+        let keys = session.clone();
+        let engine = CloudEngine::with_authorization(
+            session.catalog.clone(), vs_providers::http::Http { client: session.client.clone() }, Arc::new(ledger),
+            move |provider| {
+                if provider != Provider::Openrouter || !keys.live.load(Ordering::Acquire) { return None; }
+                crate::platform::credentials::openrouter_api_key()
+                    .filter(|_| keys.live.load(Ordering::Acquire)).map(|(key, _)| key)
+            },
+            move |provider, op| provider == Provider::Openrouter
+                && matches!(op, CloudStage::Run(operation) if stage_of(operation) == ticket.stage && session.allowed(ticket.stage)),
+        );
+        engine.load(set, &MemoryBudget { ram_bytes: 0, vram_bytes: None })?;
+        let version = engine.describe().version;
+        Ok((engine.run(request, cancel, sink)?, version))
+    }
+}
+
+pub(super) fn confirmation_required() -> Response {
+    refuse(StatusCode::CONFLICT, "cloud_confirmation_required", t!("cloud-confirmation-required"))
+}
+
+pub(super) enum Decision {
+    Quote(Value),
+    Paid(Vec<Permit>),
+    Denied,
+    Limit,
+}
+
+pub(super) fn authorize(
+    session: &Arc<Session>, actor: &str, source: Option<&str>, pairs: Vec<(Item, ConfirmedRequestQuote)>, approval: Option<Approval>,
+) -> Option<Decision> {
+    let (items, prices): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
+    let first = items.first()?;
+    let stage = match first.stage { "create" => Stage::Create, "edit" => Stage::Edit, _ => Stage::Upscale };
+    if !session.allowed(stage) || crate::platform::credentials::openrouter_source().is_none() {
+        return Some(Decision::Denied);
+    }
+    let mut answer = summary(&items)?;
+    let scope = QuoteScope {
+        profile: session.profile,
+        session: Uuid::from_slice(&Sha256::digest(actor.as_bytes())[..16]).ok()?,
+        source_work: source.map(|s| Sha256::digest(s.as_bytes()).into()),
+    };
+    let binding = QuoteBinding::new(scope, stage, Provider::Openrouter, &first.model, &prices).ok()?;
+    let remaining = session.remaining().ok()?;
+    if answer["amount_microusd"].as_u64()? > remaining { return Some(Decision::Limit); }
+    if let Some(approval) = approval {
+        if first.seed != approval.seed || session.book.consume(Some(approval.quote_id), &binding, approval.amount_microusd, remaining).is_err() {
+            return Some(Decision::Denied);
+        }
+        let tickets = prices.into_iter().zip(items).map(|(quote, entry)| {
+            Permit(Arc::new(Mutex::new(Some(Ticket { session: session.clone(), quote, stage, seed: entry.seed }))))
+        }).collect();
+        return Some(Decision::Paid(tickets));
+    }
+    let draft = session.book.issue(binding).ok()?;
+    answer["quote_id"] = json!(draft.id);
+    answer["can_submit"] = json!(true);
+    Some(Decision::Quote(answer))
+}
+
+pub(super) fn decision_error(decision: Option<Decision>) -> Response {
+    match decision {
+        Some(Decision::Limit) => refuse(StatusCode::CONFLICT, "cloud_daily_cap", t!("cloud-daily-cap")),
+        Some(Decision::Denied) => confirmation_required(),
+        _ => refuse(StatusCode::CONFLICT, "cloud_price_unknown", t!("cloud-price-unknown")),
+    }
+}
+
+pub(crate) fn priced(session: &Session, request: &Request) -> Option<(Item, ConfirmedRequestQuote)> {
+    let price = session.catalog.prepare_quote(request).ok()?;
+    Some((item(request, |_| Some(price.amount_microusd))?, price))
+}
+
+fn review(state: &AppState, actor: &str, recipe: create::Recipe, approval: Option<Approval>) -> Result<Option<Decision>, create::CreateError> {
+    let Some(session) = state.engines.cloud_session() else { return Ok(Some(Decision::Denied)) };
+    let source = recipe.source.as_ref().and_then(|s| s.work.clone().or_else(|| s.input.clone()));
+    let items = create::preview_cloud_inputs(&create_api::deps(state), recipe, |r| priced(&session, r))?;
+    Ok(items.and_then(|pairs| authorize(&session, actor, source.as_deref(), pairs, approval)))
+}
+
+pub(super) async fn approve(state: &AppState, recipe: &mut create::Recipe, payment: Option<Value>) -> Result<Vec<Permit>, Response> {
+    if !recipe.model.starts_with("cloud:") && payment.is_none() { return Ok(Vec::new()); }
+    let Some(payment) = payment else { return Err(confirmation_required()) };
+    let Ok(approved) = serde_json::from_value::<Approval>(payment) else { return Err(confirmation_required()) };
+    if recipe.seed.is_some_and(|seed| seed != approved.seed) { return Err(confirmation_required()); }
+    recipe.seed = Some(approved.seed);
+    let (actor, state, recipe) = (super::context::current_actor(), state.clone(), recipe.clone());
+    let result = tokio::task::spawn_blocking(move || review(&state, &actor, recipe, Some(approved))).await;
+    match joined(result)? {
+        Ok(Some(Decision::Paid(tickets))) => Ok(tickets),
+        Ok(other) => Err(decision_error(other)),
+        Err(error) => Err(create_api::refused(&error)),
+    }
+}
+
+pub(crate) struct Item {
     model: String,
     stage: &'static str,
     amount: u64,
@@ -57,9 +244,7 @@ fn summary(items: &[Item]) -> Option<Value> {
     if total > MAX_SAFE_INTEGER {
         return None;
     }
-    // Ephemeral display correlation only. Never stored in the approval book.
     Some(json!({
-        "quote_id": uuid::Uuid::new_v4().to_string(),
         "can_submit": false,
         "expires_in_s": 300,
         "amount_microusd": total,
@@ -93,22 +278,16 @@ pub(super) async fn quote(State(state): State<AppState>, Json(mut body): Json<Va
         Ok(recipe) => recipe,
         Err(fail) => return fail.into_response(),
     };
+    let actor = super::context::current_actor();
     let result = tokio::task::spawn_blocking(move || {
         if let Some(pid) = project {
             state.check_project(&pid).map_err(create::CreateError::Project)?;
         }
-        // One snapshot for the entire series, even if a catalog refresh completes meanwhile.
-        let Ok(Some(catalog)) = crate::engines::read_cloud_catalog(&state.repo_root) else {
-            return Ok(None);
-        };
-        let items = create::preview_cloud_inputs(&create_api::deps(&state), recipe, |request| {
-            item(request, |r| catalog.prepare_quote(r).ok().map(|q| q.amount_microusd))
-        })?;
-        Ok::<_, create::CreateError>(items.as_deref().and_then(summary))
+        review(&state, &actor, recipe, None)
     }).await;
     match joined(result) {
-        Ok(Ok(Some(value))) => Json(value).into_response(),
-        Ok(Ok(None)) => refuse(StatusCode::CONFLICT, "cloud_price_unknown", "No exact local price for the entire request"),
+        Ok(Ok(Some(Decision::Quote(value)))) => Json(value).into_response(),
+        Ok(Ok(other)) => decision_error(other),
         Ok(Err(error)) => create_api::refused(&error),
         Err(response) => response,
     }

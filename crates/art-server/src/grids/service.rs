@@ -191,7 +191,6 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let state = crate::app::AppState::new(root.path());
         let deps = Deps {
-            vision: state.vision.clone(),
             jobs: state.jobs.clone(),
             engines: std::sync::Arc::new(crate::engines::Engines::bare()),
             library: state.library.clone(),

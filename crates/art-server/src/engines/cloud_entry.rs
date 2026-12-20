@@ -10,6 +10,13 @@ use art_engine_cloud::{CloudCatalog, CloudEngine, CloudError, Provider, SpendLed
 use vs_providers::http::{Http, USER_AGENT};
 
 use super::registry::Entry;
+use crate::app::cloud_generation::Session;
+
+impl super::Engines {
+    pub(crate) fn cloud_session(&self) -> Option<Arc<Session>> {
+        self.cloud.current.read().ok()?.as_ref().map(|registered| registered.session.clone())
+    }
+}
 
 const MAX_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
 
@@ -49,6 +56,7 @@ pub(crate) fn cloud_estimates(root: &Path) -> Result<Option<Vec<art_engine_cloud
 /// An immutable engine/manifest pair. Old readers may finish inspecting it but
 /// cannot authorize a new paid request after a replacement or key revocation.
 struct Registered {
+    session: Arc<Session>,
     entry: Entry,
     live: Arc<AtomicBool>,
 }
@@ -128,6 +136,7 @@ fn from_catalog(root: &Path, catalog: CloudCatalog) -> Result<Registered, CloudE
         .map_err(|_| CloudError::Invalid)?;
     let ledger = Arc::new(SpendLedger::open(&data, 0)?);
     let live = Arc::new(AtomicBool::new(true));
+    let session = Arc::new(Session::new(root, catalog.clone(), client.clone(), live.clone()));
     let key_live = Arc::clone(&live);
     // Stage routing and credentials do not grant a paid handoff.
     let engine = Arc::new(CloudEngine::new(
@@ -157,7 +166,7 @@ fn from_catalog(root: &Path, catalog: CloudCatalog) -> Result<Registered, CloudE
         })
         .collect();
     let entry = Entry { id: manifest.id, engine, own_sets };
-    Ok(Registered { entry, live })
+    Ok(Registered { entry, live, session })
 }
 
 #[cfg(test)]

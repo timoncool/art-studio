@@ -1,0 +1,24 @@
+name: Идея (Русский)
+description: Что хотите сделать? · Art Studio
+labels:
+- enhancement
+body:
+- type: markdown
+  attributes:
+    value: Текст обращения будет виден всем на GitHub. Не указывайте ключи и личные данные.
+- type: textarea
+  id: problem
+  attributes:
+    label: Что хотите сделать?
+  validations:
+    required: true
+- type: textarea
+  id: idea
+  attributes:
+    label: Как в этом поможет Art Studio?
+  validations:
+    required: true
+- type: textarea
+  id: examples
+  attributes:
+    label: Примеры или скриншоты

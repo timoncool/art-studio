@@ -867,6 +867,24 @@
       "dest": "models/lora/chatrlabs-omni-turbo-4step-fp32.safetensors"
     },
     {
+      "id": "image-lora-qwen21-omni-turbo-8step",
+      "name": "Qwen-Image 2.1 Omni 8-step Turbo",
+      "role": "lora",
+      "url": "https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-LoRA-v0.1/resolve/63a5339deed64c829baef5600c8c199c64d18a58/chatrlabs-omni-turbo-8step-fp32.safetensors",
+      "bytes": 671148320,
+      "sha256": "77e8863bed85e7baebd31e242810a708e11071674e42b7c21b0ff9c88cd94b43",
+      "dest": "models/lora/chatrlabs-omni-turbo-8step-fp32.safetensors"
+    },
+    {
+      "id": "image-lora-p-h3-pdmd-2step",
+      "name": "P-H3-Image pDMD 2-step",
+      "role": "lora",
+      "url": "https://huggingface.co/akhaliq/p-h3-image-pdmd-2step/resolve/3df35e3e8609570603bc79dbe73f154d3fea285a/minimax_h3_pdmd_2nfe_comfyui.safetensors",
+      "bytes": 1956194168,
+      "sha256": "5feaeef13df31f98f36364a95e7ce9e8ff0afd71570d1c53d7c3be599e3a0f22",
+      "dest": "models/lora/minimax_h3_pdmd_2nfe_comfyui.safetensors"
+    },
+    {
       "id": "image-moss-image-sft-q4_k_m",
       "name": "MOSS Image SFT Q4_K_M",
       "role": "diffusion",
@@ -3177,6 +3195,10 @@
         {
           "file": "image-lora-qwen21-omni-turbo-4step",
           "default": false
+        },
+        {
+          "file": "image-lora-qwen21-omni-turbo-8step",
+          "default": false
         }
       ],
       "recipe": {
@@ -3909,7 +3931,13 @@
           "hires": true,
           "cache": true
         }
-      }
+      },
+      "extras": [
+        {
+          "file": "image-lora-p-h3-pdmd-2step",
+          "default": false
+        }
+      ]
     },
     {
       "id": "ming-image",

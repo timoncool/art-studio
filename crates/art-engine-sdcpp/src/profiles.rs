@@ -79,10 +79,45 @@ pub(crate) fn caption<'a>(family: &str, text: &'a str) -> Cow<'a, str> {
     ))
 }
 
+// The pDMD weights use the MiniMaxH3Scheduler grid, not P-H3's distilled
+// eight-step table. Two evaluations: shift=12 on linspace(1, 0, 3).
+const PDMD_FUSED: &str = "5feaeef13df31f98f36364a95e7ce9e8";
+
+pub(crate) fn pdmd_sigmas(request: &art_engine_api::Request) -> Option<[f32; 3]> {
+    if request.family != "p-h3-image" || request.steps != 2
+        || !matches!(request.operation, art_engine_api::Operation::Create | art_engine_api::Operation::Edit)
+        || request.sampler.as_deref() != Some("euler") || request.scheduler.as_deref() != Some("simple")
+        || request.lora_ids.len() != request.loras.len() {
+        return None;
+    }
+    request.lora_ids.iter().zip(&request.loras)
+        .any(|(id, lora)| id == PDMD_FUSED && lora.weight != 0.0)
+        .then_some([1.0, 12.0 / 13.0, 0.0])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::recipes::{known_of, CatalogueRecipe};
+    #[test]
+    fn pdmd_requires_exact_content_and_schedule() {
+        use art_engine_api::{Request, Lora, Operation};
+        let mut r = Request::new("p-h3-image", Operation::Create, "test", 1024, 1024, 2, 42);
+        r.sampler = Some("euler".into());
+        r.scheduler = Some("simple".into());
+        r.loras.push(Lora { path: "renamed.safetensors".into(), weight: 1.0 });
+        assert_eq!(pdmd_sigmas(&r), None);
+        r.lora_ids.push(PDMD_FUSED.into());
+        assert_eq!(pdmd_sigmas(&r), Some([1.0, 12.0 / 13.0, 0.0]));
+        r.steps = 8;
+        assert_eq!(pdmd_sigmas(&r), None);
+        r.steps = 2;
+        r.loras[0].weight = 0.0;
+        assert_eq!(pdmd_sigmas(&r), None);
+        r.loras[0].weight = 1.0;
+        r.family = "minimax-h3-image".into();
+        assert_eq!(pdmd_sigmas(&r), None);
+    }
     #[test]
     fn polish_only_for_matching_presets() {
         let args = |family, n, cfg| guidance_args(family, n, cfg, None, Some("euler"));

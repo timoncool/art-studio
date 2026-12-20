@@ -895,6 +895,31 @@
           "marker": "models/cuda12-runtime/cublas64_12.dll"
         },
         {
+          "id": "cuda12-cudart-win",
+          "label": {
+            "en": "CUDA 12 · cudart (Windows)",
+            "ru": "CUDA 12 · cudart (Windows)",
+            "zh": "CUDA 12 · cudart (Windows)",
+            "es": "CUDA 12 · cudart (Windows)",
+            "fr": "CUDA 12 · cudart (Windows)",
+            "pt": "CUDA 12 · cudart (Windows)"
+          },
+          "purpose": {
+            "en": "CUDA runtime library the picture engine needs on Windows NVIDIA cards",
+            "ru": "Библиотека CUDA runtime для движка картинок на видеокартах NVIDIA под Windows",
+            "zh": "图片引擎在 Windows NVIDIA 显卡上所需的 CUDA 运行库",
+            "es": "Biblioteca de ejecución CUDA para el motor de imágenes en tarjetas NVIDIA en Windows",
+            "fr": "Bibliothèque d'exécution CUDA nécessaire au moteur d'images sur cartes NVIDIA sous Windows",
+            "pt": "Biblioteca de execução CUDA necessária ao motor de imagens em placas NVIDIA no Windows"
+          },
+          "url": "https://files.pythonhosted.org/packages/59/df/e7c3a360be4f7b93cee39271b792669baeb3846c58a4df6dfcf187a7ffab/nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl",
+          "bytes": 3591604,
+          "sha256": "8e018af8fa02363876860388bd10ccb89eb9ab8fb0aa749aaf58430a9f7c4891",
+          "dest": "models/cuda12-runtime/_cudart_win.whl",
+          "unpack": "libs",
+          "marker": "models/cuda12-runtime/cudart64_12.dll"
+        },
+        {
           "id": "cuda12-cudart-linux",
           "label": {
             "en": "CUDA 12 runtime (Linux)",

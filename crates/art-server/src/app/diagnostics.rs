@@ -228,7 +228,7 @@ fn masked(text: &str) -> String {
     keys.replace_all(text, "[key]").into_owned()
 }
 
-fn recent_log() -> Vec<String> {
+pub(super) fn recent_log() -> Vec<String> {
     LOG.lock().unwrap_or_else(|p| p.into_inner()).iter().cloned().collect()
 }
 

@@ -134,6 +134,17 @@ describe("the loaded model in the header", () => {
   });
 });
 
+describe("idle memory policy", () => {
+  it.each([[0, "queue"], [null, "0"], [600, "600"]] as const)("keeps idle=%s distinct from the other retention options", async (idle, value) => {
+    vi.spyOn(art, "models").mockResolvedValue([]);
+    vi.spyOn(art, "memory").mockResolvedValue({ ...memory, rules: { ...memory.rules, idle } });
+    await act(async () => root.render(createElement(MemorySection)));
+    const choice = host.querySelector<HTMLOptionElement>('option[value="queue"]')?.closest("select");
+    expect(choice?.value).toBe(value);
+    expect(choice?.querySelector('option[value="0"]')).not.toBeNull();
+  });
+});
+
 describe("a failure in the memory settings", () => {
   it("says what failed with its code, and the button asks the same again", async () => {
     vi.spyOn(art, "models").mockResolvedValue([]);

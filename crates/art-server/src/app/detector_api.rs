@@ -135,9 +135,9 @@ fn full_status(st: &crate::AppState) -> Result<Value, String> {
             "merges": file("merges.txt"),
         },
         "labels_version": labels_version,
-        "presets": preset_entries(&st, active),
+        "presets": preset_entries(st, active),
         "extra_presets": extra_ids(&config),
-        "rollback_available": art_engine_detector::PresetStore::new(presets_dir(&st)).has_previous(),
+        "rollback_available": art_engine_detector::PresetStore::new(presets_dir(st)).has_previous(),
         "scan": st.detector_pool.status(),
     }))
 }
@@ -361,8 +361,9 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
         if id != "library" {
             current["preset"] = json!(id);
             current.as_object_mut().map(|o| o.remove("preset_file"));
-        } else {
-            current.as_object_mut().map(|o| { o.remove("preset_file"); o.remove("preset"); });
+        } else if let Some(object) = current.as_object_mut() {
+            object.remove("preset_file");
+            object.remove("preset");
         }
     }
     if let Some(extras) = patch.get("extra_presets") {

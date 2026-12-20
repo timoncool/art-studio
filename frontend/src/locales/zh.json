@@ -1,4 +1,75 @@
 {
+  "editions": {
+    "parameters": "参数量：{{n}}B",
+    "published": "Hugging Face 发布于 {{date}}",
+    "weights": "SafeTensors 权重",
+    "repository": "作者的所有文件",
+    "original": "原版",
+    "single": "单文件",
+    "parts": "{{n}} 个分片",
+    "hint": "用于训练和其他应用。下载不会更改生成模型。",
+    "featured": "热门微调模型",
+    "downloads": "下载量",
+    "likes": "好评",
+    "changed": "文件已更改，下载前请检查。",
+    "only": "仅显示所选权重",
+    "all": "此版本的所有文件",
+    "selectParts": "选择全部分片 ({{n}})"
+  },
+  "partsBrowser": {
+    "devices": "设备与内存",
+    "mirrorHint": "通过 hf-mirror.com 下载可校验的公开文件。不可用时回退到 huggingface.co。需要密钥的文件始终从官网获取。",
+    "mirrorError": "无法读取或保存镜像设置。",
+    "title": "组件",
+    "search": "搜索模型、组件或量化版本",
+    "all": "全部",
+    "installed": "已安装",
+    "missing": "未安装",
+    "empty": "没有匹配的组件",
+    "encoder": "文本编码器",
+    "decoder": "解码器与预览",
+    "tools": "图像分析",
+    "adapters": "投影器和分词器",
+    "runtime": "运行库",
+    "other": "其他组件",
+    "details": "构建详情",
+    "updates": "引擎与更新",
+    "hold": "跳过此版本的更新",
+    "mirror": "Hugging Face 镜像",
+    "actual": "费用",
+    "generate": "生成"
+  },
+  "issueForm": {
+    "bug": "错误",
+    "idea": "建议",
+    "question": "问题",
+    "what": "发生了什么？",
+    "steps": "重现步骤",
+    "expected": "预期结果",
+    "problem": "你想做什么？",
+    "proposal": "Art Studio 可以如何帮助你？",
+    "examples": "示例或截图",
+    "ask": "你的问题",
+    "version": "Art Studio 版本",
+    "package": "系统和安装包",
+    "os": "系统版本",
+    "gpu": "显卡和驱动程序",
+    "model": "模型",
+    "log": "诊断日志",
+    "files": "截图或附件",
+    "attach": "附加技术日志",
+    "public": "Studio Hub 将在 GitHub 上创建公开议题。请勿包含密钥或个人信息。",
+    "preview": "预览内容",
+    "send": "发送",
+    "github": "在 GitHub 上打开",
+    "sent": "已创建议题",
+    "error": "发送失败。可改用 GitHub 表单。",
+    "rate": "提交过于频繁。请在 {{min}} 分钟后重试。",
+    "offline": "当前处于离线模式。",
+    "min": "至少 10 个字符",
+    "close": "关闭",
+    "long": "文本过长，请复制到 GitHub 表单中。"
+  },
   "transfers": {
     "move": "移动窗口",
     "empty": "暂无传输任务",
@@ -37,8 +108,8 @@
     "remove": "移除附加图片"
   },
   "cloudList": {
-    "loading": "正在获取模型和价格…",
-    "status": "图像模型：{{total}} · 固定价格：{{priced}}",
+    "loading": "正在加载模型…",
+    "status": "可用模型：{{available}} / {{total}}",
     "refresh": "刷新",
     "chat": "打开助手",
     "error": "无法更新目录，请检查网络和密钥。",
@@ -48,17 +119,15 @@
     "noApi": "没有同步图像接口配置",
     "vector": "仅支持矢量图",
     "noPrompt": "不接受文字提示",
-    "noPrice": "没有已验证的单张图片价格",
     "unsupported": "暂不支持此模式",
-    "priced": "提供单张图片价格",
     "none": "没有匹配的模型"
   },
   "cloudApproval": {
     "title": "云端生成",
-    "waiting": "发送数据前正在核实价格…",
-    "failed": "无法核实价格。请检查服务商设置和费率后重试。尚未开始生成。",
-    "expired": "报价已过期，请取消后重新询价。",
-    "summary": "{{stage}} · 图片数量：{{n}} · 总计：{{amount}} 美元",
+    "waiting": "正在准备请求…",
+    "failed": "无法准备请求。请检查连接和云设置。",
+    "expired": "确认已过期，请重新发起。",
+    "summary": "{{stage}} · 图像数：{{n}}",
     "create": "生成图片",
     "edit": "编辑图片",
     "upscale": "放大图片",
@@ -69,10 +138,10 @@
     "mask": "选区蒙版",
     "refs": "参考图数量：{{n}}",
     "share": "服务商将收到：{{data}}。",
-    "pay": "支付 {{amount}} 美元",
+    "pay": "确认付费运行",
     "confirm": "确认付款",
     "cancelled": "已取消云端生成。",
-    "previewOnly": "目前仅可查询价格，暂时无法提交给服务商，不会扣费。"
+    "previewOnly": "无法提交，未发送请求。"
   },
   "zones": {
     "short": "分区",
@@ -263,8 +332,8 @@
   "shell": {
     "notices": "工作室通知",
     "sections": {
-      "engines": "引擎",
-      "enginesHint": "引擎版本、它们在本机上的支持情况、保留与回退版本，以及自己的文件夹"
+      "engines": "引擎与更新",
+      "enginesHint": "引擎版本、兼容性和更新"
     },
     "cmd": {
       "group": "工作室",
@@ -848,6 +917,8 @@
     "size": "文件 {{size}}",
     "weight": "权重",
     "defaultWeight": "默认 {{value}}",
+    "applyEdit": "应用编辑设置：{{steps}} 步，CFG {{guidance}}",
+    "trainingTags": "常见训练标签",
     "defaultWeightHint": "文件没有给出自己的权重，因此使用默认权重。点击即可设置。",
     "scopeLabel": "权重作用范围",
     "scope": {
@@ -1487,17 +1558,14 @@
     "mp": "{{value}} 百万像素",
     "chooseModel": "选择模型",
     "cloudControls": {
-      "perImage": "{{price}} / 张",
-      "unknown": "价格未知",
       "ranking": "每周图片排名 · OpenRouter",
       "search": "搜索模型或提供商",
       "accepts": "支持图片",
       "none": "没有可用的云模型。请检查设置中的 OpenRouter。",
       "editTitle": "使用 OpenRouter 编辑原图",
       "noEdit": "没有可用的云端图片编辑模型。请检查 OpenRouter 设置。",
-      "editHint": "仅使用原图，不含画布上的修改。发送前请确认价格。",
+      "editHint": "OpenRouter 将收到原图，不包含画布上的修改。",
       "editPrompt": "需要修改什么？",
-      "review": "查看费用",
       "text": "文生图",
       "edit": "编辑图片",
       "upscale": "放大",
@@ -1641,6 +1709,7 @@
       "seedOtherSizeHint": "锁定当前图片的种子并打开尺寸菜单",
       "advanced": "高级",
       "help": {
+        "requiredField": "请填写“{{name}}”",
         "range": "范围 {{min}}–{{max}}",
         "defaultValue": "默认值 {{value}}",
         "enabledWhen": "当 {{name}} 为 {{value}} 时可用"
@@ -1977,6 +2046,15 @@
     "advancedGroup": "更多设置"
   },
   "scenarios": {
+    "editor": {
+      "edit": "编辑步骤",
+      "stepLabel": "步骤名称",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "invalid": "请检查步骤名称和顺序。",
+      "reviewConflict": "检查更改",
+      "save": "保存步骤"
+    },
     "rename": "重命名",
     "renameSave": "保存名称",
     "renameSaving": "正在保存名称…",
@@ -2312,6 +2390,8 @@
       "repeatFailed": "无法读取这张图片的记录，因此不能重复它的设置。请重新打开图片。"
     },
     "compare": {
+      "currentFacts": "A · 当前图片",
+      "otherFacts": "B · 对比图片",
       "steps": "对比预览帧",
       "step": "第 {{step}} 帧",
       "archive": "图库",
@@ -2385,13 +2465,13 @@
     },
     "sections": {
       "models": "硬件",
-      "modelsHint": "显卡、内存、引擎和辅助组件",
+      "modelsHint": "显卡、内存和模型组件",
       "cloud": "云端",
-      "cloudHint": "用于云端引擎的 OpenRouter 密钥",
+      "cloudHint": "OpenRouter 密钥、模型和处理位置",
       "quality": "诊断",
       "qualityHint": "系统状态、日志和错误报告包",
       "network": "网络",
-      "networkHint": "用于下载模型和云端的代理",
+      "networkHint": "离线模式、Hugging Face 镜像、速度与代理",
       "interface": "语言与外观",
       "library": "作品库",
       "libraryHint": "缩略图、原图格式、图像评估与生成预览",
@@ -2433,6 +2513,7 @@
       "limitOff": "不限制",
       "idle": "空闲多久后卸载模型",
       "idleHint": "窗口保持打开，显卡则空出来给游戏和其他程序。",
+      "idleQueue": "队列清空时",
       "idleNever": "从不",
       "minutes_other": "{{count}} 分钟",
       "pin": "让模型留在内存中",
@@ -2513,17 +2594,6 @@
       "restart": "重启工作室以应用更改。",
       "read": "无法读取选择工具的设备。",
       "write": "无法保存设置，请重新选择设备。"
-    },
-    "estimate": {
-      "title": "云端生成费用估算",
-      "model": "模型",
-      "count": "图片数",
-      "range": "请输入 1 至 256 张图片。",
-      "unknown": "此模型没有经验证的价格。",
-      "hint": "按本地目录中默认设置下的文生图价格估算。不会发送请求或扣款。",
-      "missing": "当前配置没有本地云模型目录。仅有 API 密钥无法获取价格。",
-      "empty": "目录中没有文生图模型。",
-      "failed": "无法读取本地价格。"
     },
     "engineTab": "引擎",
     "redownload": "重新下载",
@@ -4032,6 +4102,8 @@
     "nothingFor": "没有找到“{{word}}”。",
     "resetFilters": "重置筛选",
     "forChosen": "适用于 {{name}}",
+    "byName": "按名称：{{name}}",
+    "byNameHint": "网站没有针对该基础模型的筛选项。请检查搜索结果的兼容性。",
     "forChosenHint": "只显示适合“创作”页所选模型的内容",
     "hide": {
       "label": "隐藏",

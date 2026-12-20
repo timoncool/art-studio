@@ -1330,7 +1330,7 @@ fn joint_recordings_are_distinct_and_reopen_for_all_sixty_four_members() {
         tasks.defer_gif("joint",member,&slot,library.clone(),work.id);
     }
     assert!(paths.iter().all(|path| !path.exists()));
-    tasks.note(&UnitEnd {task:"joint".into(),index:Some(0),job_id:"one".into(),status:"done".into(),result:None,error_code:None});
+    tasks.note(&UnitEnd {task:"joint".into(),index:Some(0),job_id:"one".into(),status:"done",result:None,error_code:None});
     for _ in 0..1000 {
         if paths.iter().all(|path| path.exists()) { break; }
         std::thread::sleep(std::time::Duration::from_millis(10));

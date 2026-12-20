@@ -381,7 +381,11 @@ describe("the orders of the window", () => {
       expect(document.querySelector(".qu-peek")?.getAttribute("src")).toBe(art.thumbUrl("resultA", 384));
       act(() => thumb.blur());
       expect(document.querySelector(".qu-peek")).toBeNull();
-      await act(async () => host.querySelector<HTMLElement>(".qu-title")!.click());
+      const title = host.querySelector<HTMLElement>(".qu-title")!;
+      expect(title.querySelector("b")).toBeNull();
+      expect(title.textContent).toBe(title.title);
+      await act(async () => title.click());
+      expect(host.querySelector(".qu-facts dd")?.textContent).toBeTruthy();
       const details = host.querySelector<HTMLButtonElement>(".qu-acts [aria-expanded]")!;
       expect(details.getAttribute("aria-expanded")).toBe("true");
       expect(host.querySelector(".qu-extra")?.textContent).toContain("actual resultA");
