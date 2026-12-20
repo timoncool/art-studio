@@ -51,6 +51,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 Other clients: `{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`.
 The skill the server serves is [docs/mcp-skill.md](docs/mcp-skill.md); start with the tool `studio_status`.
 
+Ask the assistant to find pixel art LoRAs on Civitai and Hugging Face, compare download counts and show examples. Before downloading, check which base model the LoRA was trained for.
+
 **Local HTTP API.** Other applications can use Art Studio without an AI assistant. Check `GET /health` for `app: "art-studio"` and `status: "ok"`, then call `GET /models`. At `http://127.0.0.1:8798/api/openapi.json` you’ll find routes, methods, parameters and request body schemas. For generation and editing, use MCP `tools/list` for argument schemas and `image_plan` to check a recipe before submitting it.
 
 ## Status
@@ -65,6 +67,7 @@ The skill the server serves is [docs/mcp-skill.md](docs/mcp-skill.md); start wit
 - **Models & catalogs** — Check the publication date, file size and memory estimate before choosing a variant. Browse curated sets or search Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.
 - **Engine & independent updates** — CUDA, Vulkan, Metal and CPU engines and the model catalog update separately from the app. Choose the device and how long to keep a model in memory in Settings.
 - **Optional cloud generation** — Route creation and editing to OpenRouter independently. The available controls depend on the model. When editing a selection, the studio preserves pixels outside the mask and its feathered edge.
+- **Generation sounds** · **Settings → Language and look → Notification sounds** — Orbit plays a different sound when a job is submitted, finishes or fails. Sounds are on by default. Adjust the volume, choose your own file for each event or turn sounds off.
 - **In development** — Training, Scenarios, Plugins and Animations are preview pages, not working tools.
 - **Six interface languages** — English, Russian, Chinese, Spanish, French, Portuguese.
 

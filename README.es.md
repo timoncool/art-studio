@@ -51,6 +51,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 Otros clientes: `{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`.
 La guía que ofrece el servidor está en [docs/mcp-skill.md](docs/mcp-skill.md); empieza con la herramienta `studio_status`.
 
+Pide al asistente que busque LoRA de pixel art en Civitai y Hugging Face, compare las descargas y muestre ejemplos. Antes de descargar una LoRA, comprueba para qué modelo base se entrenó.
+
 **API HTTP local.** Otras aplicaciones pueden usar el estudio sin un asistente de IA. Comprueba que `GET /health` devuelva `app: "art-studio"` y `status: "ok"`, y llama a `GET /models`. En `http://127.0.0.1:8798/api/openapi.json` se describen las rutas, los métodos, los parámetros y los esquemas de las solicitudes. Para crear y editar imágenes, consulta los esquemas de argumentos con MCP `tools/list` y comprueba los parámetros con `image_plan` antes de generar.
 
 ## Estado
@@ -65,6 +67,7 @@ La guía que ofrece el servidor está en [docs/mcp-skill.md](docs/mcp-skill.md);
 - **Modelos y catálogos**: Consulta la fecha de publicación, el tamaño y la memoria estimada antes de elegir una variante. Explora la selección o busca en Civitai, Hugging Face, CivArchive, ModelScope y OpenModelDB.
 - **Motor y actualizaciones independientes**: Los motores CUDA, Vulkan, Metal y CPU y el catálogo se actualizan por separado. En Ajustes puedes elegir el dispositivo y cuánto tiempo se conserva el modelo en memoria.
 - **Nube opcional**: Usa OpenRouter para crear imágenes, editarlas o ambas cosas. Los controles dependen del modelo. Al editar una selección, se conservan los píxeles fuera de la máscara y su borde difuminado.
+- **Sonidos de generación** · **Ajustes → Idioma y aspecto → Sonidos de notificación** — Orbit reproduce un sonido distinto al enviar una tarea, al terminar la generación y en caso de error. Los sonidos están activos por defecto. Ajusta el volumen, elige tu propio archivo para cada evento o desactiva los sonidos.
 - **En desarrollo**: Entrenamiento, Escenarios, Complementos y Animaciones solo muestran una presentación.
 - **Seis idiomas de interfaz**: inglés, ruso, chino, español, francés y portugués.
 

@@ -39,6 +39,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Generation sounds.** Orbit signals submission, completion and errors. Under Settings → Language and look → Notification sounds, adjust the volume, replace each sound or turn them off.
+- **Catalogue tools for agents.** The built-in assistant and external MCP clients can search for LoRAs, compare popularity and inspect example images and prompts when available. HTTP clients can discover request fields at `/api/openapi.json`.
+
 - **Full editor.** Open a full miniPaint editor over the studio from a picture's menu: it installs on first use as a separate downloadable component, follows the studio theme and language, and returns to the studio.
 - **Cutout modes.** Cut an object into its own layer and leave a transparent hole in the layers below, or cut and fill the hole with the chosen background colour, like Photoshop's cut and fill; the background colour sits beside the brush colours.
 - **Refine the edited canvas.** A clear button in the composer row, next to the main launch button, sends the current edited canvas to img2img with the form's prompt and starts the refinement at once.
@@ -77,6 +80,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Animation previews:** Request up to 120 consecutive frames in one MCP call, including audio-driven values and exact playback times.
 
 ### Fixed
+
+- **Cloud requests.** Automatic OpenRouter seeds now fit a 32-bit signed integer for generation, grids and masked edits. A provider refusal no longer sends you looking for missing local weights.
+- **Video memory.** Model cards, download prompts and grid plans use the same units as the hardware monitor. Download sizes still use decimal units.
 
 - **Report language.** The report form uses the language of its own window, even when another window checks for news.
 - **Complete model list for agents.** MCP returns the full structured catalogue and generation recipe even when the text preview is shortened.

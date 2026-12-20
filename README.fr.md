@@ -52,6 +52,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 Pour les autres clients : `{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`.
 Le guide fourni par le serveur se trouve dans [docs/mcp-skill.md](docs/mcp-skill.md) ; commencez par l’outil `studio_status`.
 
+Demandez à l’assistant de chercher des LoRA de pixel art sur Civitai et Hugging Face, de comparer le nombre de téléchargements et de montrer des exemples. Avant le téléchargement, vérifiez le modèle de base de la LoRA.
+
 **API HTTP locale.** Les autres applications peuvent utiliser le studio sans assistant IA. Vérifiez que `GET /health` renvoie `app: "art-studio"` et `status: "ok"`, puis appelez `GET /models`. Le document `http://127.0.0.1:8798/api/openapi.json` décrit les chemins, les méthodes, les paramètres et les schémas des corps de requête. Pour créer ou modifier une image, consultez les schémas des arguments via MCP `tools/list` et vérifiez les paramètres avec `image_plan` avant de lancer la génération.
 
 ## État du projet
@@ -66,6 +68,7 @@ Le guide fourni par le serveur se trouve dans [docs/mcp-skill.md](docs/mcp-skill
 - **Modèles et catalogues** — Consultez la date de publication, la taille et la mémoire estimée avant de choisir une variante. Explorez la sélection ou recherchez sur Civitai, Hugging Face, CivArchive, ModelScope et OpenModelDB.
 - **Moteur et mises à jour indépendantes** — Les moteurs CUDA, Vulkan, Metal et CPU et le catalogue se mettent à jour séparément de l’application. Choisissez le périphérique et la durée de maintien du modèle en mémoire dans les réglages.
 - **Génération en ligne facultative** — Utilisez OpenRouter pour la création, la retouche ou les deux. Les paramètres dépendent du modèle. Lors d’une retouche locale, les pixels hors du masque et de son contour progressif restent intacts.
+- **Sons de génération** · **Paramètres → Langue et apparence → Sons de notification** — Orbit joue un son différent à l’envoi, à la fin de la génération et en cas d’erreur. Les sons sont activés par défaut. Réglez le volume, choisissez un fichier pour chaque événement ou désactivez les sons.
 - **En développement** — Entraînement, Scénarios, Extensions et Animations sont des pages de présentation.
 - **Six langues d’interface** — anglais, russe, chinois, espagnol, français et portugais.
 

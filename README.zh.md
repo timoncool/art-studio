@@ -42,6 +42,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 其他客户端的配置：`{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`。
 服务提供的技能说明见 [docs/mcp-skill.md](docs/mcp-skill.md)；请先调用 `studio_status` 工具。
 
+让助手在 Civitai 和 Hugging Face 上搜索像素画 LoRA，比较下载量并展示生成示例。下载前先确认 LoRA 所用的基础模型。
+
 **本地 HTTP API。** 其他应用无需 AI 助手即可使用工作室。先确认 `GET /health` 返回 `app: "art-studio"` 和 `status: "ok"`，再调用 `GET /models`。`http://127.0.0.1:8798/api/openapi.json` 列出了路径、方法、参数和请求体结构。生成和编辑图片时，可通过 MCP 的 `tools/list` 获取参数结构，并用 `image_plan` 在生成前检查参数。
 
 ## 开发状态
@@ -56,6 +58,7 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 - **模型与目录**：选择版本前可查看发布日期、文件大小和预计显存用量。除了精选套件，还可搜索 Civitai、Hugging Face、CivArchive、ModelScope 和 OpenModelDB。
 - **引擎与独立更新**：CUDA、Vulkan、Metal 和 CPU 引擎以及模型目录可独立于应用更新。在设置中可选择计算设备和模型驻留内存的时间。
 - **可选的云端生成**：可分别为生成和编辑选择 OpenRouter。可用参数取决于所选模型。局部编辑时，蒙版和羽化边缘之外的像素保持不变。
+- **生成提示音** · **设置 → 语言与外观 → 通知音效** — 提交任务、生成完成和出错时，Orbit 会播放不同的提示音。提示音默认开启。你可以调节音量、为每个事件选择自己的音频文件，也可以关闭提示音。
 - **开发中**：训练、工作流、插件和动画目前只有介绍页面。
 - **六种界面语言**：英语、俄语、中文、西班牙语、法语和葡萄牙语。
 

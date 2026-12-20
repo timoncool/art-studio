@@ -51,6 +51,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 Outros clientes: `{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`.
 A skill fornecida pelo servidor está em [docs/mcp-skill.md](docs/mcp-skill.md). Comece pela ferramenta `studio_status`.
 
+Peça ao assistente para buscar LoRAs de pixel art no Civitai e no Hugging Face, comparar o número de downloads e mostrar exemplos. Antes de baixar uma LoRA, confira para qual modelo base ela foi treinada.
+
 **API HTTP local.** Outros aplicativos podem usar o estúdio sem um assistente de IA. Confirme que `GET /health` retorna `app: "art-studio"` e `status: "ok"` e consulte `GET /models`. O documento `http://127.0.0.1:8798/api/openapi.json` lista caminhos, métodos, parâmetros e esquemas dos corpos das requisições. Para criar e editar imagens, consulte os esquemas de argumentos via MCP `tools/list` e verifique os parâmetros com `image_plan` antes de gerar.
 
 ## Status
@@ -65,6 +67,7 @@ A skill fornecida pelo servidor está em [docs/mcp-skill.md](docs/mcp-skill.md).
 - **Modelos e catálogos** — Consulte a data de publicação, o tamanho e a estimativa de memória antes de escolher uma variante. Explore a seleção ou pesquise no Civitai, Hugging Face, CivArchive, ModelScope e OpenModelDB.
 - **Motor e atualizações independentes** — Os motores CUDA, Vulkan, Metal e CPU e o catálogo são atualizados separadamente. Nas configurações, escolha o dispositivo e por quanto tempo manter o modelo na memória.
 - **Nuvem opcional** — Use o OpenRouter para criar imagens, editar ou ambos. Os controles dependem do modelo. Ao editar uma seleção, os pixels fora da máscara e da borda suavizada são preservados.
+- **Sons de geração** · **Configurações → Idioma e aparência → Sons de notificação** — O Orbit toca sons diferentes ao enviar uma tarefa, ao concluir a geração e em caso de erro. Os sons vêm ativados. Ajuste o volume, escolha um arquivo para cada evento ou desative os sons.
 - **Em desenvolvimento** — Treinamento, Cenários, Plugins e Animações têm apenas páginas de apresentação.
 - **Interface em seis idiomas** — inglês, russo, chinês, espanhol, francês e português.
 
