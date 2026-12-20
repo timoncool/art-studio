@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { Check, Download, ExternalLink, FolderDown, Loader2, X } from "lucide-react";
 import { api, SetupError, type DownloadJob, type SetupComponent, type SetupStatus } from "../../lib/api";
 import { useStore } from "../../store";
-import { playSfx } from "../../lib/sfx";
+import { playUiSfx as playSfx } from "../../lib/sfx";
 import { useSetupStatus } from "../../lib/useSetupStatus";
 import { useDownloadErrorText } from "../../lib/setupText";
 import { fmtBytes } from "../../lib/format";

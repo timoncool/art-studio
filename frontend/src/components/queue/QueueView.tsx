@@ -74,6 +74,18 @@ function Problem({ row }: { row: QueueRow }) {
   if (row.state === "failed" && row.problem.code === "safety_filter_blocked" && row.problem.text) {
     return <span className="qu-problem" role="status">{row.problem.text}</span>;
   }
+  const cloud = /cloud_provider_failed: (openrouter|fal|runware) \(([^)]+)\)/i.exec(row.problem.text);
+  if (cloud) {
+    const provider = cloud[1] === "openrouter" ? "OpenRouter" : cloud[1];
+    const reason = cloud[2];
+    const code = /^HTTP [0-9]{3}$/.test(reason) ? " · " + reason : "";
+    const key = reason === "HTTP 402" ? "balance" : reason === "authentication" ? "auth"
+      : reason === "invalid seed" ? "seed" : reason === "image size" ? "size"
+      : reason === "prompt length" ? "length" : reason === "moderation" ? "moderation"
+      : reason === "busy" || reason === "server error" ? "busy"
+      : reason === "request refused" || code ? "refused" : "failed";
+    return <span className="qu-problem" role="status">{provider}{code}: {t(`queue.cloudError.${key}`)}</span>;
+  }
   const fix = FIXES[row.problem.code];
   return (
     <span className="qu-problem" role="status">

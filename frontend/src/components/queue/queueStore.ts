@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { art, ArtError, followJob, type QueueState, type QueueTask, type QueueTaskStatus, type TaskDuplicatePatch, type ZoneBoundarySettings } from "../../lib/art";
 import { errorText } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
-import { playSfx } from "../../lib/sfx";
+import { playSend, playSfx } from "../../lib/sfx";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { askPromptFocus } from "../create/promptFocus";
@@ -211,6 +211,10 @@ function announce(tasks: QueueTask[], previous: QueueTask[]): void {
     return !changed.some((unit) => unit.status === "cancelled")
       || changed.some((unit) => unit.status === "done" || unit.status === "error");
   });
+  const known = seen;
+  if (known && !ended.length && tasks.some(task => !known.has(task.id) && (task.status === "queued" || task.status === "running"))) {
+    playSend();
+  }
   seen = statusesOf(tasks);
   for (const { id, outcome } of ended) {
     const task = tasks.find((one) => one.id === id);

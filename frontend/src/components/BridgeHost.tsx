@@ -5,7 +5,7 @@ import { Bot } from "lucide-react";
 import { api, type JobKind } from "../lib/api";
 import en from "../locales/en.json";
 import { useStore, SECTIONS, type Section } from "../store";
-import { playSfx } from "../lib/sfx";
+import { playUiSfx as playSfx } from "../lib/sfx";
 import { AGENT_ACTION, JOBS_CHANGED, bridgeError, isMine, label, takeArgs, textArg, useBridgeCommand, type BridgeArgs, type ChangeNotice } from "../lib/mcpBridge";
 
 // Agent commands the person sees as an "Agent: ..." caption; commands that only look are not shown.

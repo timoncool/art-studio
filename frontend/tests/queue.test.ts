@@ -309,6 +309,26 @@ describe("the orders of the window", () => {
     expect(useQueue.getState().problem).toMatchObject({ code: "clear_refused" });
   });
 
+  it("explains a cloud refusal without local disk advice or untrusted provider text", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    await given([task("cloud", "failed", [unit(0, "error", {
+      error: "engine_failed", error_text: "cloud_provider_failed: openrouter (HTTP 402). PRIVATE",
+    })])]);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(QueueView)));
+      const text = host.querySelector(".qu-problem")?.textContent;
+      expect(text).toContain("OpenRouter · HTTP 402");
+      expect(text).toContain("balance");
+      expect(text).not.toMatch(/disk|PRIVATE|engine_failed/);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it("shows measured loading speed only during loading and replaces the spinner with a known countdown", async () => {
     const { createElement, act } = await import("react");
     const { createRoot } = await import("react-dom/client");
@@ -837,6 +857,18 @@ describe("the orders of the window", () => {
       FakeNotification.permission = "granted";
       vi.stubGlobal("Notification", FakeNotification);
       vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    });
+
+    it("plays a single cue for new jobs and none for subsequent polls or cancellation", async () => {
+      await given([]);
+      const sent = vi.spyOn(sfx, "playSend");
+      const finished = vi.spyOn(sfx, "playSfx");
+      const running = task("send-once", "running", [unit(0, "running")]);
+      await given([running]);
+      await given([running]);
+      await given([task("send-once", "cancelled", [unit(0, "cancelled")])]);
+      expect(sent).toHaveBeenCalledTimes(1);
+      expect(finished).not.toHaveBeenCalled();
     });
 
     it.each([8, 90])("announces a task that ran for %i seconds once", async (seconds) => {

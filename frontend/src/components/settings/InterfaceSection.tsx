@@ -5,7 +5,8 @@ import { useFrame } from "../../lib/frame";
 import Hint from "../Hint";
 import AccentPicker from "./AccentPicker";
 import { LANGS, LANG_NAMES, setLang, type Lang } from "../../lib/i18n";
-import { playSfx, setSfxEnabled, sfxEnabled } from "../../lib/sfx";
+import { setSfxEnabled, sfxEnabled } from "../../lib/sfx";
+import SoundSettings from "./SoundSettings";
 import SettingSwitch from "./SettingSwitch";
 import { THEMES, savedTheme, setTheme, type Theme } from "../../lib/theme";
 import { setUiScale, storedUiScale, UI_SCALE_EVENT, UI_SCALE_MAX, UI_SCALE_MIN, UI_SCALE_STEP } from "../../lib/uiScale";
@@ -72,7 +73,8 @@ export default function InterfaceSection() {
       </div>
       <SettingSwitch icon={CircleHelp} label={t("frame.hints.label")} hint={t("frame.hints.hint")} tip={t("frame.tips.hintsMode")} on={hints} onToggle={() => useFrame.getState().setHints(!hints)} />
       <SettingSwitch icon={Music} label={t("settings.sounds")} hint={t("prefs.soundsHint")} tip={t("frame.tips.sounds")} on={sfx}
-        onToggle={() => { const v = !sfx; setSfx(v); setSfxEnabled(v); if (v) playSfx("notify"); }} />
+        onToggle={() => { const v = !sfx; setSfx(v); setSfxEnabled(v); }} />
+      {sfx && <SoundSettings />}
     </div>
     </div>
   );

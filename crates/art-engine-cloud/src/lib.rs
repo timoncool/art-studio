@@ -606,6 +606,7 @@ fn status_of(provider: Provider, error: &ProviderError) -> Option<u16> {
 #[derive(Debug)]
 enum SubmitError {
     Http(StatusCode, Option<Duration>),
+    InvalidInput(&'static str),
     Busy,
     TaskRejected,
     Transport,
@@ -616,7 +617,7 @@ enum SubmitError {
 
 impl SubmitError {
     fn confirmed_rejection(&self) -> bool {
-        matches!(self, Self::TaskRejected)
+        matches!(self, Self::TaskRejected | Self::InvalidInput(_))
             || matches!(self, Self::Http(status, _) if matches!(status.as_u16(), 400 | 401 | 402 | 403 | 404 | 405 | 413 | 415 | 422 | 429))
     }
 
@@ -642,6 +643,14 @@ impl SubmitError {
             Self::Http(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _) => "authentication",
             Self::Http(StatusCode::TOO_MANY_REQUESTS, _) | Self::Busy => "busy",
             Self::Http(status, _) if status.is_server_error() => "server error",
+            Self::InvalidInput(reason) => reason,
+            Self::Http(StatusCode::PAYMENT_REQUIRED, _) => "HTTP 402",
+            Self::Http(StatusCode::BAD_REQUEST, _) => "HTTP 400",
+            Self::Http(StatusCode::NOT_FOUND, _) => "HTTP 404",
+            Self::Http(StatusCode::UNPROCESSABLE_ENTITY, _) => "HTTP 422",
+            Self::Http(StatusCode::PAYLOAD_TOO_LARGE, _) => "HTTP 413",
+            Self::Http(StatusCode::UNSUPPORTED_MEDIA_TYPE, _) => "HTTP 415",
+            Self::Http(StatusCode::REQUEST_TIMEOUT, _) => "HTTP 408",
             Self::Http(..) | Self::TaskRejected => "request refused",
             Self::Transport => "transport or response",
             Self::TooLarge => "response too large",
@@ -689,9 +698,45 @@ async fn bounded_json_bytes(request: RequestBuilder, limit: usize) -> Result<Vec
         let delay = response.headers().get(reqwest::header::RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| retry_after(value, chrono::Utc::now()));
-        return Err(SubmitError::Http(response.status(), delay));
+        let status = response.status();
+        if matches!(status.as_u16(), 400 | 422) {
+            // Never interpolate the provider body: it can contain user text or credentials.
+            if let Ok(bytes) = bounded_body(response, 32768).await {
+                if let Some(reason) = refusal_reason(&bytes) {
+                    return Err(SubmitError::InvalidInput(reason));
+                }
+            }
+        }
+        return Err(SubmitError::Http(status, delay));
     }
     bounded_body(response, limit).await
+}
+
+fn refusal_reason(bytes: &[u8]) -> Option<&'static str> {
+    let data: Value = serde_json::from_slice(bytes).ok()?;
+    for field in ["/error/param", "/error/metadata/raw", "/error/message", "/message"] {
+        let Some(text) = data.pointer(field).and_then(Value::as_str) else { continue };
+        let text = text.to_ascii_lowercase();
+        for (category, patterns) in [
+            ("moderation", &["content policy", "moderation", "safety filter", "sensitive content", "sensitivecontent", "content_filter"][..]),
+            ("invalid seed", &["invalid seed", "seed must", "seed should", "parameter seed", "seed value", "seed is", "seed:"][..]),
+            ("image size", &["resolution", "aspect_ratio", "image size", "image_size", "pixels"][..]),
+            ("prompt length", &["prompt length", "prompt is too long"][..]),
+        ] {
+            if patterns.iter().any(|pattern| text.contains(pattern)) {
+                return Some(category);
+            }
+        }
+        if text == "seed" { return Some("invalid seed"); }
+    }
+    None
+}
+
+#[test]
+fn cloud_error_reasons_are_fixed_labels_never_remote_text() {
+    assert_eq!(refusal_reason(br#"{"error":{"message":"seed must be positive; PRIVATE"}} "#), Some("invalid seed"));
+    assert_eq!(refusal_reason(br#"{"error":{"message":"PRIVATE"}} "#), None);
+    assert_eq!(refusal_reason(b"not json"), None);
 }
 
 fn parse_provider_response(bytes: &[u8], provider: Provider) -> Result<Value, SubmitError> {

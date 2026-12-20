@@ -11,7 +11,7 @@ import { openSettings } from "../../lib/settingsNav";
 import { fmtEngineBytes } from "../../lib/engineOffers";
 import { setSizes } from "../../lib/families";
 import { howInstalled } from "../../lib/firstRunPlan";
-import { playSfx } from "../../lib/sfx";
+import { playUiSfx as playSfx } from "../../lib/sfx";
 import GpuNotice from "../GpuNotice";
 import HubTelemetryPreview from "../HubTelemetryPreview";
 import ComponentsUpdate from "./ComponentsUpdate";
