@@ -465,6 +465,15 @@ training, scenarios, plugins; the queue at the bottom.
 
 ## MCP
 
-`/mcp` is the studio itself: every tool calls the same route as a control of the window, through the router in
-the process. `ui_*` tools drive the open window over the bridge (`/mcp/window`); every change an agent makes is
+The studio serves `/mcp` and `/api/openapi.json` in process. The registry maps tools to the HTTP router;
+`every_route_is_a_tool` checks route coverage and lists exceptions in `NOT_TOOLS`. The assistant dispatcher
+advertises the subset permitted by `Caller::Assistant`. Its schema parity test compares each allowed
+definition with the external registry before adapting it to the model context.
+
+Run `node scripts/check-agent-coverage.mjs` against a running studio to compare external MCP and HTTP
+discovery. Add `--catalog` to query both community sites, compare cards and examples with the window API,
+and check actual thumbnail responses. The optional live test depends on third-party entries and network
+access; it does not install weights, submit generation jobs or call an LLM.
+
+The `ui_*` tools drive the open window over the bridge (`/mcp/window`); every change an agent makes is
 written to the activity journal. The guide an agent reads is `docs/mcp-skill.md`.

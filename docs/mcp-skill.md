@@ -1,7 +1,16 @@
 # Driving Art Studio
 
 Art Studio is a desktop studio for creating and editing images on this computer. Its MCP server is the studio
-itself: every tool calls the same route as a control of its window, so an agent can do what a person can.
+itself. Use `tools/list` to discover the operations exposed to external clients. For HTTP clients the
+running build publishes its OpenAPI document at `GET /api/openapi.json`. Tools and HTTP operations are
+not one-to-one: aliases can share a handler, while some routes serve files or handle private window actions.
+
+The built-in assistant uses the same registry except for five coordination commands:
+`assistant_requests_wait`, `assistant_request_answer`, `studio_batch`, `windows_watch` and
+`window_command_drop`. In a short model context, use the assistant-only `find_studio_tools` with a tool
+name or keyword to bring its definition into the next turn. For long catalogue results follow the
+`read_catalog_result` continuation with the supplied result and byte offset; it reads the same response
+without requesting another page from the site.
 
 Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` changes the port).
 
