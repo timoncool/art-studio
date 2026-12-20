@@ -144,6 +144,8 @@ fn tool_json_for(name: &str, id: Value, value: Value) -> Response {
     let subject = match name {
         "pipeline_create" | "pipeline_get" | "pipeline_update" => "Pipeline definition",
         "image_models" | "models_list" | "cloud_models" | "cloud_models_refresh" => "Model catalogue",
+        "catalog_search" | "catalog_entry" | "catalog_example" => "Community catalogue",
+        "open_api_get" => "Local OpenAPI document",
         "work_get" => "Work",
         _ => return tool_json(id, value),
     };

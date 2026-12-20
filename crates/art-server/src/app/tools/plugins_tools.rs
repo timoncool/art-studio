@@ -12,7 +12,7 @@ pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "open_api_get",
-            description: "Read the OpenAPI method and path inventory of the local studio router.",
+            description: "Read the local OpenAPI document: HTTP methods, paths, query parameters and request bodies.",
             schema: nothing,
             call: |_| get("/api/openapi.json".into()),
         },

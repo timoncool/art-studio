@@ -1,5 +1,22 @@
 use super::*;
 
+#[test]
+fn assistant_and_external_registry_have_identical_allowed_schemas() {
+    let offered = chat_tools();
+    let registry = tools();
+    assert_eq!(offered.len(), registry.iter().filter(|t| Caller::Assistant.allows(t.name)).count());
+    for tool in registry.iter() {
+        let def = offered.iter().find(|def| def["function"]["name"] == tool.name);
+        assert_eq!(def.is_some(), Caller::Assistant.allows(tool.name), "{}", tool.name);
+        if let Some(def) = def {
+            assert_eq!(def["function"]["parameters"], (tool.schema)(), "{}", tool.name);
+        }
+    }
+    let search = offered.iter().find(|t| t["function"]["name"] == "catalog_search").unwrap();
+    assert_eq!(search["function"]["parameters"]["properties"]["source"]["enum"][0], "community");
+}
+
+
 // ---------------------------------------------------------------- every route is a tool
 
 /// The routes of build_router: (METHOD, path pattern).
@@ -423,8 +440,12 @@ async fn catalog_tools_share_the_five_sources_and_the_file_boundaries() {
         ("catalog_install", "/catalog/install"),
     ] {
         let tool = tool(name);
-        assert_eq!((tool.schema)()["properties"]["source"]["enum"], ids);
-        for source in ids.as_array().unwrap() {
+        let mut expected = ids.clone();
+        if name == "catalog_search" {
+            expected.as_array_mut().unwrap().insert(0, json!("community"));
+        }
+        assert_eq!((tool.schema)()["properties"]["source"]["enum"], expected);
+        for source in expected.as_array().unwrap() {
             let args = json!({ "source": source, "id": "one", "entry": "one", "version": "two", "name": "three.pth" });
             let call = (tool.call)(&args).unwrap();
             assert!(route_of(path, &call.path));

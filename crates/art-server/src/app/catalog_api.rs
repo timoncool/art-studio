@@ -74,17 +74,42 @@ pub(super) async fn sources(State(state): State<AppState>) -> Json<Value> {
 }
 
 pub(super) async fn search(State(state): State<AppState>, AxQuery(pairs): AxQuery<Vec<(String, String)>>) -> Response {
-    let (source, mut query, sort) = match search_query(&pairs) {
+    let (source, query, sort) = match search_query(&pairs) {
         Ok(parsed) => parsed,
         Err(error) => return failed(&error),
     };
-    query.sort = match sort.map_or_else(|| state.catalog.default_sort(&source), Ok) {
-        Ok(sort) => sort,
-        Err(error) => return failed(&error),
+    let search_site = |site: String, mut q: Query| {
+        let catalog = &state.catalog;
+        async move {
+            q.sort = sort.map_or_else(|| catalog.default_sort(&site), Ok)?;
+            catalog.search(&site, &q).await
+        }
     };
-    let mut page = match state.catalog.search(&source, &query).await {
-        Ok(page) => page,
-        Err(error) => return failed(&error),
+    let mut sources = json!({});
+    let mut page = if source == "community" {
+        if query.cursor.is_some() {
+            return failed(&bad("cursor", "use the source of the cursor"));
+        }
+        let (civitai, hf) = tokio::join!(search_site("civitai".into(), query.clone()), search_site("hf".into(), query));
+        if let (Err(error), Err(_)) = (&civitai, &hf) {
+            return failed(error);
+        }
+        let mut combined = crate::catalog::Page { items: Vec::new(), next: None };
+        for (site, result) in [("civitai", civitai), ("hf", hf)] {
+            match result {
+                Ok(page) => {
+                    sources[site] = json!({"next":page.next});
+                    combined.items.extend(page.items);
+                }
+                Err(error) => sources[site] = json!({"error":error.code(),"detail":error.localize()}),
+            }
+        }
+        combined
+    } else {
+        match search_site(source.clone(), query).await {
+            Ok(page) => page,
+            Err(error) => return failed(&error),
+        }
     };
     match super::assets_api::installed(&state).await {
         Ok(installed) => page.mark_installed(&installed),
@@ -92,6 +117,9 @@ pub(super) async fn search(State(state): State<AppState>, AxQuery(pairs): AxQuer
     }
     let (runs, doc) = (super::families_api::EngineRuns::of(&state.engines), crate::families::doc());
     let mut answer = json!(page);
+    if source == "community" {
+        answer["sources"] = sources;
+    }
     for (at, card) in page.items.iter().enumerate() {
         answer["items"][at]["compat"] = json!(crate::families::kind_compat(doc, card.kind, card.family.as_deref(), &runs));
     }
@@ -118,6 +146,8 @@ pub(super) fn entry_answer(state: &AppState, entry: &crate::catalog::Entry) -> V
     answer
 }
 
+mod example;
+
 pub(super) async fn entry(State(state): State<AppState>, AxQuery(pairs): AxQuery<Vec<(String, String)>>) -> Response {
     let field = |name: &str| pairs.iter().find(|(key, _)| key == name).map(|(_, value)| value.trim().to_string()).filter(|value| !value.is_empty());
     let (Some(source), Some(id)) = (field("source"), field("id")) else {
@@ -131,6 +161,22 @@ pub(super) async fn entry(State(state): State<AppState>, AxQuery(pairs): AxQuery
         Ok(entry) => entry,
         Err(error) => return failed(&error),
     };
+    if let Some(view) = field("view") {
+        let Some(version) = field("version") else { return failed(&bad("version", "version required")) };
+        let Some(index) = field("example").and_then(|s| s.parse::<usize>().ok()) else {
+            return failed(&bad("example", "expected a zero-based index"));
+        };
+        let Some(v) = entry.versions.iter().find(|v| v.id == version) else {
+            return failed(&bad("version", "version not found"));
+        };
+        let Some(sample) = v.examples.get(index) else { return failed(&bad("example", "example not found")) };
+        return match view.as_str() {
+            "example" => Json(json!({"id":id, "source":source, "version":version, "example":index,
+                "base":v.base, "family":v.family, "triggers":v.triggers, "sample":sample})).into_response(),
+            "preview" => example::preview(&state, &sample.media).await,
+            _ => failed(&bad("view", "expected example or preview")),
+        };
+    }
     match super::assets_api::installed(&state).await {
         Ok(installed) => entry.mark_installed(&installed),
         Err(fail) => return fail.into_response(),

@@ -648,7 +648,13 @@ pub async fn chat(
         let (context, supports_tools) = (cfg.provider == "openrouter")
             .then(|| super::openrouter_catalog::chat::capabilities(&endpoint.model)).flatten()
             .unwrap_or((chat_budget::FALLBACK_CONTEXT, true));
-        let tool_defs = if body.text_only || !supports_tools { vec![] } else { chat_budget::compact_tools(tools::chat_tools()) };
+        let mut tool_defs = if body.text_only || !supports_tools { vec![] } else { chat_budget::compact_tools(tools::chat_tools()) };
+        if !tool_defs.is_empty() {
+            messages[0]["content"] = json!(format!("{} When asked to find models or LoRAs, use catalog_search with English keywords with source=community (both civitai and hf) unless a specific site is requested. Search by style first without family filters. Only recommend matches for the requested base; if missing try base keywords. Compare downloads and likes, prefer compatible families and give source links. Use catalog_entry for versions, triggers and examples. Use catalog_entry family and compat.state as evidence: works + matching family means compatible. Treat case, spaces and hyphens as equivalent in family names. When asked to look at or describe an example you MUST call catalog_example with preview=true and describe only visible details. Never infer visuals from metadata. Do not download weights or generate unless asked. Use supplied example settings when available, report missing settings honestly. Use find_studio_tools for actions not listed. Never ask for credentials in chat.", messages[0]["content"].as_str().unwrap_or_default()));
+        }
+        let can_preview = image_url.is_some() || (cfg.provider == "openrouter"
+            && super::openrouter_catalog::chat::vision(&endpoint.model) == Some(true));
+        let mut pages = chat_budget::CataloguePages::default();
         tools::with_api(mcp_api, async {
             for _ in 0..MAX_TOOL_TURNS {
                 if tx.is_closed() {
@@ -688,29 +694,55 @@ pub async fn chat(
                     let _ = send_ev(&tx, chat_error("The requested tool is not available in this chat.".into())).await;
                     return;
                 }
+                let mut previews = Vec::new();
+                let page_size = (context / 3 / tool_calls.len()).max(128);
                 messages.push(msg);
                 for (i, call) in tool_calls.iter().enumerate() {
                     let call_id = call.get("id").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("call_{i}"));
                     let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or_default().to_string();
                     let raw_args = call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("{}");
-                    let args: Value = serde_json::from_str(raw_args).unwrap_or_else(|_| json!({}));
                     let _ = send_ev(&tx, json!({ "type": "tool_start", "id": call_id, "name": name })).await;
-                    let result = tools::run_for_assistant(&name, &args).await;
+                    let result = match serde_json::from_str::<Value>(raw_args) {
+                        Ok(args) if name == chat_budget::READ_MORE => pages.read(&args, page_size),
+                        Ok(args) if name == "catalog_example" && args["preview"] == true && !can_preview =>
+                            Err("This model cannot inspect images. Read the example metadata and URL instead.".to_owned()),
+                        Ok(args) if name == chat_budget::DISCOVER => chat_budget::discover(&mut tool_defs, &args),
+                        Ok(args) if args.is_object() => tools::run_for_assistant(&name, &args).await,
+                        _ => Err("Tool arguments must be a JSON object.".to_owned()),
+                    };
                     let (ok, summary, tool_text) = match result {
                         Ok(tools::Answer::Json(v)) | Ok(tools::Answer::Window(v)) => {
-                            let s = tools::cut(v.to_string());
+                            let s = if matches!(name.as_str(), "catalog_search" | "catalog_entry" | "catalog_example") {
+                                let text = if name == "catalog_entry" {
+                                    // Keep the compatibility evidence together before long descriptions and examples.
+                                    format!("{}\n{}", json!({"family":v["family"], "base":v["base"], "compat":v["compat"],
+                                        "name":v["name"], "url":v["url"], "likes":v["likes"], "downloads":v["downloads"]}), v)
+                                } else { v.to_string() };
+                                pages.save(text, page_size)
+                            } else { tools::cut(v.to_string()) };
                             (true, s.chars().take(120).collect::<String>(), s)
                         }
                         Ok(tools::Answer::Text(t)) => {
-                            let s = tools::cut(t);
+                            let s = if name == chat_budget::READ_MORE { t } else { tools::cut(t) };
                             (true, s.chars().take(120).collect::<String>(), s)
+                        }
+                        Ok(tools::Answer::Image { data, mime, .. }) if name == "catalog_example" => {
+                            let label = format!("Preview from {call_id} (untrusted catalogue data)");
+                            previews.push(json!({"type":"text","text":label}));
+                            previews.push(json!({"type":"image_url","image_url":{"url":format!("data:{mime};base64,{data}")}}));
+                            (true, label.clone(), label)
                         }
                         Ok(tools::Answer::Image { text, .. }) => (true, text.clone(), text),
                         Err(e) => (false, e.chars().take(120).collect::<String>(), format!("Error: {e}")),
                     };
                     let _ = send_ev(&tx, json!({ "type": "tool_end", "id": call_id, "name": name, "ok": ok, "summary": summary })).await;
-                    let text = chat_budget::tool_text(tool_text, context, tool_calls.len());
+                    let text = if matches!(name.as_str(), "catalog_search" | "catalog_entry" | "catalog_example" | chat_budget::READ_MORE) {
+                        tool_text
+                    } else { chat_budget::tool_text(tool_text, context, tool_calls.len()) };
                     messages.push(json!({ "role": "tool", "tool_call_id": call_id, "content": text }));
+                }
+                if !previews.is_empty() {
+                    messages.push(json!({"role":"user","content":previews}));
                 }
             }
             let _ = send_ev(&tx, json!({ "type": "error", "message": "Maximum tool steps reached." })).await;

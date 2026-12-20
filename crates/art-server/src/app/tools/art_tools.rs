@@ -882,11 +882,11 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "catalog_search",
-            description: "Search a model site: cards with a cover picture, name, author, kind (sub_kind is the site's word: LoCon, DoRA, adapter, quantized), base as the site names it and family as the studio names it (none: the studio has no recipe for that base), adult_level 0-4, downloads, likes, access (open, early_access until, paid, gated), the page on the site, whether it works here (compat), installed (the asset one of its files is here) and mark against the files here: installed, outdated (a newer version of the same base exists) or newer_other_base (newer versions exist only for another base); none when nothing of it is installed. A Hugging Face card says installed only: a repository lists no earlier versions. next is the cursor of the next page. A sort or filter the site does not have is refused with a code, never replaced. Hugging Face takes one family per search and answers LoRAs of a family most downloaded first.",
+            description: "Use community to search both Civitai and Hugging Face unless asked for one site. Use sources[site].next with that site for more. Returns cards with a cover picture, name, author, kind (sub_kind is the site's word: LoCon, DoRA, adapter, quantized), base as the site names it and family as the studio names it (none: the studio has no recipe for that base), adult_level 0-4, downloads, likes, access (open, early_access until, paid, gated), the page on the site, whether it works here (compat), installed (the asset one of its files is here) and mark against the files here: installed, outdated (a newer version of the same base exists) or newer_other_base (newer versions exist only for another base); none when nothing of it is installed. A Hugging Face card says installed only: a repository lists no earlier versions. next is the cursor of the next page. A sort or filter the site does not have is refused with a code, never replaced. Hugging Face takes one family per search and answers LoRAs of a family most downloaded first.",
             schema: || {
                 object(
                     json!({
-                        "source": { "type": "string", "enum": crate::catalog::source_ids() },
+                        "source": { "type": "string", "enum": std::iter::once("community").chain(crate::catalog::source_ids()).collect::<Vec<_>>() },
                         "text": { "type": "string", "description": "words to look for" },
                         "kind": { "type": "string", "enum": ["checkpoint", "lora", "vae", "upscaler", "embedding", "other"] },
                         "families": { "type": "array", "items": { "type": "string" }, "description": "family ids of the studio (image_models); empty means every base" },
@@ -921,6 +921,22 @@ pub(super) fn tools() -> Vec<Tool> {
                 )
             },
             call: |args| get(format!("/catalog/entry{}", query(&[("source", Some(text(args, "source")?)), ("id", Some(text(args, "id")?)), ("adult", given(args, "adult"))]))),
+        },
+        Tool {
+            name: "catalog_example",
+            description: "Read example metadata (prompt, negative, parameters, triggers) or view the actual preview image from catalog_entry. Index starts at zero; use preview=true for pixels.",
+            schema: || object(json!({
+                "source": {"type":"string","enum":crate::catalog::source_ids()},
+                "id":{"type":"string"}, "version":{"type":"string"},
+                "example":{"type":"integer","minimum":0},
+                "preview":{"type":"boolean"}, "adult":{"type":"boolean"}
+            }), &["source","id","version","example"]),
+            call: |args| {
+                let view = if args["preview"].as_bool().unwrap_or_default() { "preview" } else { "example" };
+                get(format!("/catalog/entry{}", query(&[("source",Some(text(args,"source")?)),
+                    ("id",Some(text(args,"id")?)),("version",Some(text(args,"version")?)),
+                    ("example",given(args,"example")),("view",Some(view.to_string())),("adult",given(args,"adult"))])))
+            },
         },
         Tool {
             name: "catalog_peek",

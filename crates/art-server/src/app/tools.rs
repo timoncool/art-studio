@@ -530,34 +530,12 @@ pub(crate) async fn run_for_agent(
     result
 }
 
-/// Core studio tools offered to the built-in VLM assistant in OpenAI function-calling schema.
+/// Advertise the same tools that the assistant dispatcher accepts. Selection for
+/// a particular context window is handled by assistant_api::chat_budget.
 pub(crate) fn chat_tools() -> Vec<Value> {
-    const CURATED: &[&str] = &[
-        "studio_status",
-        "studio_wait",
-        "studio_system",
-        "image_models",
-        "image_plan",
-        "image_create",
-        "image_edit",
-        "works_list",
-        "work_get",
-        "work_mark",
-        "work_delete",
-        "jobs_list",
-        "job_get",
-        "job_cancel",
-        "styles_list",
-        "wildcards_list",
-        "projects_list",
-        "project_create",
-        "models_status",
-        "models_download",
-        "engine_unload",
-    ];
     tools()
         .iter()
-        .filter(|tool| CURATED.contains(&tool.name) && Caller::Assistant.allows(tool.name))
+        .filter(|tool| Caller::Assistant.allows(tool.name))
         .map(|tool| {
             json!({
                 "type": "function",

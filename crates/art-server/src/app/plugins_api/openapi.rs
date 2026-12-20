@@ -1,3 +1,6 @@
+#[path = "http_contract.rs"]
+mod http_contract;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
@@ -265,7 +268,7 @@ fn inventory(source: &str, version: &str) -> Result<Value, String> {
 }
 
 pub(super) fn document() -> Result<Value, String> {
-    inventory(SOURCE, crate::app::tools::app_version())
+    http_contract::describe(inventory(SOURCE, crate::app::tools::app_version())?)
 }
 
 #[cfg(test)]
@@ -296,7 +299,10 @@ mod tests {
                 }
                 assert!(METHODS.contains(&method.as_str()));
                 assert!(ids.insert(operation["operationId"].as_str().unwrap()));
-                assert!(operation.get("requestBody").is_none());
+                if let Some(body) = operation.get("requestBody") {
+                    assert_ne!(method,"get");
+                    assert!(body["content"]["application/json"]["schema"].is_object());
+                }
                 assert!(operation["responses"]["default"]["description"].is_string());
             }
         }
@@ -410,5 +416,33 @@ pub fn build_router(state: AppState) -> Router {
             let source = format!("pub fn build_router(state: AppState) -> Router {{\nRouter::new(){registration}\n}}\n");
             assert!(inventory(&source, "0.1.0").is_err(), "{registration}");
         }
+    }
+
+    #[test]
+    fn documents_http_payloads_not_flattened_agent_arguments() {
+        let doc = document().unwrap();
+        let paths = &doc["paths"];
+        let post = |path: &str| &paths[path]["post"]["requestBody"]["content"]["application/json"]["schema"];
+        for path in ["/tasks", "/tasks/plan", "/cloud/quote"] {
+            let schema = if path == "/tasks" { &post(path)["oneOf"][0] } else { post(path) };
+            let fields = &schema["properties"];
+            assert_eq!(schema["required"], json!(["model"]));
+            assert_eq!(fields["source"]["properties"]["strength"]["type"], "number");
+            assert_eq!(fields["loras"]["items"]["required"], json!(["asset"]));
+            for name in ["source_work", "mask_input", "reference_inputs", "upscale_factor", "extend_left"] {
+                assert!(fields.get(name).is_none());
+            }
+        }
+        assert!(post("/region/edit")["required"].as_array().unwrap().contains(&json!("mask_input")));
+        assert_eq!(post("/catalog/install")["properties"]["files"]["type"], "array");
+        assert!(post("/catalog/install")["properties"].get("name").is_none());
+        assert!(paths["/inputs"]["post"]["requestBody"]["content"]["image/png"].is_object());
+        assert!(paths["/queue/pause"]["post"].get("requestBody").is_none());
+        let args = paths["/catalog/search"]["get"]["parameters"].as_array().unwrap();
+        assert!(args.iter().any(|p| p["name"] == "family" && p["explode"] == true));
+        assert!(!args.iter().any(|p| p["name"] == "families"));
+        assert!(paths["/catalog/entry"]["get"]["parameters"].as_array().unwrap().iter().any(|p| p["name"] == "example"));
+        assert!(paths["/catalog/entry"]["get"]["responses"]["200"]["content"]["image/jpeg"].is_object());
+        assert!(paths["/projects/{pid}"]["put"]["requestBody"]["content"]["application/json"]["schema"]["properties"].get("pid").is_none());
     }
 }

@@ -148,7 +148,9 @@ fn examples(model: &Model) -> Vec<Example> {
         let Some(url) = widget.get("output").and_then(|output| output.get("url")).and_then(Value::as_str) else { continue };
         let url = if url.starts_with("http://") || url.starts_with("https://") { url.to_string() } else { resolve(&model.id, "main", url) };
         let kind = if VIDEOS.contains(&extension(&url).as_str()) { MediaKind::Video } else { MediaKind::Image };
-        let prompt = widget.get("text").and_then(Value::as_str).map(str::to_string);
+        let prompt = widget.get("text").and_then(Value::as_str)
+            .map(|text| text.trim_start_matches("UNICODE\0").trim())
+            .filter(|text| !text.is_empty() && *text != "-").map(str::to_string);
         examples.push(Example { media: media_of(url, kind, level), prompt, negative: None, params: Map::new() });
     }
     for sibling in model.siblings.iter().flatten() {

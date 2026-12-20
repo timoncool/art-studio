@@ -62,9 +62,78 @@ pub(super) fn compact_tools(mut tools: Vec<Value>) -> Vec<Value> {
     }
     // Keep routine creation/status tools ahead of administrative actions if
     // even the compact schema set doesn't fit in the model's window.
-    const FIRST: &[&str] = &["studio_status", "image_models", "studio_system", "image_create", "image_plan", "works_list", "work_get", "image_edit"];
+    const FIRST: &[&str] = &["studio_status", "image_models", "catalog_search", "catalog_entry", "catalog_example", "catalog_sources", "studio_system", "image_create", "image_plan", "works_list", "work_get", "image_edit"];
     tools.sort_by_key(|tool| FIRST.iter().position(|&name| tool["function"]["name"] == name).unwrap_or(FIRST.len()));
+    tools.insert(0, json!({
+        "type":"function","function":{
+            "name":READ_MORE,
+            "description":"Continue reading a long catalogue result at the supplied offset. No new network request.",
+            "parameters":{"type":"object","properties":{"result":{"type":"integer","minimum":0},"offset":{"type":"integer","minimum":0}},"required":["result","offset"]}
+        }
+    }));
+    tools.insert(0, json!({
+        "type":"function", "function":{
+            "name":DISCOVER,
+            "description":"Find and enable more Art Studio tools for the next turn. Search by English keyword or exact name, e.g. upscale, queue, catalog, layer, project, settings.",
+            "parameters":{"type":"object","properties":{"query":{"type":"string","minLength":1}},"required":["query"],"additionalProperties":false}
+        }
+    }));
     tools
+}
+
+pub(super) const READ_MORE: &str = "read_catalog_result";
+
+// Keep complete JSON including statistics and media URLs local to this chat.
+// Only the selected page is sent to the provider, without fetching any images.
+#[derive(Default)]
+pub(super) struct CataloguePages(Vec<String>);
+
+impl CataloguePages {
+    pub(super) fn save(&mut self, text: String, bytes: usize) -> String {
+        if estimate(&text) <= bytes { return text; }
+        let index = self.0.len();
+        self.0.push(text);
+        self.page(index, 0, bytes).unwrap_or_default()
+    }
+
+    fn page(&self, index: usize, offset: usize, bytes: usize) -> Option<String> {
+        let text = self.0.get(index)?;
+        let rest = text.get(offset..)?;
+        if estimate(rest) <= bytes { return Some(rest.to_owned()); }
+        let mut end = bytes.saturating_sub(100);
+        while !rest.is_char_boundary(end) { end -= 1; }
+        Some(format!("{}\n[Continue: read_catalog_result result={} offset={}]", &rest[..end], index, offset + end))
+    }
+
+    pub(super) fn read(&self, args: &Value, bytes: usize) -> Result<super::tools::Answer, String> {
+        let part = |key: &str| args[key].as_u64().and_then(|v| usize::try_from(v).ok());
+        part("result").zip(part("offset")).and_then(|(i, at)| self.page(i, at, bytes))
+            .map(super::tools::Answer::Text).ok_or_else(|| "Invalid catalogue page".into())
+    }
+}
+
+pub(super) const DISCOVER: &str = "find_studio_tools";
+
+// Change only this conversation's selection. Calls still need to be present
+// in the actual outgoing payload and pass Caller::Assistant at execution.
+pub(super) fn discover(defs: &mut [Value], args: &Value) -> Result<super::tools::Answer, String> {
+    let query = args["query"].as_str().unwrap_or_default().trim().to_ascii_lowercase();
+    let terms: Vec<_> = query.split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty()).take(8).collect();
+    if terms.is_empty() { return Err("Provide a tool name or keyword".into()); }
+    let rank = |tool: &Value| {
+        let name = tool["function"]["name"].as_str().unwrap_or_default();
+        if name == DISCOVER { return 0; }
+        if name == READ_MORE { return 1; }
+        if name == query { return 2; }
+        let desc = tool["function"]["description"].as_str().unwrap_or_default().to_ascii_lowercase();
+        let score = terms.iter().map(|term| if name.contains(term) { 3 } else { usize::from(desc.contains(term)) }).sum::<usize>();
+        27 - score
+    };
+    defs.sort_by_cached_key(rank);
+    let matches: Vec<_> = defs.iter().skip(2).take_while(|t| rank(t) < 27).take(8)
+        .map(|t| t["function"]["name"].clone()).collect();
+    Ok(super::tools::Answer::Json(json!({"matches":matches})))
 }
 
 pub(super) fn tool_text(mut text: String, context: usize, calls: usize) -> String {
@@ -82,7 +151,10 @@ pub(super) fn tool_text(mut text: String, context: usize, calls: usize) -> Strin
 /// Keep the full latest user request and the most recent tool-call/result
 /// group. Earlier turns are included newest first, never as orphaned replies.
 pub(super) fn payload(model: &str, messages: &[Value], tools: &[Value], context: usize) -> Option<Value> {
-    let user = messages.iter().rposition(|m| m["role"] == "user")?;
+    // A tool's requested preview is attached after all matching tool replies.
+    // It is not a new instruction and must stay with that tool group.
+    let user = messages.iter().enumerate().rfind(|(i, m)| m["role"] == "user"
+        && (*i == 0 || messages[*i - 1]["role"] != "tool"))?.0;
     let latest = messages.iter().rposition(|m| m["role"] == "assistant" && m["tool_calls"].is_array())
         .filter(|&idx| idx > user).unwrap_or(messages.len());
     let costs: Vec<_> = messages.iter().map(message_cost).collect();
@@ -157,6 +229,43 @@ mod tests {
         assert!(tools.iter().any(|tool| tool["function"]["name"] == "studio_status"));
         assert!(tools.iter().any(|tool| tool["function"]["name"] == "image_models"));
         assert!(estimate(&request.to_string()) + 1024 < 8192);
+    }
+
+    #[test]
+    fn catalogue_is_available_and_discovery_rotates_the_shared_registry() {
+        let mut defs = compact_tools(super::super::tools::chat_tools());
+        let first = payload("local", &conversation(), &defs, 8192).unwrap();
+        for name in [DISCOVER, "catalog_search", "catalog_entry"] {
+            assert!(first["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == name), "{name}");
+        }
+        assert!(defs.len() > 200);
+        assert!(!defs.iter().any(|t| t["function"]["name"] == "assistant_request_answer"));
+        for name in ["catalog_install","image_upscale","project_restore","queue_pause","style_create"] {
+            assert!(discover(&mut defs, &json!({"query":name})).is_ok());
+            let next = payload("openrouter", &conversation(), &defs, 8192).unwrap();
+            assert_eq!(next["tools"][0]["function"]["name"], DISCOVER);
+            assert_eq!(next["tools"][2]["function"]["name"], name);
+        }
+    }
+
+    #[test]
+    fn catalogue_pages_preserve_urls_and_unicode_without_reading_media() {
+        let mut pages = CataloguePages::default();
+        let text = json!({"likes":99, "downloads":555, "description":"雪".repeat(210), "cover":{"url":"https://image.civitai.com/example"}}).to_string();
+        let first = pages.save(text.clone(), 280);
+        let prefix = first.split_once("\n[Continue:").unwrap().0;
+        assert_eq!(format!("{}{}",prefix,pages.page(0,prefix.len(),1000).unwrap()),text);
+        assert!(pages.page(0,usize::MAX,400).is_none());
+    }
+
+    #[test]
+    fn preview_is_not_a_new_user_instruction() {
+        let mut messages = conversation();
+        messages.extend([json!({"role":"assistant","tool_calls":[{"id":"one"}]}),
+            json!({"role":"tool","tool_call_id":"one","content":"Preview"}),
+            json!({"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,AAAA"}}]})]);
+        let request = payload("vision", &messages, &[], 8192).unwrap();
+        assert_eq!(request["messages"],json!(messages));
     }
 
     #[test]
