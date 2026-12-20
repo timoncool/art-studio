@@ -957,6 +957,7 @@
     "upscaler": "超分模型",
     "chooseUpscaler": "选择超分模型",
     "assetsFailed": "无法加载已安装的放大模型。",
+    "onnxUnsupported": "ONNX · 不支持",
     "noUpscalers": "尚未安装超分模型。请在 OpenModelDB 中查找并安装。",
     "catalogueFailed": "OpenModelDB 暂不可用，请重试。",
     "openOpenmodeldb": "在模型中打开 OpenModelDB",

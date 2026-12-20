@@ -425,7 +425,7 @@ describe("the advanced Upscale dialog", () => {
     const choice = form().querySelectorAll<HTMLSelectElement>("select")[2].selectedOptions[0];
     expect(choice.textContent).toBe("Restored model");
     expect(choice.disabled).toBe(true);
-    expect(form().textContent).toContain("ONNX · models.compat.notSupported");
+    expect(form().textContent).toContain("upscale.onnxUnsupported");
     expect(form().textContent).not.toContain("upscale.noUpscalers");
     expect(enqueue().disabled).toBe(true);
     act(() => { submit(); });

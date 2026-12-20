@@ -300,7 +300,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
                       setAssetAttempt((n) => n + 1);
                     }}>{t("create.prompt.retry")}</button>
                   </>}
-                  {(unsupported || onlyOnnx) && <span role="status" className="upscale-note">ONNX · {t("models.compat.notSupported")}</span>}
+                  {(unsupported || onlyOnnx) && <span role="status" className="upscale-note">{t("upscale.onnxUnsupported")}</span>}
                   {installed?.length === 0 && <span className="upscale-note">{t("upscale.noUpscalers")}</span>}
                   <button type="button" className="cr-chip" onClick={() => void openCatalogue()} aria-busy={opening}>
                     {opening && <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden />}

@@ -339,6 +339,18 @@ describe("the open project", () => {
     prompt: id, seed: 1, parent: null, favorite: false, disliked: false,
   });
 
+  it("opens the latest unmarked result, not the first unit in its batch, without applying a recipe", async () => {
+    const works = vi.spyOn(art, "works").mockResolvedValue({ works: [
+      { ...image("rejected", "skip"), disliked: true }, image("last", "series"), image("first", "series"),
+    ], next: null });
+    onTestFinished(() => { works.mockRestore(); sessionStorage.clear(); });
+    useCreate.setState({ prompt: "unsent" });
+    await useCreate.getState().load();
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("last");
+    expect(useCreate.getState()).toMatchObject({ prompt: "unsent", activeUnit: 1, canvasPinned: false });
+    expect(works).toHaveBeenCalledTimes(1);
+  });
+
   it("restores the exact work, not unit zero or the newest unrelated series, preserving edits", async () => {
     const older = image("older", "insects"), beetle = image("beetle", "insects"), latest = image("fox", "other");
     const works = vi.spyOn(art, "works").mockResolvedValue({ works: [beetle, older], next: null });

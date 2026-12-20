@@ -961,6 +961,7 @@
     "upscaler": "Modelo de ampliação",
     "chooseUpscaler": "Escolha um ampliador",
     "assetsFailed": "Não foi possível carregar os modelos de ampliação instalados.",
+    "onnxUnsupported": "ONNX · Não suportado",
     "noUpscalers": "Nenhum ampliador instalado. Encontre um no OpenModelDB e instale-o.",
     "catalogueFailed": "OpenModelDB está indisponível. Tente novamente.",
     "openOpenmodeldb": "OpenModelDB em Modelos",

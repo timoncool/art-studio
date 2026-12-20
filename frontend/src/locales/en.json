@@ -959,6 +959,7 @@
     "upscaler": "Upscaler model",
     "chooseUpscaler": "Choose an upscaler",
     "assetsFailed": "Could not load installed upscalers.",
+    "onnxUnsupported": "ONNX · Not supported",
     "noUpscalers": "No upscaler is installed. Find one on OpenModelDB and install it.",
     "catalogueFailed": "OpenModelDB is unavailable. Try again.",
     "openOpenmodeldb": "OpenModelDB in Models",

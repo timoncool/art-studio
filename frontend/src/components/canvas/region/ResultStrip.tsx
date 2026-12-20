@@ -63,7 +63,10 @@ export default function ResultStrip({
             <Images size={15} aria-hidden /><span>{t("canvasRegion.toLibrary")}</span>
           </button>}
         </>}
-        {restoreMask && <button type="button" disabled={busy} onClick={restoreMask}>{t("canvasRegion.restoreMask")}</button>}
+        {/* A transient native disabled drops keyboard focus while decoding the mask. */}
+        {restoreMask && <button type="button" aria-disabled={busy} onClick={busy ? undefined : restoreMask}>
+          {t("canvasRegion.restoreMask")}
+        </button>}
         {item && <>
           {retry && <button type="button" disabled={busy} onClick={retry}>{t("canvasRegion.retry")}</button>}
           {discard && <button type="button" className="region-secondary" disabled={busy} onClick={discard}

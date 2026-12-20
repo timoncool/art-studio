@@ -39,13 +39,16 @@ export async function restoreGalleryDraft(id: string, selected: () => boolean, s
     const work = await art.work(id);
     if (!current()) return;
     let saved = recordedRecipe(work);
-    if (!saved || work.id !== id) return fail("queue.noForm");
+    // A canvas edit (e.g. region_edit) is a valid picture, not a Create
+    // recipe. A plain click already selected it; leave the draft untouched.
+    if (work.id !== id) return fail("create.feed.readFailed");
+    if (!saved) return;
     const advanced = isAdvancedUpscaleRecipe(saved);
     const restore = restoreUpscaleRecipe(saved);
-    if (advanced && !restore) return fail("queue.noForm");
+    if (advanced && !restore) return;
     const operation = restore ? "upscale" : saved.operation ?? work.operation;
-    if (operation !== "create" && operation !== "refine" && operation !== "extend" && operation !== "upscale") return fail("queue.noForm");
-    if (operation === "extend" && !saved.extend) return fail("queue.noForm");
+    if (operation !== "create" && operation !== "refine" && operation !== "extend" && operation !== "upscale") return;
+    if (operation === "extend" && !saved.extend) return;
     const model = restore ? restore.draft.model : saved.model;
     if (model && !useCreate.getState().models.length && !useCreate.getState().loaded) {
       const catalogue = await readGenerationModels();
@@ -76,7 +79,7 @@ export async function restoreGalleryDraft(id: string, selected: () => boolean, s
       }
       const loops = group && "loopback_count" in group && typeof group.loopback_count === "number" ? group.loopback_count : 1;
       if (loops > 1) count = 1;
-      if (!fitsBatch(size, count ?? 1, MAX_PICTURES)) return fail("queue.noForm");
+      if (!fitsBatch(size, count ?? 1, MAX_PICTURES)) return;
       saved = { ...saved, count: count ?? 1, batch_size: size, seed_mode: saved.seed_mode ?? group?.seed_mode,
         ...(loops > 1 ? { loopback_count: loops } : {}) };
     }
@@ -92,7 +95,7 @@ export async function restoreGalleryDraft(id: string, selected: () => boolean, s
     }
 
     const seed = work.origin.seed;
-    if (operation !== "upscale" && !Number.isSafeInteger(seed)) return fail("queue.noForm");
+    if (operation !== "upscale" && !Number.isSafeInteger(seed)) return;
     stop();
     const form = useCreate.getState();
     useGrid.getState().setOn(false);

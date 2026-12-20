@@ -140,6 +140,18 @@ function recorded(n: number, options: Partial<Recipe> = {}): Work {
     timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 } };
 }
 
+it.each(["edit", "replace"])("opens a region %s without a form error or overwriting the draft", async operation => {
+  const work = recorded(3);
+  Object.assign(work.recipe, { kind: "region_edit", operation });
+  vi.spyOn(art, "work").mockResolvedValue(work);
+  vi.spyOn(art, "works").mockResolvedValue({ works: [picture(3)], next: null });
+  await openGalleryWork({ ...picture(3), operation });
+  expect(shownOf(useCreate.getState()).unit?.work).toBe("w3");
+  expect(useCreate.getState().prompt).toBe("new draft");
+  expect(useFeed.getState().notice).toBeNull();
+  expect(art.queueTask).not.toHaveBeenCalled();
+});
+
 it("only the picture restores the entire draft beyond the first 120, starting at the selected seed", async () => {
   const work = recorded(199, { template: "typed", negative: "styled", negative_template: "avoid", width: 968, height: 1232,
     seed: 178, seed_mode: "up", count: 3, steps: 13, guidance: 3, sampler: "dpm++2m", scheduler: "simple",

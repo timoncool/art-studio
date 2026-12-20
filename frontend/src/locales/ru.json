@@ -963,6 +963,7 @@
     "upscaler": "Модель-апскейлер",
     "chooseUpscaler": "Выберите апскейлер",
     "assetsFailed": "Не удалось загрузить список установленных апскейлеров.",
+    "onnxUnsupported": "ONNX · Не поддерживается",
     "noUpscalers": "Апскейлер не установлен. Найдите модель в OpenModelDB и установите её.",
     "catalogueFailed": "OpenModelDB недоступен. Повторите попытку.",
     "openOpenmodeldb": "OpenModelDB в Моделях",

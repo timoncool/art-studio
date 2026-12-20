@@ -728,6 +728,8 @@ fn detector_worker(
                 }
             };
             let result = detect_one(&library, &models, &inputs.active, &mut detector, &id);
+            #[cfg(test)]
+            tests::pause_before_save(&id);
             let Some(saved) = commit_if_current(
                 &shared, epoch, &writes, &inputs,
                 || scan_inputs(&models, &config, &presets),
@@ -889,6 +891,146 @@ mod tests {
     use axum::body::Body;
     use axum::http::{header, Method, Request};
     use tower::ServiceExt;
+
+    // Only this test's thread pauses between real CPU inference and the normal commit check.
+    // No queue/settings locks are held here; the foreground thread can edit the same profile.
+    std::thread_local! {
+        pub(super) static BEFORE_SAVE: std::cell::RefCell<Option<Gate>> = const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) struct Gate {
+        ready: std::sync::mpsc::Sender<String>,
+        resume: std::sync::mpsc::Receiver<()>,
+    }
+
+    pub(super) fn pause_before_save(id: &str) {
+        BEFORE_SAVE.with(|slot| {
+            if let Some(gate) = slot.borrow().as_ref() {
+                gate.ready.send(id.to_string()).unwrap();
+                gate.resume.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+            }
+        });
+    }
+
+    const PACK: &str = "library-2026.12";
+
+    fn install_shipped_presets(dir: &Path) {
+        let catalogue = include_bytes!("../../../../docs/components/1/components.json");
+        let signature = include_bytes!("../../../../docs/components/1/components.json.sig");
+        crate::families::check_signature(catalogue, signature).unwrap();
+        let signed: Value = serde_json::from_slice(catalogue).unwrap();
+        let files = signed["files"].as_array().unwrap();
+        std::fs::create_dir_all(dir).unwrap();
+        let store = art_engine_detector::PresetStore::new(dir);
+        for (name, bytes) in [
+            ("library.json", include_bytes!("../../../../distribution/detector/presets/library.json").as_slice()),
+            ("index.json", include_bytes!("../../../../distribution/detector/presets/index.json").as_slice()),
+        ] {
+            let dest = format!("models/presets/{name}");
+            let entry = files.iter().find(|file| file["dest"] == dest).unwrap();
+            let hash = entry["sha256"].as_str().unwrap();
+            assert_eq!(entry["bytes"], bytes.len());
+            store.install(name, bytes, hash).unwrap();
+            let mut damaged = bytes.to_vec();
+            damaged[0] ^= 1;
+            assert_eq!(store.install(name, &damaged, hash).unwrap_err(), "preset sha256 mismatch");
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), bytes);
+            assert!(!store.has_previous(), "bad download must not consume rollback");
+        }
+        assert_eq!(store.load(PACK).unwrap().title, "Library");
+    }
+
+    #[test]
+    fn shipped_detector_preset_fails_closed_on_corrupt_download() {
+        let root = tempfile::tempdir().unwrap();
+        install_shipped_presets(root.path());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ART_DETECTOR_TEST_MODELS (read only) and a CPU ORT_DYLIB_PATH"]
+    async fn cpu_detector_queue_retries_switch_and_signed_rollback_without_stale_reports() {
+        use sha2::{Digest, Sha256};
+        use std::time::{Duration, Instant};
+        assert!(std::env::var_os("ART_STUDIO_MODELS_ROOT").is_none());
+        let models = PathBuf::from(std::env::var_os("ART_DETECTOR_TEST_MODELS").unwrap());
+        assert!(SESSION_FILES.iter().all(|name| models.join(name).is_file()));
+        assert!(PathBuf::from(std::env::var_os("ORT_DYLIB_PATH").unwrap()).is_file());
+        let root = tempfile::tempdir().unwrap();
+        let mut st = crate::AppState::new(root.path());
+        // A single manually driven worker; no automatic callbacks from the newly added works.
+        st.detector_pool = Arc::new(DetectorPool::new(1));
+        st.library = Arc::new(Library::new(root.path().join("fixture/data")));
+        let ids: Vec<_> = (1..=8).map(|seed| {
+            st.library.add(crate::library::tests::new_work("fixture", seed)).unwrap().id
+        }).collect();
+        let presets = presets_dir(&st);
+        install_shipped_presets(&presets);
+        // Put a different test revision over the trusted copy; the recovery target is signed.
+        let store = art_engine_detector::PresetStore::new(&presets);
+        let mut revision = store.load(PACK).unwrap();
+        revision.title = "Temporary revision".into();
+        let bytes = serde_json::to_vec(&revision).unwrap();
+        let hash = |data: &[u8]| Sha256::digest(data).iter().map(|v| format!("{v:02x}")).collect::<String>();
+        let digest = hash(&bytes);
+        store.install("library.json", &bytes, &digest).unwrap();
+        let index = serde_json::to_vec(&json!({"presets":[
+            {"id":PACK, "file":"library.json", "sha256":digest}
+        ]})).unwrap();
+        store.install("index.json", &index, &hash(&index)).unwrap();
+        assert_eq!(settings_put(State(st.clone()), Json(json!({"enabled":true,"preset":"library"}))).await.status(), StatusCode::OK);
+        assert_eq!(library_detect(State(st.clone()), Json(json!({"all":true}))).await.status(), StatusCode::OK);
+        let pool = &st.detector_pool;
+        assert_eq!(pool.status()["queued"], ids.len());
+        let library = st.library.clone();
+        let config = st.models_root.join("detector.json");
+        let shared = pool.shared.clone();
+        let writes = pool.writes.clone();
+        let (ready, waiting) = std::sync::mpsc::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        println!("p10 pid={} workers=1 CPU-only", std::process::id());
+        let worker = std::thread::spawn(move || {
+            BEFORE_SAVE.with(|slot| slot.replace(Some(Gate { ready, resume })));
+            detector_worker(library, models, config, presets, shared, writes);
+        });
+        let next = || {
+            let id = waiting.recv_timeout(Duration::from_secs(60)).unwrap();
+            assert!(st.library.get(&id).unwrap().work.detector.is_none(), "stale write before commit");
+            assert_eq!(pool.status()["active"], 1);
+            id
+        };
+        let first = next();
+        assert_eq!(pool.status()["queued"], ids.len() - 1);
+        assert_eq!(pool.enqueue([first.clone()], false), (0, 1));
+        assert_eq!(settings_put(State(st.clone()), Json(json!({"preset":PACK}))).await.status(), StatusCode::OK);
+        assert_eq!(store.load(PACK).unwrap().title, "Temporary revision");
+        release.send(()).unwrap();
+        assert_eq!(next(), first, "first attempt must be retried after preset switch");
+        assert_eq!(presets_rollback(State(st.clone())).await.status(), StatusCode::OK);
+        assert_eq!(store.load(PACK).unwrap().title, "Library");
+        assert!(!store.has_previous());
+        release.send(()).unwrap();
+        assert_eq!(next(), first, "second attempt must be retried after pack rollback");
+        for _ in 1..ids.len() {
+            release.send(()).unwrap();
+            next();
+        }
+        // Stop after the pending final commit. Joining guarantees no late work or retained session.
+        pool.shared.0.lock().unwrap().stopping = true;
+        release.send(()).unwrap();
+        worker.join().unwrap();
+        println!("p10 elapsed_ms={} status={}", start.elapsed().as_millis(), pool.status());
+        assert_eq!(pool.status(), json!({"queued":0,"active":0,"done":ids.len(),"failed":0,"workers":1}));
+        assert!(pool.shared.0.lock().unwrap().pending.is_empty());
+        for id in ids {
+            let work = st.library.get(&id).unwrap().work;
+            let report = work.detector.unwrap();
+            assert_eq!(report["preset"], PACK);
+            assert_eq!(report["preset_title"], "Library");
+            assert!(report["quality"].is_object());
+            assert_eq!(work.detectors.unwrap().as_object().unwrap().len(), 1);
+        }
+    }
 
     #[test]
     fn detector_status_rejects_empty_files_and_directories() {

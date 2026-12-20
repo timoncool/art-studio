@@ -23,6 +23,7 @@ import { applied, fromTask, fromWorks, lineageOf, queuedUnit, runningView, shown
 import type { QueueTask } from "../../lib/art";
 import { mergedTasks, summaryOf } from "./feedLogic";
 import { currentProjectId, currentProjectVersion } from "../projects/current";
+import { storedGalleryPreferences } from "../library/galleryPreferences";
 import { rememberWork, rememberedWork, restoreWork } from "./workspaceSelection";
 import { formChanged } from "./form/localDraft";
 import { usePromptHistory } from "../projects/historyStore";
@@ -598,11 +599,18 @@ export const useCreate = create<State>((set, get) => {
         const selected = restored.length && current() ? fromWorks(restored)[0] : null;
         const works = selected ? [...page.works, ...restored] : page.works;
         const kept = fromWorks(page.works);
+        // A fresh window has no session pin. Show the most recent visible
+        // result without replaying its settings or changing a typed draft.
+        const blur = storedGalleryPreferences().blurMature;
+        const latest = !saved && !was.loaded && current() && !was.mode && !was.start && !was.submitting
+          ? page.works.find(w => !w.disliked && (!blur || (w.detector_level ?? 0) < 2) && (!scope || w.project === scope))
+          : undefined;
         set((state) => {
           // what this window follows stays as it is; what was made elsewhere meanwhile joins in front
           const mine = new Set(state.tasks.map((task) => task.id));
           const tasks = [...kept.filter((task) => !mine.has(task.id)), ...state.tasks];
           let target: UnitView | undefined;
+          const initial = selected ?? (latest ? tasks.find(t => t.id === (latest.task ?? latest.id)) : undefined);
           if (selected) {
             const index = tasks.findIndex(t => t.id === selected.id);
             if (index < 0) tasks.push(selected);
@@ -611,12 +619,14 @@ export const useCreate = create<State>((set, get) => {
               tasks[index] = mergedTasks([tasks[index]], [selected])[0];
             }
             target = tasks.find(t => t.id === selected.id)?.units.find(u => u.work === saved);
+          } else if (latest) {
+            target = initial?.units.find(u => u.work === latest.id);
           }
           return {
             ...catalogue, loaded: true, loadError: null, modelId: state.modelId ?? usable?.id ?? null, tasks,
             ...(state.modelId == null && usable?.family?.startsWith("cloud:openrouter:") && !state.exactSize
               ? { exactSize: { width: usable.defaults.width, height: usable.defaults.height } } : {}),
-            ...(target && selected ? { activeTask: selected.id, activeUnit: target.index, restoredWork: saved } : {}),
+            ...(target && initial ? { activeTask: initial.id, activeUnit: target.index, restoredWork: target.work } : {}),
             marks: marksFrom(state.marks, works, readGeneration), lineage: { ...state.lineage, ...lineageOf(works) },
           };
         });

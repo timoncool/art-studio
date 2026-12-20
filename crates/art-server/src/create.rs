@@ -1698,6 +1698,60 @@ mod tests {
         }
     }
 
+    /// Replay a single local structured prompt in a temporary library. References
+    /// are supplied as pixels rather than looking up ids in a user's library.
+    #[tokio::test]
+    #[ignore = "requires ART_TEST_REPLAY, a local SDCPP runtime, installed weights and an idle GPU"]
+    async fn live_ideogram_replay_keeps_json_seed_dimensions_and_reference() {
+        let dir = std::path::PathBuf::from(std::env::var_os("ART_TEST_REPLAY").unwrap());
+        let base = std::path::PathBuf::from(std::env::var_os("ART_TEST_INPAINT_ROOT").unwrap());
+        assert!(std::env::var_os("ART_STUDIO_MODELS_ROOT").is_some());
+        let root = tempfile::tempdir().unwrap();
+        std::fs::copy(base.join("engines.json"), root.path().join("engines.json")).unwrap();
+        let mut deps = deps(root.path());
+        deps.engines = Arc::new(Engines::new(root.path()).with_fixture_weights(&base));
+        // Catalogue recipes with a minimum runtime version are only visible
+        // when the local engine's installation receipt is present.
+        for entry in std::fs::read_dir(base.join("models/engine")).unwrap() {
+            let entry = entry.unwrap();
+            let receipt = entry.path().join("_engine.zip.json");
+            if receipt.is_file() {
+                let target = root.path().join("models/engine").join(entry.file_name());
+                std::fs::create_dir_all(&target).unwrap();
+                std::fs::copy(receipt, target.join("_engine.zip.json")).unwrap();
+            }
+        }
+        crate::families::open(&base);
+        let mut raw: Value = serde_json::from_slice(&std::fs::read(dir.join("recipe.json")).unwrap()).unwrap();
+        assert!(matches!(raw["model"].as_str(), Some("ideogram4" | "ideogram4-6")));
+        let prompt: Value = serde_json::from_str(raw["prompt"].as_str().unwrap()).unwrap();
+        assert!(prompt.is_object());
+        if let Some(refs) = raw.get_mut("references").and_then(Value::as_array_mut) {
+            for (index, slot) in refs.iter_mut().enumerate() {
+                let bytes = std::fs::read(dir.join(format!("ref{index}.png"))).unwrap();
+                let upload = deps.library.add_input(&bytes).unwrap();
+                slot.as_object_mut().unwrap().remove("work");
+                slot["input"] = json!(upload.id);
+            }
+        }
+        let task = submit(&deps, recipe(raw.clone())).await.unwrap();
+        assert_eq!(task.units.len(), 1);
+        let done = deps.jobs.wait(&task.units[0].job_id, 240).await.unwrap();
+        let work = done["result"]["work"].as_str().unwrap_or_else(|| panic!("replay failed: {}", done["error"]));
+        let result = deps.library.get(work).unwrap().work;
+        assert_eq!(result.origin.seed, raw["seed"].as_u64().unwrap());
+        assert_eq!(result.recipe["prompt"], raw["prompt"]);
+        for key in ["model", "steps", "guidance", "sampler", "scheduler", "references"] {
+            assert_eq!(result.recipe[key], raw[key], "recipe field {key}");
+        }
+        let output = crate::library::open_picture(&deps.library.image(work).unwrap()).unwrap().into_rgb8();
+        assert_eq!(json!(output.dimensions()), json!([raw["width"], raw["height"]]));
+        eprintln!("model={} seed={} size={:?} references={} engine={}", raw["model"], result.origin.seed,
+            output.dimensions(), raw["references"].as_array().map_or(0, Vec::len), result.origin.engine_version);
+        let mut out = std::fs::File::create_new(dir.join("result.png")).unwrap();
+        output.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    }
+
     #[tokio::test]
     async fn canvas_extend_replays_the_uploaded_rgba_at_the_expanded_anchor() {
         let root = tempfile::tempdir().unwrap();

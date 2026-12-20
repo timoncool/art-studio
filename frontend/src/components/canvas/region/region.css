@@ -101,7 +101,8 @@
   border-color: var(--color-accent);
 }
 
-:is(.region-bar, .region-results, .region-panel, .region-options) button:disabled { opacity: 0.55; }
+:is(.region-bar, .region-results, .region-panel, .region-options) button:disabled,
+.region-results button[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 :is(.region-strength, .region-range) input { accent-color: var(--color-accent); }
 
 .region-icon {

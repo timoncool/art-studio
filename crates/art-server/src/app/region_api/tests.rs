@@ -285,6 +285,43 @@ fn rgba_input(state: &AppState, pixels: &Pixels) -> String {
     state.library.add_input(png.get_ref()).unwrap().id
 }
 
+/// Use the actual mask and flattened RGBA emitted by the browser. All writes
+/// except for the single exported result stay in a disposable AppState.
+#[tokio::test]
+#[ignore = "requires ART_TEST_COMPOSITE, a local SDCPP runtime, Fibo Edit Turbo and an idle GPU"]
+async fn live_inpaint_cutout_composite() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ART_TEST_COMPOSITE").unwrap());
+    let base = std::path::PathBuf::from(std::env::var_os("ART_TEST_INPAINT_ROOT").unwrap());
+    assert!(std::env::var_os("ART_STUDIO_MODELS_ROOT").is_some());
+    let root = tempfile::tempdir().unwrap();
+    std::fs::copy(base.join("engines.json"), root.path().join("engines.json")).unwrap();
+    let mut state = AppState::new(root.path());
+    state.set_engines(std::sync::Arc::new(Engines::new(root.path()).with_fixture_weights(&base)));
+    let router = crate::build_router(state.clone());
+    let original = image::open(dir.join("original.png")).unwrap().into_rgba8();
+    let parent = picture(&state, &Pixels {
+        width: original.width(), height: original.height(), channels: 4, data: original.into_raw(),
+    });
+    let mut body: Value = serde_json::from_slice(&std::fs::read(dir.join("request.json")).unwrap()).unwrap();
+    assert_eq!(body["options"]["model"], "fibo2-edit-turbo");
+    body.as_object_mut().unwrap().remove("pid");
+    body["source_work"] = json!(parent);
+    for key in ["source_input", "mask_input"] {
+        let bytes = std::fs::read(dir.join(format!("{key}.png"))).unwrap();
+        body[key] = json!(state.library.add_input(&bytes).unwrap().id);
+    }
+    let (status, queued) = request(&router, Method::POST, "/region/edit", Some(body)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
+    let done = state.jobs.wait(queued["job_id"].as_str().unwrap(), 180).await.unwrap();
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(done["result"]["status"], "accepted");
+    let id = done["result"]["work"].as_str().unwrap();
+    assert_ne!(id, parent);
+    let output = crate::library::open_picture(&state.library.image(id).unwrap()).unwrap();
+    let mut out = std::fs::File::create_new(dir.join("result.png")).unwrap();
+    output.write_to(&mut out, image::ImageFormat::Png).unwrap();
+}
+
 #[tokio::test]
 async fn composite_input_drives_region_pixels_while_replay_preserves_the_parent() {
     const CHILD: &str = "ART_TEST_REGION_COMPOSITE_CHILD";
