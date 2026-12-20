@@ -47,6 +47,7 @@ export function keyAction(event: KeyLike): KeyAction | null {
 export type LightboxItem = {
   id: string;
   prompt: string;
+  input?: string;
   detectorLevel?: number;
   model?: string;
   width: number;
@@ -77,7 +78,7 @@ export function itemOfPreview(jobId: string, frame: PreviewFrame): PreviewItem {
   return { ...frame, jobId, id: JSON.stringify([jobId, frame.frame, frame.width, frame.height]) };
 }
 
-export const compareFileOf = (item: CompareItem) => "jobId" in item ? art.previewUrl(item.jobId, item.frame) : fileOf(item);
+export const compareFileOf = (item: CompareItem) => "jobId" in item ? art.previewUrl(item.jobId, item.frame) : item.input ? art.inputUrl(item.input) : fileOf(item);
 
 export function itemOfWork(work: WorkSummary): LightboxItem {
   return { id: work.id, prompt: work.prompt, model: work.model, width: work.width, height: work.height, seed: work.seed, created: work.created_at, group: work.task, detectorLevel: work.detector_level };

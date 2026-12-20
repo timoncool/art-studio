@@ -6,6 +6,8 @@ export type CanvasAnchors = {
   rail: HTMLElement;
   options: HTMLElement;
   panel: HTMLElement;
+  history?: HTMLElement;
+  historyActions?: HTMLElement;
   results: HTMLElement;
 };
 
@@ -17,16 +19,19 @@ export function useCanvasAnchors() {
     const make = (name: keyof CanvasAnchors) => (element: HTMLElement | null) => {
       if (element) elements[name] = element;
       else delete elements[name];
-      const { viewport, rail, options, panel, results } = elements;
-      const next = viewport && rail && options && panel && results ? { viewport, rail, options, panel, results } : null;
+      const { viewport, rail, options, panel, results, history, historyActions } = elements;
+      const next = viewport && rail && options && panel && results ? { viewport, rail, options, panel, results, history, historyActions } : null;
       setAnchors((previous) => previous && next && previous.viewport === next.viewport && previous.rail === next.rail
-        && previous.options === next.options && previous.panel === next.panel && previous.results === next.results ? previous : next);
+        && previous.options === next.options && previous.panel === next.panel && previous.results === next.results
+        && previous.history === next.history && previous.historyActions === next.historyActions ? previous : next);
     };
     return {
       viewportRef: make("viewport"),
       railRef: make("rail"),
       optionsRef: make("options"),
       panelRef: make("panel"),
+      historyRef: make("history"),
+      historyActionsRef: make("historyActions"),
       resultsRef: make("results"),
     };
   });

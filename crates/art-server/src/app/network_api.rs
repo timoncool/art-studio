@@ -19,6 +19,8 @@ const NETWORK_ROUTES: &[(&str, &str)] = &[
     ("PUT", "/catalog/keys/{source}"),
     ("GET", "/assets/{id}/updates"),
     ("POST", "/families/install"),
+    ("POST", "/cloud/models/refresh"),
+    ("GET", "/assistant/openrouter/models"),
     ("POST", "/engine/openrouter/verify"),
     ("PUT", "/engine/openrouter/settings"),
     ("POST", "/engine/proxy/test"),

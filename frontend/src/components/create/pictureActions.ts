@@ -92,7 +92,7 @@ export function runMenuItem(item: MenuItemId, work: string, gallery?: WorkSummar
       break;
     }
     case "zones": void openZonesForWork(work); break;
-    case "newProject": case "control": case "template": case "compare": break;
+    case "newProject": case "template": case "compare": break;
   }
 }
 

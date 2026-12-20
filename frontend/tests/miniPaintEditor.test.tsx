@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MiniPaintEditor from "../src/components/editor/MiniPaintEditor";
+import { useStore } from "../src/store";
 import { useEditor } from "../src/components/editor/editorStore";
 import { BASE } from "../src/lib/api";
 import en from "../src/locales/en.json";
@@ -43,7 +44,7 @@ afterEach(() => {
   root = null;
   host?.remove();
   host = null;
-  useEditor.setState({ work: null });
+  useEditor.setState({ work: null, pending: null });
   vi.unstubAllGlobals();
 });
 
@@ -70,7 +71,8 @@ it("opens the installed editor in the interface language", async () => {
   await settle();
 
   expect(calls).toEqual([{ url: `${BASE}/editor/status`, method: "GET" }]);
-  expect(host!.querySelector(".ed-title")?.textContent).toBe(ru.editor.title);
+  expect(host!.querySelector(".ed-overlay")?.getAttribute("aria-label")).toBe(ru.editor.title);
+  expect(host!.querySelector(".ed-head, .ed-title, .ed-save")).toBeNull();
   expect(frame()?.getAttribute("src")).toBe(`/editor/files/@1.0/index.html?lang=ru`);
   expect(host!.querySelector(".ed-card")).toBeNull();
 });
@@ -259,7 +261,8 @@ it("owns Save in the editor header without firing global project shortcuts", asy
   window.addEventListener("keydown", globalSave);
   try {
     const key = new KeyboardEvent("keydown", { key: "ы", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true });
-    act(() => { host!.querySelector(".ed-head button")!.dispatchEvent(key); });
+    expect(host!.querySelector(".ed-head")).toBeNull();
+    act(() => { host!.querySelector(".ed-overlay")!.dispatchEvent(key); });
     expect(key.defaultPrevented).toBe(true);
     expect(globalSave).not.toHaveBeenCalled();
   } finally {
@@ -273,7 +276,7 @@ it("restores focus to the opener when returning from the editor", async () => {
     trigger.focus();
     await open();
     await settle();
-    await act(async () => host!.querySelector<HTMLButtonElement>(".ed-back")!.click());
+    act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(trigger);
   } finally {
     trigger.remove();
@@ -297,4 +300,108 @@ it("requests the same source on a second iframe load and ignores the first late 
   await act(async () => old.resolve(new Response(null, { status: 404 })));
   expect(host?.querySelector(".ed-problem")?.textContent).toContain("410");
   expect(host?.querySelector(".ed-save")).toBeNull();
+});
+
+
+it("shows progress and retries only one stalled iframe navigation, ignoring late load", async () => {
+  await open();
+  await settle();
+  const initial = frame()!;
+  expect(host?.querySelector(".ed-loading[role=status]")?.textContent).toContain(en.canvas.opening);
+  vi.useFakeTimers();
+  try {
+    // Start a new session under the fake clock to control the complete navigation.
+    await act(async () => useEditor.getState().open("work-2"));
+    const waiting = frame()!;
+    expect(waiting).not.toBe(initial);
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+    const retried = frame()!;
+    expect(retried).not.toBe(waiting);
+    expect(retried.getAttribute("src")).toBe(waiting.getAttribute("src"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+    expect(host?.querySelector(".ed-problem")?.textContent).toContain(en.editor.notReady);
+    await act(async () => { retried.dispatchEvent(new Event("load")); });
+    expect(frame()).toBe(retried);
+    expect(frame()?.hidden).toBe(true);
+    expect(posts()).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the editor inert until the actual miniPaint clone has decoded at the source size", async () => {
+  await open();
+  await settle();
+  const iframe = frame()!;
+  const doc = document.implementation.createHTMLDocument();
+  const original = doc.createElement("img");
+  const ready = deferred<void>();
+  const decode = vi.fn(() => ready.promise);
+  const insert = vi.fn(async () => {});
+  const history = { action_history: [] as object[], action_history_index: 0 };
+  const target = { naturalWidth: 1248, naturalHeight: 832, decode };
+  Object.defineProperties(original, {
+    naturalWidth: { value: 1248 }, naturalHeight: { value: 832 }, decode: { value: async () => {} },
+  });
+  const create = doc.createElement.bind(doc);
+  vi.spyOn(doc, "createElement").mockImplementation(tag => tag === "img" ? original : create(tag));
+  Object.defineProperty(iframe, "contentDocument", { value: doc });
+  Object.defineProperty(iframe, "contentWindow", { value: {
+    document: doc, Layers: { insert }, State: history,
+    AppConfig: { WIDTH: 1248, HEIGHT: 832, layers: [{ type: "image", link: target }] },
+  } });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("picture", { headers: { "Content-Type": "image/png" } })));
+  await act(async () => { iframe.dispatchEvent(new Event("load")); });
+  await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({ data: original, width: 1248, height: 832, width_original: 1248, height_original: 832 }));
+  expect(host?.querySelector(".ed-save")).toBeNull();
+  expect(iframe.hasAttribute("inert")).toBe(true);
+  await act(async () => ready.resolve());
+  expect(host?.querySelector(".ed-loading")).toBeNull();
+  expect(host?.querySelector(".ed-head, .ed-save, .ed-actions")).toBeNull();
+  expect(doc.getElementById("studio-theme")?.textContent).toContain("theme-light .submenu a.logo::after");
+  expect(iframe.hasAttribute("inert")).toBe(false);
+  expect(host?.querySelector('[aria-modal="true"]')).toBeNull();
+
+  history.action_history.push({});
+  history.action_history_index = 1;
+  const reload = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(reload);
+  expect(reload.defaultPrevented).toBe(true);
+  useStore.setState({ section: "library" });
+  await act(async () => useEditor.getState().open("different"));
+  expect(useStore.getState().section).toBe("editor");
+  expect(host?.textContent).toContain(en.editor.replace);
+  expect(frame()).toBe(iframe);
+  await act(async () => host!.querySelector<HTMLButtonElement>('[aria-modal="true"] button')!.click());
+  expect(frame()).toBe(iframe);
+  expect(useEditor.getState().work).toBe("work-1");
+  await act(async () => useEditor.getState().open("different"));
+  await act(async () => host!.querySelectorAll<HTMLButtonElement>('[aria-modal="true"] button')[1].click());
+  expect(useEditor.getState().work).toBe("different");
+  expect(frame()).not.toBe(iframe);
+});
+
+it("keeps the iframe across sections and does not intercept Escape while hidden", async () => {
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  const render = async (active: boolean) => act(async () => root!.render(
+    <I18nextProvider i18n={i18n}><MiniPaintEditor active={active} /></I18nextProvider>));
+  useStore.setState({ section: "library" });
+  useEditor.getState().open("picture");
+  await render(true);
+  const initial = frame();
+  expect(initial).not.toBeNull();
+  await render(false);
+  expect(initial!.closest("[hidden]")).not.toBeNull();
+  act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await render(true);
+  expect(frame()).toBe(initial);
+  expect(initial!.closest("[hidden]")).toBeNull();
+  act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(useStore.getState().section).toBe("library");
+  expect(host!.textContent).toContain(en.editor.choose);
+  expect(calls).toHaveLength(1);
 });

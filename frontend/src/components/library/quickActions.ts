@@ -21,7 +21,7 @@ export const QUICK_CLEANUPS: readonly QuickCleanup[] = [
   { id: "pending", filters: { rating: "any", review: "pending" }, sort: "recent", autoSelect: false },
 ];
 
-const BOUNDS = ["maxQuality", "minQuality", "maxScore", "maxVisualScore", "minDetectorLevel"] as const;
+const BOUNDS = ["maxQuality", "minQuality", "maxScore", "minScore", "maxVisualScore", "minVisualScore", "minDetectorLevel"] as const;
 
 export function clearedState(scope: SearchState["scope"]): SearchState {
   return { ...DEFAULTS, scope, sort: "recent" };

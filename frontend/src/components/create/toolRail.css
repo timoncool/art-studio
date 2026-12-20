@@ -1,0 +1,74 @@
+/* The rail occupies its own grid track; the artwork never sits behind it. */
+.cr-edit-space:has(> .cr-hud-tools[data-edge][data-docked=true]) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.cr-edit-space:has(> .cr-hud-tools[data-edge][data-docked=true]) > .cr-editor-column { grid-area: 2 / 2; }
+.cr-edit-space > .cr-hud-tools[data-docked=true][data-edge] {
+  align-self: start; justify-self: start; margin: 0; max-height: 100%; max-width: 100%;
+}
+.cr-edit-space > .cr-hud-tools[data-docked=true][data-edge=left] { grid-area: 2 / 1; margin-right: 8px; }
+.cr-edit-space > .cr-hud-tools[data-docked=true][data-edge=right] { grid-area: 2 / 3; margin-left: 8px; }
+.cr-edit-space > .cr-hud-tools[data-docked=true][data-edge=top] { grid-area: 1 / 2; margin-bottom: 8px; }
+.cr-edit-space > .cr-hud-tools[data-docked=true][data-edge=bottom] { grid-area: 3 / 2; margin-top: 8px; }
+.cr-hud-tools[data-edge] .cv-rail-docked,
+.cr-hud-tools[data-edge] .cv-rail-docked .canvas-manual-rail { flex-wrap: nowrap; }
+.cr-hud-tools[data-edge] .cr-hud-rail { flex: none; }
+.cr-hud-tools[data-edge] .cr-hud-body { overscroll-behavior: contain; }
+.cr-hud-tools[data-edge] .cr-hud-grip { display: grid; place-content: center; }
+.cr-hud-tools[data-axis=row],
+.cr-edit-space > .cr-hud-tools[data-docked=true][data-axis=row] {
+  width: max-content; height: 54px; min-width: 0; flex-direction: row;
+}
+.cr-hud-tools[data-axis=row] > .cr-hud-head {
+  width: 36px; border-bottom: 0; border-right: 1px solid var(--color-border); align-items: stretch;
+}
+.cr-hud-tools[data-axis=row] > .cr-hud-head .cr-hud-grip.cr-hud-handle { height: 100%; }
+.cr-hud-tools[data-axis=row] .cr-hud-handle svg { transform: rotate(90deg); }
+.cr-hud-tools[data-axis=row] .cr-hud-body { flex-direction: row; overflow: auto hidden; }
+.cr-hud-tools[data-axis=row] .cv-rail-docked,
+.cr-hud-tools[data-axis=row] .cv-rail-docked :is(.canvas-manual-rail, .canvas-manual-group, .region-rail, .cv-text-rail) {
+  flex-flow: row nowrap; align-items: center; width: max-content;
+}
+.cr-hud-tools[data-axis=row] .cv-rail-docked .canvas-manual-group + .canvas-manual-group {
+  margin-block-start: 0; padding-block-start: 0; border-block-start: 0;
+  margin-inline-start: 3px; padding-inline-start: 3px; border-inline-start: 1px solid var(--color-border);
+}
+/* Selection tools come from the region portal, in the same DOM order on every edge. */
+.cr-hud-tools .cv-rail-docked .cv-fabric-rail { align-items: center; flex: none; }
+.cv-fabric-region-slot:empty { display: none; }
+.cr-hud-tools .cv-fabric-rail button { border: 0; box-shadow: none; }
+.cr-hud-tools .cv-fabric-rail button:not(:focus-visible) { outline: 0; }
+/* The body is the only scroll owner. Windows reserves space for a vertical
+   scrollbar, so leave the cross axis free for the 40px swatch controls. */
+.cr-hud-tools[data-axis=column] > .cr-hud-body { padding-inline: 1px; overflow: hidden auto; }
+.cr-hud-tools[data-axis=row] > .cr-hud-body { padding-block: 1px; overflow: auto hidden; }
+.cr-hud-tools[data-axis] .cv-rail-docked :is(.cv-fabric-rail, .region-rail) { gap: var(--rail-gap, 3px); }
+.cr-hud-tools[data-axis] .cv-fabric-rail button[aria-pressed] {
+  width: var(--rail-size, 32px);
+  height: var(--rail-size, 32px);
+}
+.cv-rail-colors, .cv-rail-color-actions { display: flex; align-items: center; }
+.cv-rail-colors { flex-direction: column; flex: none; gap: 2px; padding-block-start: 4px; }
+.cv-rail-pair { position: relative; width: 36px; height: 36px; flex: none; }
+.cv-rail-pair input[type=color] {
+  appearance: none; position: absolute; width: 24px; height: 24px; min-width: 0; min-height: 0;
+  padding: 1px; border: 1px solid var(--color-muted); border-radius: 5px;
+  background: var(--color-surface); cursor: pointer; overflow: hidden;
+}
+.cv-rail-pair input::-webkit-color-swatch-wrapper { padding: 0; }
+.cv-rail-pair input::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.cv-rail-pair input::-moz-color-swatch { border: 0; border-radius: 3px; }
+.cv-rail-pair [data-color=foreground] { top: 0; left: 0; z-index: 1; }
+.cv-rail-pair [data-color=background] { bottom: 0; right: 0; }
+.cv-rail-pair input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; z-index: 2; }
+.cv-rail .cv-rail-color-actions button { width: 20px; height: 24px; }
+.cr-hud-tools[data-axis=row] .cv-rail-colors { flex-direction: row; padding-block-start: 0; padding-inline-start: 4px; }
+.cr-hud-tools[data-axis=row] .cv-rail-color-actions { flex-direction: column; }
+.cr-hud-tools[data-axis=row] .cv-rail-color-actions button { width: 24px; height: 20px; }
+.cr-hud-tools[data-rail-target] {
+  outline: 2px solid var(--color-accent);
+  box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-accent) 16%, transparent);
+  background: var(--color-surface);
+}
+.cr-hud-tools[data-rail-target] .cr-hud-grip { color: var(--color-accent); }

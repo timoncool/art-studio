@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import PageBoundary from "../create/search/PageBoundary";
 import { useTranslation } from "react-i18next";
 import type { WorksQuery } from "../../lib/art";
 import {
@@ -118,7 +119,7 @@ function PromptGroupsResults<Cursor>({
     if (request.current) return;
     const active = new AbortController();
     request.current = active;
-    if (trigger) setPage({ prompts, next: after, phase: "retrying" });
+    if (trigger || after !== undefined) setPage({ prompts, next: after, phase: "retrying" });
     try {
       const result = await readPage(after, active.signal);
       if (active.signal.aborted) return;
@@ -203,7 +204,9 @@ function PromptGroupsResults<Cursor>({
     {page.phase === "ready" && page.prompts.length === 0 && <p className="cr-note" role="status" ref={empty} tabIndex={-1}>
       {t(similar ? "library.promptGroups.similarEmpty" : "library.promptGroups.empty")}
     </p>}
-    {showAction && <button
+    {showAction && !failed && !pending && typeof IntersectionObserver !== "undefined" &&
+      <PageBoundary key={JSON.stringify(page.next)} load={() => void load(page.prompts, page.next)} />}
+    {showAction && <button data-auto-page={!failed && typeof IntersectionObserver !== "undefined" || undefined}
       type="button"
       className="cr-chip min-h-11! justify-self-start"
       aria-disabled={pending}

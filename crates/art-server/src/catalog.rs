@@ -339,7 +339,7 @@ pub(crate) struct Example {
     pub(crate) media: Media,
     pub(crate) prompt: Option<String>,
     pub(crate) negative: Option<String>,
-    /// steps, cfg, sampler, scheduler, seed, size and the LoRAs it names with their weights, as the site gives them.
+    /// Model name, hash, quant, steps, cfg, sampler, scheduler, seed, size and named LoRAs when supplied.
     pub(crate) params: Map<String, Value>,
 }
 

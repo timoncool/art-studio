@@ -15,7 +15,7 @@ import { useModelInstall } from "../create/useModelInstall";
 import AssetPage from "./AssetPage";
 import { useAssets, useOwned } from "./assetsStore";
 import { DeleteConfirm } from "./DeleteConfirm";
-import DownloadsBar from "./DownloadsBar";
+import { notify } from "../../lib/notices";
 import { useFamilies } from "./familiesStore";
 import { useFamilyCommands } from "./familyCommands";
 import FamilyBlock from "./FamilyBlock";
@@ -45,7 +45,6 @@ const settled = () => {
 const SLIDER_STEP = 20;
 const SKELETONS = 8;
 const AHEAD = "600px";
-const NOTE_MS = 2500;
 
 function sourceTabKey(event: ReactKeyboardEvent<HTMLDivElement>) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -133,7 +132,6 @@ export default function ModelsScreen() {
   const free = install.status ? install.status.freeBytes : null;
   const [linking, setLinking] = useState(false);
   const [menu, setMenu] = useState<{ card: Card; at: MenuAt } | null>(null);
-  const [note, setNote] = useState<{ words: string } | null>(null);
   const { reload } = install;
 
   useEffect(() => {
@@ -146,12 +144,7 @@ export default function ModelsScreen() {
   const { status } = install;
   useEffect(() => { if (status) useAssets.getState().seen(status.active); }, [status]);
 
-  useEffect(() => {
-    if (!note) return;
-    const timer = window.setTimeout(() => setNote(null), NOTE_MS);
-    return () => window.clearTimeout(timer);
-  }, [note]);
-  const say = (words: string) => setNote({ words });
+  const say = notify;
   const copy = (text: string) => {
     navigator.clipboard.writeText(text).then(
       () => say(t("models.copied")),
@@ -242,7 +235,7 @@ export default function ModelsScreen() {
   const familyCommands = useFamilyCommands(group, () => act.setTab(MINE));
   useCommands("models", [
     { id: "models-mine", label: t("models.command.tab", { name: t("models.mine") }), group, run: () => act.setTab(MINE) },
-    { id: "models-recommended", label: t("models.command.tab", { name: t("models.recommended") }), group, run: () => act.setTab(RECOMMENDED) },
+    { id: "models-recommended", label: t("models.command.tab", { name: t("models.baseCatalog.title") }), group, run: () => act.setTab(RECOMMENDED) },
     ...sources.map((one) => ({ id: `models-tab-${one.id}`, label: t("models.command.tab", { name: one.name }), group, run: () => act.setTab(one.id) })),
     ...sources.filter(wantsKey).map((one) => ({ id: `models-key-${one.id}`, label: t("models.keys.open", { site: one.name }), group, run: () => act.setKeysOf(one.id) })),
     ...familyCommands,
@@ -297,8 +290,8 @@ export default function ModelsScreen() {
         <div className="md-row">
           <span className="md-kick">{t("models.title")}</span>
           <div className="md-seg md-source-tabs" role="tablist" aria-label={t("models.sources")} onKeyDown={sourceTabKey}>
+            <button type="button" role="tab" id={`md-source-${RECOMMENDED}`} aria-controls="md-source-panel" tabIndex={tab === RECOMMENDED ? 0 : -1} aria-selected={tab === RECOMMENDED} className={tab === RECOMMENDED ? "on" : ""} onClick={(event) => toTab(RECOMMENDED, event.detail > 0)}>{t("models.baseCatalog.title")}</button>
             <button type="button" role="tab" id={`md-source-${MINE}`} aria-controls="md-source-panel" tabIndex={tab === MINE ? 0 : -1} aria-selected={tab === MINE} className={tab === MINE ? "on" : ""} onClick={(event) => toTab(MINE, event.detail > 0)}>{t("models.mine")}</button>
-            <button type="button" role="tab" id={`md-source-${RECOMMENDED}`} aria-controls="md-source-panel" tabIndex={tab === RECOMMENDED ? 0 : -1} aria-selected={tab === RECOMMENDED} className={tab === RECOMMENDED ? "on" : ""} onClick={(event) => toTab(RECOMMENDED, event.detail > 0)}>{t("models.recommended")}</button>
             {sources.map((one) => (
               <button key={one.id} type="button" role="tab" id={`md-source-${one.id}`} aria-controls="md-source-panel" tabIndex={tab === one.id ? 0 : -1} aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={(event) => toTab(one.id, event.detail > 0)}>
                 {one.name}
@@ -375,7 +368,7 @@ export default function ModelsScreen() {
         {sourcesProblem && <Failure row view={sourcesProblem} onRetry={() => { void act.loadSources(); }} />}
         <ConsentDialog onStarted={reload} />
         <InstallTrouble />
-        {tab === RECOMMENDED && <FamilyBlock recommendedOnly query={catalogueQuery} />}
+        {tab === RECOMMENDED && <FamilyBlock tools={{ install, changed: settled }} query={catalogueQuery} />}
         {tab === MINE && (
           <>
             {setsError && <p className="md-note md-status-text" role="alert"><CircleX size={14} className="tone-bad" aria-hidden="true" />{setsError}</p>}
@@ -441,8 +434,6 @@ export default function ModelsScreen() {
 
       <SelectionBar free={free} />
       {tab === MINE && <MineBar />}
-      <DownloadsBar install={install} />
-      {note && <div className="md-toasts note" role="status"><div className="md-toast"><span>{note.words}</span></div></div>}
       {opened && <ModelPage families={families} install={install} />}
       {assetShown && <AssetPage key={assetShown.id} asset={assetShown} families={setFamilies} />}
       {askingDelete && <DeleteConfirm key={askingDelete.map((asset) => asset.id).join(" ")} assets={askingDelete} />}

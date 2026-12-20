@@ -22,11 +22,14 @@ type ReleasedStroke = {
 type CanvasTabLayer = CanvasLayer & { compositeParentId?: string };
 
 export type CanvasCutout = {
+  /** The frozen source for background reconstruction, never stored as a layer. */
+  source?: Blob;
   selection: CanvasSelection; generation: number; name: string; backingName: string;
   png: Blob; backing: Blob | null; fill: boolean; destination?: CanvasBounds;
 };
 
 export type CanvasTab = {
+  recoverCutout?: boolean;
   key: string; incarnation: string; doc: CanvasDoc; descriptor: EditorDescriptor; tags: EditorMetadata; layers: CanvasTabLayer[];
   persistedDescriptor?: StoredDocument["document"];
   activeLayerId: string | null; selection: CanvasSelection | null; tool: string; settings: BrushSettings; temporaryPan: boolean;
@@ -58,7 +61,7 @@ type State = {
   deactivate(): void;
   close(key: string, discard?: boolean): Promise<void>;
   reloadConflict(key: string): Promise<void>;
-  changeView(key: string, change: Partial<Pick<CanvasTab, "activeLayerId" | "selection" | "tool" | "settings" | "temporaryPan" | "busy" | "painting">>): void;
+  changeView(key: string, change: Partial<Pick<CanvasTab, "activeLayerId" | "selection" | "tool" | "settings" | "temporaryPan" | "busy" | "painting" | "recoverCutout">>): void;
   releaseStroke(key: string, incarnation: string, stroke: ReleasedStroke): void;
   frame(key: string, frame: CanvasBounds | null): void;
   preview(key: string, id: string, png: Blob | null): void;
@@ -167,6 +170,7 @@ function readTab(stored: StoredDocument, existing?: CanvasTab, source?: string, 
     key: tabKey(stored.pid, stored.id), incarnation: crypto.randomUUID(), doc, descriptor, tags, layers,
     persistedDescriptor: descriptor,
     activeLayerId: layers.find((layer) => layer.id === existing?.activeLayerId)?.id ?? layers[0]?.id ?? null,
+    recoverCutout: existing?.recoverCutout ?? true,
     selection: null, tool: existing?.tool ?? "brush", settings: existing?.settings ?? brush, temporaryPan: false,
     head: stored.head, revision: stored.revision, history: { steps: stored.steps, points: stored.points }, pendingHistory: null,
     generation: 0, saved: 0, pixelGeneration: 0, lastEdit: null, busy: false, painting: false, transitioning: false, saving: false,
@@ -708,9 +712,22 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const start = writable(key);
         if (get().active !== key) throw canvasError("canvas_stale_action");
         if (start.painting) throw canvasError("canvas_busy");
-        if (omitTop && start.tags.layers[0]?.id !== omitTop) throw canvasError("canvas_stale_action");
-        const descriptor = omitTop ? { ...start.descriptor, stack: start.descriptor.stack.slice(1) } : start.descriptor;
-        const tags = omitTop ? { ...start.tags, layers: start.tags.layers.slice(1) } : start.tags;
+        let descriptor = start.descriptor;
+        let tags = start.tags;
+        if (omitTop) {
+          const omitted = start.layers.find(layer => layer.id === omitTop);
+          const movable = omitted?.editable && (omitted.kind === "text" ||
+            (omitted.kind === "raster" && typeof omitted.meta.shape === "string"));
+          if (start.tags.layers[0]?.id !== omitTop && !movable)
+            throw canvasError("canvas_stale_action");
+          // The transient editor / Move preview replaces only its own raster, even inside a group.
+          const [stack, layers] = changeSiblings(descriptor, tags, omitTop, (nodes, entries, at) => {
+            nodes.splice(at, 1);
+            entries.splice(at, 1);
+          });
+          descriptor = { ...descriptor, stack };
+          tags = { ...tags, layers };
+        }
         const png = await merge(descriptor, tags,
           (hash) => port.media(start.doc.pid, start.doc.id, hash), start.previews);
         const current = tabOf(key);

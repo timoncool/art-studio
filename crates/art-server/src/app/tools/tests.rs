@@ -229,6 +229,7 @@ fn erase_tool_limits_base64_before_copying_payloads() {
 fn local_estimates_preview_and_device_tools_keep_their_http_contracts() {
     for (name, path, args, read_only) in [
         ("cloud_estimates", "/cloud/estimates", json!({}), true),
+        ("cloud_quote", "/cloud/quote", json!({"model":"cloud:openrouter:fixture/paint","prompt":"test"}), true),
         ("vision_status", "/vision/status", json!({}), true),
         ("vision_device", "/vision/device", json!({"device": "auto"}), false),
         ("vision_device", "/vision/device", json!({"device": "vulkan"}), false),

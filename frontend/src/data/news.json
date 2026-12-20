@@ -1,1 +1,322 @@
-[]
+[
+  {
+    "id": "studio-dec-20",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Работу теперь можно продолжить с любого кадра",
+      "en": "Pick up from any frame",
+      "es": "Retoma el trabajo desde cualquier imagen",
+      "fr": "Repartez de l’image de votre choix",
+      "pt": "Continue a partir de qualquer imagem",
+      "zh": "从任意一张作品继续创作"
+    },
+    "body": {
+      "ru": "После **0.0.1** мы объединили генерацию, редактор и библиотеку. Выберите готовый кадр в ленте — студия вернёт его запрос, модель и сохранённые параметры. Можно сразу сделать ещё один вариант или поправить конкретную деталь прямо на холсте. Исходник останется в библиотеке.",
+      "en": "Since **0.0.1** we’ve brought generation, editing and the library together. Choose a finished image in the strip to restore its prompt, model and saved settings. Make another variation or edit a detail on the canvas. The original stays in your library.",
+      "es": "Desde la versión **0.0.1** hemos unido la generación, la edición y la biblioteca. Elige una imagen de la tira para recuperar su prompt, modelo y ajustes guardados. Crea otra versión o retoca un detalle en el lienzo. El original se conserva en la biblioteca.",
+      "fr": "Depuis la version **0.0.1**, la création, la retouche et la bibliothèque sont réunies. Cliquez sur une image du bandeau pour retrouver sa requête, son modèle et ses paramètres. Créez une variante ou retouchez un détail sur le canevas. L’original reste dans la bibliothèque.",
+      "pt": "Desde a versão **0.0.1**, a geração, a edição e a biblioteca trabalham juntas. Selecione uma imagem da faixa para recuperar o prompt, o modelo e os ajustes salvos. Crie outra versão ou retoque um detalhe na tela. O original continua na biblioteca.",
+      "zh": "自 **0.0.1** 以来，我们打通了生成、编辑和图库。在缩略图栏中选择一张已生成的图片，即可恢复它的提示词、模型和保存的参数。你可以再生成一个版本，也可以直接在画布上修改细节，原图仍保留在图库中。"
+    }
+  },
+  {
+    "id": "select",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Выделите предмет кликом. Или назовите его",
+      "en": "Select an object by clicking it. Or name it",
+      "es": "Selecciona un objeto con un clic o escribe su nombre",
+      "fr": "Sélectionnez un objet d’un clic. Ou nommez-le",
+      "pt": "Selecione um objeto com um clique ou pelo nome",
+      "zh": "点一下选中物体，也可以说出它的名字"
+    },
+    "body": {
+      "ru": "На снимке цветка сидит жук. Нажмите на него **волшебной палочкой** или обведите рамкой — EdgeTAM предложит границу объекта. Если выделилось только крыло, добавьте точку на спинке. Лишний лепесток можно убрать точкой со знаком минус.\n\nСложно попасть в нужное место? Выберите поиск по слову и напишите `beetle`. Для такого выделения студия использует **SAM 3**. Контур виден до применения: можно уточнить его, а уже потом резать.\n\nДля выделения нужны соответствующие установленные и доступные модели зрения.",
+      "en": "There's a beetle on a flower in the picture. Click it with the **magic wand** or draw a box around it: EdgeTAM will suggest an outline. If it selects only a wing, add a point on the beetle's back. Remove an unwanted petal with a minus point.\n\nHard to hit the right spot? Choose text search and type `beetle`. The studio uses **SAM 3** for this kind of selection. You can see and refine the outline before applying it, then make the cut.\n\nObject selection requires the corresponding vision models to be installed and available.",
+      "es": "Hay un escarabajo posado en una flor. Haz clic en él con la **varita mágica** o dibuja un recuadro a su alrededor. EdgeTAM te propondrá un contorno. Si solo ha seleccionado un ala, añade un punto en el dorso. Si se ha colado un pétalo, márcalo con un punto negativo.\n\n¿Te cuesta acertar con el ratón? Elige la búsqueda por palabra y escribe `beetle`. Para este tipo de selección, el estudio usa **SAM 3**. Verás el contorno antes de aplicar la selección, así que puedes ajustarlo antes de recortar.\n\nLa selección requiere los modelos de visión correspondientes instalados y disponibles.",
+      "fr": "Sur la photo d’une fleur, un scarabée s’est posé. Cliquez dessus avec la **baguette magique** ou encadrez-le : EdgeTAM propose un contour. Si seule une aile est sélectionnée, ajoutez un point sur son dos. Retirez un pétale indésirable avec un point négatif.\n\nDifficile de viser juste ? Choisissez la recherche par mot et saisissez `beetle`. Le studio utilise **SAM 3** pour ce type de sélection. Le contour est visible avant validation : affinez-le avant de découper.\n\nLa sélection nécessite les modèles de vision correspondants, installés et disponibles.",
+      "pt": "Na foto de uma flor, há um besouro pousado em uma pétala. Clique nele com a **varinha mágica** ou desenhe um retângulo ao redor dele. O EdgeTAM vai sugerir um contorno. Se a seleção pegar só uma asa, adicione um ponto no dorso. Se pegar uma pétala a mais, marque-a com um ponto negativo.\n\nEstá difícil acertar o clique? Escolha a busca por palavra e digite `beetle`. Para esse tipo de seleção, o estúdio usa o **SAM 3**. Você vê o contorno antes de aplicar a seleção e pode ajustá-lo antes de recortar.\n\nA seleção exige os modelos de visão correspondentes instalados e disponíveis.",
+      "zh": "照片里，一只甲虫停在花上。用**魔棒**点一下甲虫，或画个框把它圈起来，EdgeTAM 就会勾出物体的轮廓。如果只选中了翅膀，就在虫背上再加一个点。要是多选了一片花瓣，就用减号点把它排除。\n\n目标太小，点不准？选择“按文字查找物体”，输入 `beetle`。这时，工作室会用 **SAM 3** 来选取物体。应用前就能看见选区轮廓，可以先调整，再剪切。\n\n对象选择需要对应的视觉模型已安装且可用。"
+    }
+  },
+  {
+    "id": "repair",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Сдвинуть героя и восстановить фон",
+      "en": "Move the subject and restore the background",
+      "es": "Mueve al protagonista y reconstruye el fondo",
+      "fr": "Déplacez le sujet et restaurez le fond",
+      "pt": "Mova o protagonista e reconstrua o fundo",
+      "zh": "移动主角，补全身后的背景"
+    },
+    "body": {
+      "ru": "Выделите объект и выберите **«Вырезать с заливкой»**. Вырезка окажется на слое; при доступном MI-GAN студия попробует восстановить фон. Перемещайте и меняйте размер вырезки, не двигая сцену.\n\nДля обычного **инпейнтинга** нарисуйте маску кистью или выделите область, затем выберите перерисовку и совместимую установленную модель. Настройте размер кисти, запас вокруг области и смешивание перед запуском. Ластик MI-GAN — отдельный инструмент: результат появляется на новом слое.",
+      "en": "Select the object and choose **Cut and fill**. The cutout goes to a layer; with MI-GAN available, the studio can try to restore the background. Move or resize the cutout without moving the scene.\n\nFor ordinary **inpainting**, paint a mask with the mask brush or select an area, then choose Inpainting and a compatible installed model. Adjust the brush size and the area’s expansion and blend before generating. The MI-GAN eraser is a separate tool; its result goes on a new layer.",
+      "es": "Selecciona el objeto y elige **Cortar y rellenar**. La selección pasa a una capa; con MI-GAN disponible, el estudio intenta restaurar el fondo. Mueve o redimensiona el recorte sin mover la escena.\n\nPara el **repintado normal**, pinta una máscara con el pincel o selecciona una zona; elige repintado y un modelo compatible instalado. Ajusta el tamaño del pincel, la expansión y la mezcla del área antes de generar. La goma MI-GAN es una herramienta aparte y crea una capa nueva.",
+      "fr": "Sélectionnez l’objet et choisissez **Découper et remplir**. La découpe passe sur un calque ; si MI-GAN est disponible, le studio tente de restaurer le fond. Déplacez ou redimensionnez la découpe sans déplacer la scène.\n\nPour l’**inpainting classique**, peignez un masque au pinceau ou sélectionnez une zone, puis choisissez la retouche et un modèle compatible installé. Réglez la taille du pinceau, l’extension et le fondu de la zone avant de générer. La gomme MI-GAN est un outil distinct ; son résultat apparaît sur un nouveau calque.",
+      "pt": "Selecione o objeto e escolha **Cortar e preencher**. O recorte vai para uma camada; com MI-GAN disponível, o estúdio tenta restaurar o fundo. Mova ou redimensione o recorte sem mover a cena.\n\nPara o **preenchimento normal**, pinte uma máscara com o pincel ou selecione uma área; escolha a edição e um modelo compatível instalado. Ajuste o tamanho do pincel, a expansão e a mistura da área antes de gerar. A borracha MI-GAN é uma ferramenta separada e cria uma nova camada.",
+      "zh": "选中对象并选择**“剪切并填充”**。剪切结果位于独立图层；MI-GAN 可用时，工作室会尝试恢复背景。移动或缩放剪切对象，不必移动整个场景。\n\n普通**局部重绘**可用蒙版画笔涂抹或选取区域，再选择重绘和已安装的兼容模型。生成前调整画笔大小、区域扩展和融合。MI-GAN 橡皮擦是独立工具，结果会放在新图层。"
+    }
+  },
+  {
+    "id": "canvas",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Примерьте надпись прямо на картинке",
+      "en": "Try lettering directly on the picture",
+      "es": "Prueba el texto sobre la imagen",
+      "fr": "Essayez une inscription directement sur l’image",
+      "pt": "Teste o texto na própria imagem",
+      "zh": "直接在图片上试排文字"
+    },
+    "body": {
+      "ru": "Выберите **T** и щёлкните по вывеске. Или протяните рамку — так проще вписать длинное название. Надпись остаётся текстовым слоем: её можно переместить, снова открыть и отредактировать.\n\nДобавьте линию, прямоугольник или круг. У фигур есть заливка и обводка, а у выделения можно покрасить только контур. Для более сложной обработки откройте **miniPaint** из студии: полный редактор загружается отдельно, когда понадобится.",
+      "en": "Select **T** and click the sign. Or drag out a box to fit a long name more easily. The lettering stays on a text layer: move it, reopen it and edit it.\n\nAdd a line, rectangle or circle. Shapes have fill and stroke; for a selection, you can colour just the outline. For more complex work, open **miniPaint** from the studio: the full editor is downloaded separately when you need it.",
+      "es": "Elige **T** y haz clic en el letrero. Si el nombre es largo, te resultará más fácil encajarlo si arrastras para dibujar un cuadro de texto. El texto se conserva en su propia capa: puedes moverlo, volver a abrirlo y editarlo.\n\nAñade una línea, un rectángulo o un círculo. Las figuras admiten relleno y trazo. Si tienes una selección, puedes pintar solo el contorno. Para retoques más complejos, abre **miniPaint** desde el estudio. El editor completo se carga por separado cuando lo necesitas.",
+      "fr": "Sélectionnez **T** et cliquez sur l’enseigne. Vous pouvez aussi tracer un cadre pour y faire tenir un nom long. L’inscription reste sur un calque de texte : déplacez-la, rouvrez-la et modifiez-la.\n\nAjoutez une ligne, un rectangle ou un cercle. Les formes ont un fond et un contour ; pour une sélection, vous pouvez ne colorer que le contour. Pour un travail plus complexe, ouvrez **miniPaint** depuis le studio : l’éditeur complet se télécharge séparément au besoin.",
+      "pt": "Selecione **T** e clique na placa. Se o nome for comprido, fica mais fácil encaixá-lo arrastando o mouse para criar uma caixa de texto. O texto continua em uma camada própria, que você pode mover, abrir de novo e editar.\n\nAdicione uma linha, um retângulo ou um círculo. As formas têm preenchimento e contorno. Se você tiver uma seleção, pode pintar só o contorno. Para uma edição mais elaborada, abra o **miniPaint** pelo estúdio. O editor completo é carregado à parte quando você precisar dele.",
+      "zh": "选择 **T**，在招牌上点一下。也可以拖出一个文本框，长店名这样更容易排进去。文字会保留在独立的文本图层上，随时可以移动或重新打开编辑。\n\n还可以画直线、矩形或圆形。形状能设置填充和描边，选区也可以只给轮廓上色。需要更复杂的处理时，从工作室打开 **miniPaint** 即可，完整编辑器会在用到时单独加载。"
+    }
+  },
+  {
+    "id": "refine",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Покажите модели свой монтаж",
+      "en": "Show the model your composite",
+      "es": "Muéstrale tu montaje al modelo",
+      "fr": "Montrez au modèle votre montage",
+      "pt": "Mostre sua montagem ao modelo",
+      "zh": "把合成后的画面交给模型"
+    },
+    "body": {
+      "ru": "После правки откройте **«Нейропреобразование»** над холстом. На миниатюре видна композиция, которую получит модель: вместе с надписями, рисунком и перемещёнными объектами. Описание исходной работы уже подставлено.\n\nНачните с небольшой **силы изменения**, чтобы смягчить стык вырезанного предмета. Увеличьте её, если хотите переосмыслить всю сцену. Модель может перерисовать и буквы, поэтому точную типографику лучше накладывать в конце. Для расширения кадра потяните за край и выберите, сколько исходной сцены захватить для продолжения.",
+      "en": "After editing, open **Refine with AI** above the canvas. The thumbnail shows the composition the model will receive, including lettering, drawing and moved objects. The original work's description is already filled in.\n\nStart with a low **strength** to soften the seam around a cutout. Increase it if you want to rethink the whole scene. The model may redraw the letters too, so add precise typography at the end. To extend the image, drag an edge and choose how much of the original scene to include in the continuation.",
+      "es": "Cuando termines los retoques, abre **«Transformar con IA»** encima del lienzo. La miniatura muestra la composición que recibirá el modelo, incluidos el texto, los dibujos y los objetos que hayas movido. La descripción de la imagen original ya está en el campo de texto.\n\nEmpieza con una **intensidad de cambio** baja para suavizar los bordes del objeto recortado. Auméntala si quieres reinterpretar toda la escena. El modelo también puede redibujar las letras, así que, si la tipografía debe quedar exacta, añádela al final. Para ampliar el encuadre, arrastra un borde y elige cuánto de la escena original usar como guía para continuarla.",
+      "fr": "Après la retouche, ouvrez **Retoucher par IA** au-dessus du canevas. La miniature montre la composition envoyée au modèle, avec les inscriptions, les dessins et les objets déplacés. La description de l’œuvre d’origine est déjà renseignée.\n\nCommencez avec une faible **intensité** pour adoucir la jonction autour d’un objet découpé. Augmentez-la pour revoir toute la scène. Le modèle peut aussi redessiner les lettres : ajoutez donc la typographie précise à la fin. Pour agrandir le cadre, tirez sur un bord et choisissez quelle portion de la scène d’origine inclure dans le prolongement.",
+      "pt": "Depois dos ajustes, abra **«Transformar com IA»** acima da tela de desenho. A miniatura mostra a composição que o modelo vai receber, com os textos, os desenhos e os objetos que você moveu. A descrição da imagem original já aparece no campo.\n\nComece com uma **intensidade de alteração** baixa para suavizar a junção do objeto recortado com o fundo. Aumente a intensidade se quiser reinterpretar a cena toda. O modelo também pode redesenhar as letras. Se a tipografia precisar ficar exata, deixe o texto para o final. Para ampliar o enquadramento, arraste uma borda e escolha quanto da cena original usar como referência para dar continuidade à imagem.",
+      "zh": "编辑完成后，打开画布上方的**“AI 图生图”**。缩略图展示的就是模型将收到的画面，包括文字、手绘内容和移动过的物体。原作的提示词已经自动填好。\n\n可以先把**调整强度**设低一点，让剪切边缘和背景衔接得更自然。想让模型重新构想整个场景，再调高强度。模型也可能重画文字，所以对字体和排版要求高时，最好最后再加字。要向外扩展画面，拖动画面边缘，再选择让模型参考多大范围的原图。"
+    }
+  },
+  {
+    "id": "zones",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Ideogram: разложите сцену по местам",
+      "en": "Ideogram: give each part of the scene its place",
+      "es": "Ideogram: dale a cada elemento su lugar",
+      "fr": "Ideogram : placez chaque élément de la scène",
+      "pt": "Ideogram: cada elemento no seu lugar",
+      "zh": "Ideogram：给画面里的元素安排位置"
+    },
+    "body": {
+      "ru": "Вместо длинного объяснения «слева, чуть ниже середины» нарисуйте рамку там, где должен быть предмет. **В каждой зоне — своё описание**. Для плаката можно отвести верх под заголовок, центр под товар, а угол оставить для подписи.\n\nПоложите под рамки фотографию, чтобы точнее расставить элементы. Фон для разметки не равен референсу для модели. Если вы уже работаете со структурированными запросами Ideogram, к ним по-прежнему можно перейти через **JSON**.",
+      "en": "Instead of writing a long explanation like “on the left, slightly below the middle,” draw a box where the object should go. **Each zone has its own description**. On a poster, reserve the top for the title, the centre for the product and a corner for the caption.\n\nPlace a photo under the boxes to position the elements more precisely. A tracing underlay is not the same as a model reference. If you already work with structured Ideogram prompts, you can still switch to them through **JSON**.",
+      "es": "En vez de explicar «a la izquierda, un poco por debajo del centro», dibuja un recuadro donde quieras colocar el objeto. **Cada zona tiene su propia descripción**. En un cartel puedes reservar la parte superior para el título, el centro para el producto y una esquina para la firma.\n\nColoca una foto debajo de los recuadros para situar los elementos con más precisión. Usar una foto de fondo para trazar las zonas no la convierte en una referencia para el modelo. Si ya trabajas con prompts estructurados de Ideogram, puedes seguir accediendo a ellos desde **JSON**.",
+      "fr": "Au lieu d’écrire une longue explication comme « à gauche, un peu sous le milieu », tracez un cadre à l’endroit voulu. **Chaque zone a sa propre description**. Sur une affiche, réservez le haut au titre, le centre au produit et un coin à la légende.\n\nPlacez une photo sous les cadres pour positionner les éléments plus précisément. Un fond de traçage n’est pas une référence envoyée au modèle. Si vous utilisez déjà les prompts structurés d’Ideogram, vous pouvez toujours y accéder via **JSON**.",
+      "pt": "Em vez de explicar que o objeto fica «à esquerda, um pouco abaixo do centro», desenhe um retângulo onde quer que ele apareça. **Cada área tem sua própria descrição**. Em um cartaz, você pode reservar o topo para o título, o centro para o produto e um canto para a assinatura.\n\nColoque uma foto por baixo dos retângulos para posicionar os elementos com mais precisão. Usar uma foto de fundo para marcar as áreas não faz dela uma referência para o modelo. Se você já trabalha com prompts estruturados do Ideogram, ainda pode acessá-los pela opção **JSON**.",
+      "zh": "不用费劲描述“靠左，比正中间稍低一点”，直接在物体该出现的位置画个框就行。**每个区域都有自己的提示词**。比如做海报时，可以把上方留给标题，中间放商品，角落放署名。\n\n在框下面铺一张照片，摆放元素时就能对得更准。用来辅助定位的背景图并不等于发给模型的参考图。如果你习惯用 Ideogram 的结构化提示词，仍可切换到 **JSON** 模式。"
+    }
+  },
+  {
+    "id": "ideas",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Когда не хочется начинать с пустого поля",
+      "en": "When you don't want to start with an empty field",
+      "es": "Cuando no quieres empezar desde cero",
+      "fr": "Pour ne pas partir d’un champ vide",
+      "pt": "Para não começar com o campo em branco",
+      "zh": "不想从空白提示框开始？"
+    },
+    "body": {
+      "ru": "Кубик рядом с запросом выбирает пример из подборки **200 подробных промптов Civitai**. Их очистили от ссылок на чужие LoRA и служебных пометок. Понравился свет или ракурс? Оставьте эту часть и замените сюжет.\n\nХотите свои примеры? Откройте `prompts/examples.txt` в папке данных студии. Одна строка — один промпт. Сохраните файл и снова нажмите кубик: перезапускать студию не нужно.",
+      "en": "The die next to the prompt picks an example from **200 detailed Civitai prompts**. They're cleaned of links to other people's LoRAs and service annotations. Like the lighting or angle? Keep that part and change the subject.\n\nWant your own examples? Open `prompts/examples.txt` in the studio's data folder. One line is one prompt. Save the file and click the die again: there's no need to restart the studio.",
+      "es": "El dado junto al campo del prompt elige un ejemplo de una selección de **200 prompts detallados de Civitai**. Hemos quitado los enlaces a LoRA de terceros y las anotaciones técnicas. ¿Te gusta la luz o el ángulo de cámara? Conserva esa parte y cambia la escena.\n\n¿Prefieres tus propios ejemplos? Abre `prompts/examples.txt` en la carpeta de datos del estudio. Escribe un prompt por línea. Guarda el archivo y vuelve a pulsar el dado. No hace falta reiniciar el estudio.",
+      "fr": "Le dé à côté du prompt choisit un exemple parmi **200 prompts détaillés de Civitai**. Les liens vers les LoRA d’autres auteurs et les annotations techniques en ont été retirés. Un éclairage ou un angle vous plaît ? Gardez cette partie et changez le sujet.\n\nVous voulez vos propres exemples ? Ouvrez `prompts/examples.txt` dans le dossier de données du studio. Une ligne correspond à un prompt. Enregistrez le fichier et cliquez à nouveau sur le dé : inutile de redémarrer le studio.",
+      "pt": "O dado ao lado do campo de prompt escolhe um exemplo de uma seleção de **200 prompts detalhados do Civitai**. Removemos os links para LoRAs de terceiros e as anotações técnicas. Gostou da luz ou do ângulo da câmera? Mantenha esse trecho e troque a cena.\n\nPrefere usar seus próprios exemplos? Abra `prompts/examples.txt` na pasta de dados do estúdio. Escreva um prompt por linha. Salve o arquivo e clique no dado de novo. Não é preciso reiniciar o estúdio.",
+      "zh": "点一下提示框旁的骰子，就能从精选的 **200 条 Civitai 详细提示词**中随机抽取一条。示例中对他人 LoRA 的引用和程序专用标记都已清除。喜欢其中的光线或拍摄角度？保留这部分，换个主题试试。\n\n想用自己的示例？打开工作室数据目录中的 `prompts/examples.txt`，每行写一条提示词。保存文件后再点骰子就行，不必重启工作室。"
+    }
+  },
+  {
+    "id": "assistant",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Спросите о том, что видите",
+      "en": "Ask about what you see",
+      "es": "Pregunta por lo que ves",
+      "fr": "Posez une question sur ce que vous voyez",
+      "pt": "Pergunte sobre o que você está vendo",
+      "zh": "看图提问"
+    },
+    "body": {
+      "ru": "Перетащите картинку с холста или из галереи в чат. Увидите миниатюру вложения. Спросите, например: «Как описать этот свет, чтобы повторить его вечером?» **Перетаскивание само по себе ничего не отправляет.**\n\nВыберите локальную модель со зрением или подключите OpenRouter. В списке видно, какие модели принимают изображения, а какие работают с текстом. Локальный ассистент может использовать уже скачанный энкодер из комплекта генератора — рядом указано, из какого именно.",
+      "en": "Drag a picture from the canvas or gallery into chat. You'll see an attachment thumbnail. Ask, for example, “How would I describe this lighting to recreate it in the evening?” **Dragging alone sends nothing.**\n\nChoose a local vision model or connect OpenRouter. The list shows which models accept images and which work with text. The local assistant can reuse an encoder already downloaded with a generator; the interface shows which one.",
+      "es": "Arrastra una imagen del lienzo o de la galería al chat. Verás una miniatura del archivo adjunto. Prueba a preguntar: «¿Cómo describirías esta luz para recrearla al atardecer?». **Arrastrar la imagen no envía nada por sí solo.**\n\nElige un modelo local con visión o conecta OpenRouter. La lista indica qué modelos aceptan imágenes y cuáles trabajan con texto. El asistente local puede aprovechar un codificador que ya hayas descargado con un generador. Al lado verás de qué paquete procede.",
+      "fr": "Glissez une image du canevas ou de la galerie dans le chat. Une miniature de la pièce jointe apparaît. Demandez par exemple : « Comment décrire cet éclairage pour le reproduire le soir ? » **Le simple glisser-déposer n’envoie rien.**\n\nChoisissez un modèle visuel local ou connectez OpenRouter. La liste indique quels modèles acceptent les images et lesquels traitent le texte. L’assistant local peut réutiliser un encodeur déjà téléchargé avec un générateur ; l’interface indique lequel.",
+      "pt": "Arraste uma imagem da tela de desenho ou da galeria para o chat. Você verá uma miniatura do anexo. Experimente perguntar: «Como posso descrever essa luz para recriá-la ao anoitecer?» **Só arrastar a imagem não envia nada.**\n\nEscolha um modelo local com visão ou conecte o OpenRouter. A lista mostra quais modelos aceitam imagens e quais trabalham com texto. O assistente local pode aproveitar um codificador que você já baixou com o gerador. Ao lado, você verá de qual pacote ele faz parte.",
+      "zh": "把图片从画布或图库拖进聊天窗口，附件就会显示为缩略图。你可以问：“要在傍晚重现这样的光线，提示词该怎么写？”**仅仅拖入图片不会发送任何内容。**\n\n可以选择支持视觉的本地模型，也可以接入 OpenRouter。列表里会标明哪些模型能接收图片，哪些只处理文字。本地助手还可以复用已下载的图像生成模型套件中的编码器，旁边会注明它来自哪个套件。"
+    }
+  },
+  {
+    "id": "voice",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Продиктуйте идею, пока она не забылась",
+      "en": "Dictate the idea before you forget it",
+      "es": "Dicta la idea antes de que se te olvide",
+      "fr": "Dictez votre idée avant de l’oublier",
+      "pt": "Dite a ideia antes que ela escape",
+      "zh": "趁灵感还在，直接说出来"
+    },
+    "body": {
+      "ru": "Нажмите **микрофон** у нужного поля и опишите сцену. Распознанные слова добавятся к набранному тексту. Можно поправить результат перед отправкой, даже если вы диктуете вопрос ассистенту или описание одной зоны на плакате.\n\nВ разделе **«Голосовой ввод»** выберите языковой пакет и устройство. Распознавание работает на компьютере. Если пакет ещё не скачан, студия покажет размер и ход установки.",
+      "en": "Click the **microphone** next to the field you want to fill and describe the scene. Recognised words are appended to the text you've typed. You can edit them before sending, whether you're dictating a question to the assistant or a description for one poster zone.\n\nIn **Voice input**, select the language pack and device. Recognition runs on your computer. If the pack hasn't been downloaded yet, the studio shows its size and installation progress.",
+      "es": "Pulsa el **micrófono** junto al campo que quieras usar y describe la escena. Las palabras reconocidas se añadirán al texto que ya hayas escrito. Puedes corregir el resultado antes de enviarlo, incluso si estás dictando una pregunta al asistente o la descripción de una zona del cartel.\n\nEn **«Entrada por voz»**, elige el paquete de idioma y el dispositivo. El reconocimiento se realiza en tu equipo. Si aún no has descargado el paquete, el estudio te mostrará su tamaño y el progreso de la instalación.",
+      "fr": "Cliquez sur le **microphone** près du champ à remplir et décrivez la scène. Les mots reconnus s’ajoutent au texte saisi. Vous pouvez les corriger avant l’envoi, que vous dictiez une question à l’assistant ou la description d’une zone de l’affiche.\n\nDans **Saisie vocale**, choisissez le module linguistique et le périphérique. La reconnaissance s’effectue sur votre ordinateur. Si le module n’est pas encore téléchargé, le studio affiche sa taille et la progression de l’installation.",
+      "pt": "Clique no **microfone** ao lado do campo que você quer usar e descreva a cena. As palavras reconhecidas serão acrescentadas ao texto que você já digitou. Dá para corrigir o resultado antes do envio, mesmo ao ditar uma pergunta para o assistente ou a descrição de uma área do cartaz.\n\nEm **«Entrada por voz»**, escolha o pacote de idioma e o dispositivo. O reconhecimento é feito no seu computador. Se você ainda não baixou o pacote, o estúdio mostra o tamanho e o andamento da instalação.",
+      "zh": "点击目标输入框旁的**麦克风**，说说你想要的画面。识别出的文字会追加到已输入的内容后面。无论是向助手提问，还是描述海报上的某个区域，都可以在发送前修改识别结果。\n\n在**“语音输入”**中选择语言包和设备。语音识别在本机完成。如果还没下载语言包，工作室会显示文件大小和安装进度。"
+    }
+  },
+  {
+    "id": "weights",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Сначала модель, потом подходящий размер",
+      "en": "Choose the model first, then the right size",
+      "es": "Primero el modelo, luego el tamaño que te convenga",
+      "fr": "Choisissez le modèle, puis la taille adaptée",
+      "pt": "Primeiro o modelo, depois o tamanho ideal",
+      "zh": "先选模型，再选合适的大小"
+    },
+    "body": {
+      "ru": "В **«Базовых моделях»** версии собраны по семействам. Выберите модель и сравните кванты. Это варианты одних весов разного размера: так проще решить, сколько места отдать модели. В генераторе видно, какой вариант выбран и какие уже лежат на диске.\n\nУ разных моделей свои настройки старта. Попробуйте кнопки **«Быстро», «Баланс» и «Качество»**. Для более точного контроля раскройте параметры шагов и сэмплера. В каталоге Hugging Face поиск по базовой модели охватывает также дообученные варианты и слияния.",
+      "en": "In **Base models**, versions are grouped by family. Select a model and compare its quantizations. These are differently sized versions of the same weights, making it easier to decide how much space to give the model. The generator shows which variant is selected and which are already on disk.\n\nDifferent models have different starting settings. Try **Fast**, **Balanced** and **Quality**. For finer control, expand the steps and sampler settings. On Hugging Face, searching by base model also covers fine-tunes and merges.",
+      "es": "En **«Modelos base»**, las versiones se agrupan por familias. Elige un modelo y compara las cuantizaciones. Son variantes de los mismos pesos con distintos tamaños, para que puedas decidir cuánto espacio dedicar al modelo. En el generador verás cuál está seleccionada y cuáles tienes ya en el disco.\n\nCada modelo tiene sus propios ajustes iniciales. Prueba los botones **«Rápido», «Equilibrado» y «Calidad»**. Para afinar el resultado, despliega los ajustes de pasos y del muestreador. Al buscar por modelo base en el catálogo de Hugging Face también encontrarás versiones con entrenamiento adicional y fusiones de modelos.",
+      "fr": "Dans **Modèles de base**, les versions sont regroupées par famille. Sélectionnez un modèle et comparez ses quantifications. Ce sont des versions des mêmes poids de tailles différentes : vous pouvez ainsi choisir l’espace à leur consacrer. Le générateur indique la variante sélectionnée et celles déjà présentes sur le disque.\n\nLes réglages de départ varient selon le modèle. Essayez **Rapide**, **Équilibré** et **Qualité**. Pour affiner, dépliez les paramètres des étapes et du sampler. Sur Hugging Face, la recherche par modèle de base couvre aussi les versions affinées et les fusions.",
+      "pt": "Em **«Modelos base»**, as versões ficam agrupadas por família. Escolha um modelo e compare as quantizações. São versões dos mesmos pesos com tamanhos diferentes, o que ajuda a decidir quanto espaço reservar para o modelo. No gerador, você vê qual versão está selecionada e quais já estão no disco.\n\nCada modelo tem suas próprias configurações iniciais. Experimente os botões **«Rápido», «Equilibrado» e «Qualidade»**. Para um controle mais preciso, expanda os ajustes de passos e do amostrador. No catálogo do Hugging Face, a busca por modelo base também inclui versões com ajuste fino e fusões de modelos.",
+      "zh": "在**“基础模型”**中，各个版本按模型系列分组。选中模型后，可以比较不同的量化版本。同一套权重经过不同程度的量化，文件大小也不同，方便你按可用空间选择。生成界面会标出当前选中的版本，以及磁盘上已有的版本。\n\n不同模型各有自己的初始设置。不妨试试**“快速”“均衡”和“高质量”**三个预设。要更精细地控制生成过程，可以展开步数和采样器设置。在 Hugging Face 目录中按基础模型搜索时，结果还会包含它的微调版和合并模型。"
+    }
+  },
+  {
+    "id": "examples",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "От примера на Civitai — к своему варианту",
+      "en": "From a Civitai example to your own variation",
+      "es": "De un ejemplo de Civitai a tu propia versión",
+      "fr": "D’un exemple Civitai à votre propre variante",
+      "pt": "De um exemplo do Civitai à sua própria versão",
+      "zh": "从 Civitai 示例出发，做出自己的版本"
+    },
+    "body": {
+      "ru": "В карточке модели откройте понравившийся пример. Под описанием нажмите **«Сгенерировать»**. Студия подберёт доступную локальную модель и перенесёт совместимые параметры из примера. До запуска видно, какая модель и какой размер будут использованы.\n\nЕсли автор не указал все настройки или у вас другой набор весов, получится вариация. Чужие дополнения не скачиваются автоматически. У размытых миниатюр теперь есть отдельная кнопка показа.",
+      "en": "Open an example you like in a model card. Under the description, click **Generate**. The studio selects an available local model and transfers compatible settings from the example. Before launching, you can see which model and size will be used.\n\nIf the creator didn't specify every setting, or you have a different set of weights, the result will be a variation. Other people's add-ons aren't downloaded automatically. Blurred thumbnails now have a separate reveal button.",
+      "es": "En la ficha del modelo, abre el ejemplo que te guste. Pulsa **«Generar»** debajo de la descripción. El estudio elegirá un modelo local disponible y copiará los ajustes compatibles del ejemplo. Antes de empezar verás qué modelo y qué tamaño se van a usar.\n\nSi el autor no especificó todos los ajustes o tus pesos son distintos, obtendrás una variación. Los complementos de terceros no se descargan automáticamente. Las miniaturas difuminadas ahora tienen su propio botón para mostrarlas sin desenfoque.",
+      "fr": "Ouvrez un exemple qui vous plaît dans la fiche d’un modèle. Sous la description, cliquez sur **Générer**. Le studio choisit un modèle local disponible et reprend les paramètres compatibles de l’exemple. Avant de lancer, vous voyez quel modèle et quelle taille seront utilisés.\n\nSi l’auteur n’a pas indiqué tous les réglages ou si vos poids diffèrent, vous obtiendrez une variante. Les extensions d’autres auteurs ne sont pas téléchargées automatiquement. Les miniatures floutées ont désormais un bouton distinct pour les afficher.",
+      "pt": "Na ficha do modelo, abra um exemplo de que gostou. Clique em **«Gerar»** abaixo da descrição. O estúdio vai escolher um modelo local disponível e copiar os parâmetros compatíveis do exemplo. Antes de começar, você verá qual modelo e qual tamanho serão usados.\n\nSe o autor não informou todos os ajustes ou se os seus pesos forem diferentes, o resultado será uma variação. Os complementos de terceiros não são baixados automaticamente. Agora as miniaturas desfocadas têm um botão próprio para exibir a imagem sem desfoque.",
+      "zh": "在模型卡片中打开喜欢的示例，点击说明下方的**“生成”**。工作室会选择可用的本地模型，并带入示例中兼容的参数。开始前就能看到将使用的模型和图片尺寸。\n\n如果作者没有列出全部设置，或你使用的权重不同，生成的图片会与示例有所不同。工作室不会自动下载别人用过的附加组件。模糊处理的缩略图现在也有单独的显示按钮了。"
+    }
+  },
+  {
+    "id": "queue",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Следите за серией, а не за счётчиком",
+      "en": "Follow the batch, not just the counter",
+      "es": "Sigue la serie, no el contador",
+      "fr": "Suivez la série, pas seulement le compteur",
+      "pt": "Acompanhe a série, não o contador",
+      "zh": "看着一组图片逐渐成形，不必盯着计数器"
+    },
+    "body": {
+      "ru": "Во время генерации на холсте появляются промежуточные кадры. Если вы ушли смотреть прошлые работы, нажмите **«К текущей генерации»**. На совместимых моделях несколько вариантов можно считать вместе, а у каждого результата останутся свои параметры и сид.\n\nВ очереди наведите курсор на миниатюру, чтобы рассмотреть результат, или раскройте строку, чтобы скопировать запрос. Можно остановиться после текущей картинки. А чтобы показать, как возникал кадр, включите запись превью и экспортируйте ход генерации в **GIF, WebP или MP4**.",
+      "en": "During generation, intermediate frames appear on the canvas. If you leave to view earlier works, click **Back to generation**. Compatible models can compute several variations together, while each result retains its own settings and seed.\n\nIn the queue, hover over a thumbnail to inspect the result, or expand the row to copy the prompt. You can stop after the current image. To show how the image took shape, enable preview recording and export the generation progress as **GIF, WebP or MP4**.",
+      "es": "Durante la generación verás imágenes intermedias en el lienzo. Si has ido a consultar trabajos anteriores, pulsa **«Volver a la generación»**. Los modelos compatibles pueden procesar varias variantes a la vez. Cada resultado conserva sus propios ajustes y su semilla.\n\nEn la cola, pasa el cursor sobre una miniatura para ver el resultado en detalle o despliega la fila para copiar el prompt. Puedes detener la generación al terminar la imagen actual. Para mostrar cómo se creó, activa la grabación de la vista previa y exporta el proceso en **GIF, WebP o MP4**.",
+      "fr": "Pendant la génération, des images intermédiaires apparaissent sur le canevas. Si vous êtes allé voir d’anciennes œuvres, cliquez sur **Revenir à la génération**. Les modèles compatibles peuvent calculer plusieurs variantes ensemble, chaque résultat conservant ses paramètres et sa seed.\n\nDans la file, survolez une miniature pour examiner le résultat ou dépliez la ligne pour copier le prompt. Vous pouvez arrêter après l’image en cours. Pour montrer comment l’image a pris forme, activez l’enregistrement des aperçus et exportez la progression en **GIF, WebP ou MP4**.",
+      "pt": "Durante a geração, você vê imagens intermediárias na tela de desenho. Se saiu para consultar trabalhos anteriores, clique em **«Voltar à geração»**. Nos modelos compatíveis, dá para processar várias versões ao mesmo tempo. Cada resultado mantém seus próprios parâmetros e sua semente.\n\nNa fila, passe o cursor sobre uma miniatura para ver o resultado em detalhe ou expanda a linha para copiar o prompt. Dá para parar depois da imagem atual. Para mostrar como a imagem surgiu, ative a gravação da prévia e exporte o processo em **GIF, WebP ou MP4**.",
+      "zh": "生成时，画布会显示中间画面。如果你去翻看了以前的作品，点击**“返回当前生成任务”**就能回来。支持批处理的模型可以同时生成多个版本，每张图都会保留各自的参数和种子。\n\n在队列中，把鼠标悬停在缩略图上就能细看结果，展开任务行可以复制提示词。也可以让生成在当前这张图完成后停止。想展示一张图是怎么逐步成形的？开启预览录制，就能把生成过程导出为 **GIF、WebP 或 MP4**。"
+    }
+  },
+  {
+    "id": "library",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Найдите тот самый кадр по цветам",
+      "en": "Find that image by its colours",
+      "es": "Encuentra esa imagen por sus colores",
+      "fr": "Retrouvez cette image grâce à ses couleurs",
+      "pt": "Encontre aquela imagem pelas cores",
+      "zh": "凭颜色找回那张图"
+    },
+    "body": {
+      "ru": "Помните тёмно-синее море и оранжевый плащ, но забыли запрос? Отметьте **оба цвета** в фильтрах библиотеки. Можно добавить третий. Для поиска по содержанию введите описание сцены или откройте похожие работы у знакомой картинки.\n\nСохраните удачный набор фильтров, чтобы вернуться к нему позже. Библиотека подгружает следующие работы по мере прокрутки. Сразу несколько отобранных оригиналов можно скачать одним ZIP-архивом.",
+      "en": "Remember the dark blue sea and orange coat, but not the prompt? Select **both colours** in the Library filters. You can add a third. To search by content, type a description of the scene or open similar works from a familiar picture.\n\nSave a useful set of filters to return to it later. The Library loads more works as you scroll. You can download several selected originals together in one ZIP archive.",
+      "es": "¿Recuerdas el mar azul oscuro y la capa naranja, pero no el prompt? Marca **ambos colores** en los filtros de la biblioteca. Puedes añadir un tercero. Para buscar por contenido, escribe una descripción de la escena o abre las obras similares a una imagen que ya conozcas.\n\nGuarda la combinación de filtros que te haya funcionado para volver a usarla. La biblioteca carga más imágenes a medida que te desplazas. Puedes descargar varios originales seleccionados en un único archivo ZIP.",
+      "fr": "Vous vous souvenez de la mer bleu foncé et du manteau orange, mais pas du prompt ? Sélectionnez **les deux couleurs** dans les filtres de la bibliothèque. Vous pouvez en ajouter une troisième. Pour chercher par contenu, décrivez la scène ou ouvrez les œuvres similaires depuis une image connue.\n\nEnregistrez un ensemble de filtres utile pour le retrouver plus tard. La bibliothèque charge d’autres œuvres au fil du défilement. Vous pouvez télécharger plusieurs originaux sélectionnés dans une seule archive ZIP.",
+      "pt": "Lembra do mar azul-escuro e da capa laranja, mas esqueceu o prompt? Marque **as duas cores** nos filtros da biblioteca. Se quiser, acrescente uma terceira. Para buscar por conteúdo, descreva a cena ou abra os trabalhos semelhantes a uma imagem que você já conhece.\n\nSalve a combinação de filtros que deu certo para usá-la de novo. A biblioteca carrega mais imagens conforme você rola a página. Dá para baixar vários originais selecionados em um único arquivo ZIP.",
+      "zh": "记得深蓝色的大海和橙色的披风，却想不起提示词？在作品库的筛选条件中勾选**这两种颜色**，还可以再加第三种。想按内容搜索，可以输入场景描述，也可以从一张熟悉的图片出发，查看相似作品。\n\n把好用的筛选组合保存下来，下次就能直接使用。向下滚动时，作品库会陆续加载更多作品。选中多张原图后，还可以打包成一个 ZIP 文件下载。"
+    }
+  },
+  {
+    "id": "scores",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Как отобрать удачные варианты из большой серии",
+      "en": "How to pick the best variations from a large batch",
+      "es": "Cómo elegir las mejores variantes de una serie larga",
+      "fr": "Comment choisir les meilleures variantes d’une grande série",
+      "pt": "Como escolher as melhores versões de uma série grande",
+      "zh": "从大批图片中挑出佳作"
+    },
+    "body": {
+      "en": "Use the Library’s **AI score** range to narrow works with a visual review. The score comes from an optional local vision assistant; it is not present on every image. Technical measurements such as detail, brightness and saturation are separate from that judgement.\n\nIn detector settings, choose the label sets to run on images. You can enable several presets, create your own and scan existing works. Review the results yourself; scores and tags are aids, not a verdict.",
+      "ru": "В библиотеке задайте диапазон **«Оценки ИИ»**, чтобы отобрать работы с визуальным разбором. Оценку даёт опциональный локальный помощник со зрением; она есть не у каждой картинки. Технические измерения — детализация, яркость и насыщенность — не равны оценке привлекательности.\n\nВ настройках детекторов выберите наборы меток, включите несколько пресетов или создайте свой и просканируйте существующие работы. Оценки и метки помогают отобрать кадры, но решение остаётся за вами.",
+      "es": "Usa el rango de **puntuación IA** de la biblioteca para filtrar obras con revisión visual. La puntuación procede de un asistente visual local opcional y no está en todas las imágenes. Las medidas técnicas de detalle, brillo y saturación son independientes.\n\nEn los ajustes del detector elige conjuntos de etiquetas. Activa varios, crea uno propio y analiza obras existentes. Las notas y etiquetas ayudan a elegir; tú decides.",
+      "fr": "Dans la bibliothèque, filtrez par plage de **score IA** pour retrouver les œuvres examinées visuellement. Ce score provient d’un assistant visuel local facultatif et n’existe pas pour chaque image. Les mesures techniques de détail, luminosité et saturation sont distinctes.\n\nDans les réglages des détecteurs, choisissez les ensembles d’étiquettes. Activez-en plusieurs, créez le vôtre et analysez les œuvres existantes. Scores et étiquettes guident le choix ; vous décidez.",
+      "zh": "在图库中按 **AI 评分**范围筛选经过视觉评估的作品。评分来自可选的本地视觉助手，并非每张图都有。细节、亮度和饱和度等技术测量与审美判断不同。\n\n在检测器设置中选择标签集。可启用多个预设、创建自己的预设并扫描已有作品。评分和标签仅供参考，最终由你决定。",
+      "pt": "Na Biblioteca, filtre pela faixa de **nota de IA** para selecionar obras com avaliação visual. A nota vem de um assistente visual local opcional e não existe em toda imagem. Medidas técnicas de detalhe, brilho e saturação são distintas.\n\nNas configurações dos detectores, escolha conjuntos de rótulos. Ative vários, crie o seu e analise obras existentes. Notas e rótulos ajudam a escolher; a decisão é sua."
+    }
+  },
+  {
+    "id": "compare",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Сравните два дубля и увеличьте лучший",
+      "en": "Compare two takes and upscale the better one",
+      "es": "Compara dos tomas y amplía la mejor",
+      "fr": "Comparez deux prises et agrandissez la meilleure",
+      "pt": "Compare duas versões e amplie a melhor",
+      "zh": "对比两个版本，放大更好的那张"
+    },
+    "body": {
+      "ru": "В просмотрщике включите **сравнение** и выберите вторую картинку по миниатюре. Подвигайте границу по волосам, краю вывески или фактуре ткани. Для разных композиций удобнее поставить кадры рядом.\n\nДля финального увеличения откройте **OpenModelDB** в разделе моделей. Установите подходящий апскейлер ESRGAN или MoSR. Большой кадр можно обрабатывать по плиткам, а силу улучшения — настроить перед запуском.",
+      "en": "In the viewer, enable **comparison** and choose a second image by its thumbnail. Move the divider across the hair, the edge of a sign or the texture of a fabric. For different compositions, placing the images side by side works better.\n\nFor the final upscale, open **OpenModelDB** in Models. Install a suitable ESRGAN or MoSR upscaler. A large image can be processed in tiles, and you can adjust the enhancement strength before starting.",
+      "es": "Activa la **comparación** en el visor y selecciona la segunda imagen por su miniatura. Desliza la línea divisoria sobre el pelo, el borde de un letrero o la textura de una tela. Si las composiciones son distintas, es más práctico poner las dos imágenes una al lado de la otra.\n\nPara la ampliación final, abre **OpenModelDB** en la sección de modelos. Instala el ampliador ESRGAN o MoSR que mejor te convenga. Puedes procesar las imágenes grandes por bloques y ajustar la intensidad de la mejora antes de empezar.",
+      "fr": "Dans le visualiseur, activez la **comparaison** et choisissez une deuxième image par sa miniature. Déplacez la séparation sur les cheveux, le bord d’une enseigne ou la texture d’un tissu. Pour des compositions différentes, mieux vaut placer les images côte à côte.\n\nPour l’agrandissement final, ouvrez **OpenModelDB** dans les modèles. Installez un agrandisseur ESRGAN ou MoSR adapté. Une grande image peut être traitée par tuiles, et vous pouvez régler l’intensité de l’amélioration avant de lancer.",
+      "pt": "No visualizador, ative a **comparação** e escolha a segunda imagem pela miniatura. Deslize a divisória sobre o cabelo, a borda de uma placa ou a textura de um tecido. Se as composições forem diferentes, é mais prático colocar as imagens lado a lado.\n\nPara a ampliação final, abra o **OpenModelDB** na seção de modelos. Instale um ampliador ESRGAN ou MoSR adequado à imagem. Você pode processar imagens grandes em blocos e ajustar a intensidade da melhoria antes de começar.",
+      "zh": "在查看器中开启**“对比”**，点击缩略图选取第二张图片。来回拖动分界线，仔细看看发丝、招牌边缘或织物纹理。如果两张图构图不同，并排查看更方便。\n\n要放大最终选定的图片，可以在模型页打开 **OpenModelDB**，安装合适的 ESRGAN 或 MoSR 放大模型。大图可以分块处理，开始前还能调整增强强度。"
+    }
+  },
+  {
+    "id": "workspace",
+    "date": "2026-12-20",
+    "title": {
+      "ru": "Соберите рабочее место под себя",
+      "en": "Arrange the workspace your way",
+      "es": "Organiza tu espacio de trabajo",
+      "fr": "Aménagez votre espace de travail",
+      "pt": "Monte seu espaço de trabalho",
+      "zh": "按自己的习惯布置工作区"
+    },
+    "body": {
+      "ru": "Справа переключайтесь между **«Генерацией» и «Правкой»**. Потяните за ручку секции, чтобы вынести, например, слои и историю отдельно. Палитру инструментов можно пристыковать к любой стороне холста.\n\nДля серии откройте **«Авто»** в верхней строке. Выберите группировку по дате, модели, первым словам запроса или задайте одну папку на всю сессию. Все работы останутся в общей библиотеке. Выберите там картинку, чтобы вернуть её запрос и параметры в генератор.",
+      "en": "On the right, switch between **Generate** and **Edit**. Drag a section's handle to detach it, for example Layers and History. The toolbox can be docked to any side of the canvas.\n\nFor a series, open **Auto** in the top bar. Group by date, model or the first words of the prompt, or set one folder for the whole session. All works remain in the shared Library. Select a picture there to bring its prompt and settings back into the generator.",
+      "es": "A la derecha puedes alternar entre **«Generar» y «Editar»**. Arrastra una sección por el tirador para separar, por ejemplo, las capas y el historial. La paleta de herramientas se puede acoplar a cualquier lado del lienzo.\n\nSi trabajas en una serie, abre **«Automático»** en la barra superior. Agrupa las imágenes por fecha, modelo o primeras palabras del prompt, o elige una sola carpeta para toda la sesión. Todas las obras seguirán en la biblioteca común. Selecciona una imagen allí para recuperar su prompt y sus ajustes en el generador.",
+      "fr": "À droite, passez de **Générer** à **Modifier**. Tirez la poignée d’une section pour la détacher, par exemple les calques et l’historique. La boîte à outils peut s’ancrer sur n’importe quel côté du canevas.\n\nPour une série, ouvrez **Auto** dans la barre supérieure. Regroupez par date, modèle ou premiers mots du prompt, ou définissez un dossier unique pour toute la session. Toutes les œuvres restent dans la bibliothèque commune. Sélectionnez-y une image pour renvoyer son prompt et ses réglages au générateur.",
+      "pt": "À direita, alterne entre **«Gerar» e «Editar»**. Arraste uma seção pela alça para destacar, por exemplo, as camadas e o histórico em painéis separados. A paleta de ferramentas pode ser acoplada a qualquer lado da tela de desenho.\n\nPara trabalhar em série, abra **«Automático»** na barra superior. Agrupe as imagens por data, modelo ou primeiras palavras do prompt, ou escolha uma única pasta para toda a sessão. Todos os trabalhos continuam na biblioteca geral. Selecione uma imagem ali para recuperar o prompt e os parâmetros no gerador.",
+      "zh": "在右侧切换**“生成”和“编辑”**。拖动面板把手，就能把图层、历史记录等面板单独移出来。工具栏可以停靠在画布的任意一边。\n\n制作系列作品时，打开顶栏的**“自动”**。你可以按日期、模型或提示词开头的几个词分组，也可以让整个会话的作品都保存在同一个文件夹里。所有作品仍会出现在统一的作品库中。选中其中一张图片，就能把它的提示词和参数带回生成界面。"
+    }
+  }
+]

@@ -15,10 +15,23 @@ pub async fn app_paths(State(st): State<AppState>) -> Json<Value> {
     }))
 }
 
+/// The stage policy is authoritative, not the obsolete run_mode in an installed hardware preset.
+pub(super) fn visible_selection(st: &AppState) -> Value {
+    let mut selection = crate::engines::selection::public_selection(&st.models_root);
+    match super::cloud_policy::load(&st.repo_root) {
+        Ok(policy) => selection["run_mode"] = json!(policy.mode()),
+        Err(_) => {
+            selection["run_mode"] = Value::Null;
+            selection["run_mode_error"] = json!("cloud_policy_storage");
+        }
+    }
+    selection
+}
+
 /// GET /engine/settings — the settings without secrets, and the values each slot takes.
 pub async fn engine_settings(State(st): State<AppState>) -> Json<Value> {
     Json(json!({
-        "selection": crate::engines::selection::public_selection(&st.models_root),
+        "selection": visible_selection(&st),
         "choices": {
             "local_backend": ["auto", "gpu", "vulkan", "cpu"],
             "run_mode": ["local", "cloud", "mixed"],

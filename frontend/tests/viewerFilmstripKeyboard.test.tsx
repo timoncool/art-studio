@@ -151,7 +151,7 @@ describe("the viewer film strip", () => {
   it("keeps the comparison pair and leaves its divider arrows in Compare", async () => {
     const { selected } = await mount();
     await click(button(en.viewer.compare.toggle));
-    const picker = viewer()!.querySelector<HTMLSelectElement>(".lx-cmp-pick select")!;
+    const picker = viewer()!.querySelector<HTMLButtonElement>(".lx-pair-trigger")!;
     const divider = viewer()!.querySelector<HTMLElement>('[role="slider"]')!;
     expect(picker.value).toBe("second");
     divider.focus();
@@ -165,6 +165,59 @@ describe("the viewer film strip", () => {
     expect(picker.value).toBe("second");
     expect(divider.getAttribute("aria-valuenow")).toBe("55");
     expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("picks B from thumbnails or the strip without replacing A; Escape closes only the picker", async () => {
+    const { selected } = await mount();
+    await click(button(en.viewer.compare.toggle));
+    const trigger = viewer()!.querySelector<HTMLButtonElement>(".lx-pair-trigger")!;
+    await click(trigger);
+    const entries = [...viewer()!.querySelectorAll<HTMLButtonElement>(".lx-pair-grid button")];
+    expect(entries.map(one => one.value)).toEqual(["second", "third"]);
+    expect(document.activeElement).toBe(entries[0]);
+    await key("ArrowRight");
+    expect(document.activeElement).toBe(entries[1]);
+    await key("Escape");
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    await click(trigger);
+    await click(viewer()!.querySelector<HTMLButtonElement>('.lx-pair-grid button[value="third"]')!);
+    expect(trigger.value).toBe("third");
+    expect(film()[2].dataset.pair).toBe("B");
+    await click(button(en.viewer.compare.pickB));
+    expect(film()[0].disabled).toBe(true);
+    await click(film()[1]);
+    expect(trigger.value).toBe("second");
+    expect(document.activeElement).toBe(film()[1]);
+    expect(await key("ArrowRight")).toBe(true);
+    expect(trigger.value).toBe("third");
+    expect(document.activeElement).toBe(film()[2]);
+    expect(selected).not.toHaveBeenCalled();
+    expectFrame("first", 1, 3);
+    await click(button(en.viewer.compare.pickA));
+    await click(film()[1]);
+    expect(selected).toHaveBeenCalledWith("second");
+  });
+
+  it("uses only supplied remote previews and preserves blur on the trigger and tiles", async () => {
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    const items = tiles.map((tile, index) => ({
+      ...itemOfWork(tile), detectorLevel: index === 1 ? 2 : 0,
+      remote: { thumb: "/preview/" + tile.id, file: "/image/" + tile.id },
+    }));
+    await act(async () => root.render(<I18nextProvider i18n={i18n}>
+      <Lightbox currentId="first" items={items} startCompare blurMature onChange={vi.fn()} onClose={vi.fn()} />
+    </I18nextProvider>));
+    const trigger = viewer()!.querySelector<HTMLButtonElement>(".lx-pair-trigger")!;
+    expect(trigger.querySelector("img")?.getAttribute("src")).toBe("/preview/second");
+    expect(trigger.querySelector("img")?.dataset.blurred).toBe("true");
+    await click(trigger);
+    const entries = [...viewer()!.querySelectorAll<HTMLImageElement>(".lx-pair-grid img")];
+    expect(entries.map(image => image.getAttribute("src"))).toEqual(["/preview/second", "/preview/third"]);
+    expect(entries.map(image => image.dataset.blurred)).toEqual(["true", undefined]);
+    expect(viewer()!.querySelector(".lx-archive-trigger")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("tracks the active ID across replaced tiles and respects the owner's removal fallback", async () => {

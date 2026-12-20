@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { ORDER, STRINGS } from '../docs/site/strings.mjs';
 import { BACKEND_BENCH, MODEL_BENCH } from '../docs/site/models.mjs';
 import { STUDIO } from '../docs/site/studio.mjs';
+import { recentWork, recentLabel } from '../docs/site/recent.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')).version;
 const PACKAGES = [
@@ -214,12 +215,15 @@ ${nav}
     <p class="lead">${escape(s.heroLead)}</p>
     <div class="cta">
       ${download}
+      <a class="btn" href="#recent-work">${escape(recentLabel(lang))}</a>
       <a class="btn" href="donate.html?lang=${lang}">${escape(s.ctaDonate)}</a>
     </div>
     ${platforms}
     <p class="note">${escape(s.ctaNote)}</p>
     <figure class="hero-shot"><img src="${shot(lang, STUDIO.hero)}" alt="${escape(shotAlt(STUDIO.hero))}" width="${hw}" height="${hh}" fetchpriority="high" /></figure>
   </section>
+
+${recentWork(lang, escape)}
 
   <section id="features">
     <h2>${escape(s.featuresTitle)}</h2>

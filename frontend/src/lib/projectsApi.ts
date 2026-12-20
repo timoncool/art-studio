@@ -5,6 +5,7 @@ export type ProjectGroup = "pinned" | "today" | "week" | "earlier";
 export type ProjectSort = "opened" | "changed" | "created" | "name";
 /** A project as the list answers it (`Summary` of `projects/model.rs`); a broken one carries the code and what to do. */
 export type ProjectSummary = {
+  is_canvas_storage?: boolean;
   id: string; name: string; created_at: number; opened_at: number; changed_at: number; pinned: boolean; revision: number;
   boards: number; group: ProjectGroup;
   /** How many pictures of the project are queued or being made. */

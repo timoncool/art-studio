@@ -12,7 +12,7 @@ import { isVisibleLayerElement, topModal, useSettingsAboveViewer } from "../../l
 import { HELP_TOPICS } from "../../lib/helpTopics";
 import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 import LayoutMenu from "./LayoutMenu";
-import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys, parseSettingsTarget } from "../../lib/settingsNav";
+import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys, openSettings, parseSettingsTarget } from "../../lib/settingsNav";
 import { isPaletteOpen, keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
@@ -542,14 +542,19 @@ export default function TopBar() {
     { id: "accent-own", label: `${t("frame.accent.label")}: ${t("frame.accent.own")}`, group, run: () => setAccent(null) },
     ...SWATCHES.map((swatch): Command => ({ id: `accent-${swatch.id}`, label: `${t("frame.accent.label")}: ${t(`frame.accent.${swatch.id}`)}`, group, run: () => pickSwatch(swatch.token) })),
     ...SETTINGS_SECTIONS.map((section): Command => ({ id: section === "models" ? "settings" : `settings-${section}`, label: `${t("prefs.title")}: ${t(SECTION_LABEL[section][0])}`, group, run: () => openSettingsAt(section) })),
+    ...([["storage", "media.storage"], ["metrics", "media.metrics"], ["semantic", "semanticReview.title"],
+      ["preview", "prefs.preview.title"], ["gif", "prefs.preview.gif"], ["gallery", "library.gallery.settings"]] as const)
+      .map(([part, label]): Command => ({
+        id: `settings-library-${part}`, label: `${t("prefs.sections.library")}: ${t(label)}`, group, run: () => openSettings(`library:${part}`),
+      })),
   ]);
   return (
     <header ref={bar} data-header-level={level}
       className={`relative flex shrink-0 items-center gap-2 px-3 md:gap-3 md:px-5 border-b border-[var(--color-border)] bg-[var(--color-surface)] ${wrapping ? "min-h-14 flex-wrap py-1" : "h-14"}`}>
-      <span className="flex shrink-0 items-center gap-1">
+      <span className="flex shrink-0 items-center gap-px">
         <img className="relative -top-px" src={logo} alt={t("app.name")} width={40} height={40} />
         {!wrapping && (
-          <span className="inline-flex items-baseline gap-1.5">
+          <span className="inline-flex items-baseline gap-2.5">
             <span className="font-bold tracking-tight" aria-hidden="true">Studio</span>
             {placeOf(level, "version") && <span className="tabnum text-xs text-[var(--color-muted)]" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>}
           </span>

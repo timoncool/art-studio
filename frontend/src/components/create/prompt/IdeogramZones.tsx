@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronDown, ImagePlus, Images, Info, Loader2, Plus, Scan, S
 import { art, type ModelCard, type PictureRef, type WorkSummary } from "../../../lib/art";
 import { pageZoom } from "../../../lib/uiScale";
 import { currentProjectVersion } from "../../projects/current";
+import PromptVoice from "../../voice/PromptVoice";
 import { useCreate } from "../createStore";
 import { useSize } from "../form/hooks";
 import { accepts } from "../form/size";
@@ -24,7 +25,9 @@ const place = ([top, left, bottom, right]: Box): CSSProperties => ({
   top: `${top / 10}%`, left: `${left / 10}%`, height: `${(bottom - top) / 10}%`, width: `${(right - left) / 10}%`,
 });
 
-function OptionalField({ label, value, placeholder, multiline, onChange, onRemove }: {
+function OptionalField({ label, value, placeholder, multiline, onChange, onRemove, voiceKey, disabled }: {
+  voiceKey?: string;
+  disabled?: boolean;
   label: string; value: string; placeholder?: string; multiline?: boolean; onChange: (value: string) => void; onRemove: () => void;
 }) {
   const { t } = useTranslation();
@@ -35,6 +38,7 @@ function OptionalField({ label, value, placeholder, multiline, onChange, onRemov
         {multiline
           ? <textarea rows={1} value={value} placeholder={placeholder} aria-label={label} onChange={(event) => onChange(event.target.value)} />
           : <input value={value} placeholder={placeholder} aria-label={label} onChange={(event) => onChange(event.target.value)} />}
+        {voiceKey && <PromptVoice fieldKey={voiceKey} label={label} value={value} onChange={onChange} disabled={disabled} />}
         <button type="button" className="cr-icon cr-small-icon" aria-label={t("zones.removeField")} title={t("zones.removeField")} onClick={onRemove}><X size={14} /></button>
       </div>
     </div>
@@ -129,6 +133,9 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
   const layout = caption?.compositional_deconstruction;
   const elements = layout?.elements ?? [];
   const active = elements[selected];
+  const voiceKey = `${gapId}:${model.id}`;
+  // Removing a box can leave the same selected index pointing at its neighbour.
+  const zoneKey = `${voiceKey}:${selected}:${elements.length}:${active?.type}`;
   const attachedSlot = photo ? refSlots.find((slot) => slot.enabled && slot.source === photo.source) : undefined;
   const bgWidth = photo ? photo.width || attachedSlot?.width || 0 : 0;
   const bgHeight = photo ? photo.height || attachedSlot?.height || 0 : 0;
@@ -554,23 +561,33 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
       )}
       {sceneOpen && caption && !gallery && (
         <div className="iz-scene" inert={busy === "save"} role="group" aria-label={t("zones.sceneButton")}>
-          <label className="iz-field">
-            <span>{t("zones.scene")}</span>
+          <div className="iz-field">
+            <div className="iz-field-head">
+              <label htmlFor={gapId + "-scene"}>{t("zones.scene")}</label>
+              <PromptVoice label={t("zones.scene")} value={caption.high_level_description ?? ""} fieldKey={voiceKey + ":scene"}
+                disabled={busy !== null} onChange={next => setCaption({ ...caption, high_level_description: next })} />
+            </div>
             <textarea
+              id={gapId + "-scene"}
               rows={2}
               value={caption.high_level_description ?? ""}
               placeholder={t("zones.sceneHint")}
               onChange={(event) => setCaption({ ...caption, high_level_description: event.target.value })}
             />
-          </label>
-          <label className="iz-field">
-            <span>{t("zones.bg")}</span>
+          </div>
+          <div className="iz-field">
+            <div className="iz-field-head">
+              <label htmlFor={gapId + "-bg"}>{t("zones.bg")}</label>
+              <PromptVoice label={t("zones.bg")} value={layout?.background ?? ""} fieldKey={voiceKey + ":background"}
+                disabled={busy !== null} onChange={next => update({ background: next })} />
+            </div>
             <input
+              id={gapId + "-bg"}
               value={layout?.background ?? ""}
               placeholder={t("zones.bgHint")}
               onChange={(event) => update({ background: event.target.value })}
             />
-          </label>
+          </div>
           {optional.some((item) => !item.present) && (
             <div className="iz-opt-add">
               <span>{t("zones.addField")}</span>
@@ -583,10 +600,10 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
           )}
           {optional.some((item) => item.present) && (
             <div className="iz-opt-grid">
-              {style?.aesthetics !== undefined && <OptionalField label={t("zones.optAesthetics")} value={style.aesthetics ?? ""} onChange={(value) => setStyle({ aesthetics: value })} onRemove={() => removeStyle("aesthetics")} />}
-              {style?.lighting !== undefined && <OptionalField label={t("zones.optLighting")} value={style.lighting ?? ""} onChange={(value) => setStyle({ lighting: value })} onRemove={() => removeStyle("lighting")} />}
-              {style?.photo !== undefined && <OptionalField label={t("zones.optPhoto")} value={style.photo ?? ""} onChange={(value) => setStyle({ photo: value })} onRemove={() => removeStyle("photo")} />}
-              {style?.medium !== undefined && <OptionalField label={t("zones.optMedium")} value={style.medium ?? ""} onChange={(value) => setStyle({ medium: value })} onRemove={() => removeStyle("medium")} />}
+              {style?.aesthetics !== undefined && <OptionalField voiceKey={voiceKey + ":Aesthetics"} disabled={busy !== null} label={t("zones.optAesthetics")} value={style.aesthetics ?? ""} onChange={(value) => setStyle({ aesthetics: value })} onRemove={() => removeStyle("aesthetics")} />}
+              {style?.lighting !== undefined && <OptionalField voiceKey={voiceKey + ":Lighting"} disabled={busy !== null} label={t("zones.optLighting")} value={style.lighting ?? ""} onChange={(value) => setStyle({ lighting: value })} onRemove={() => removeStyle("lighting")} />}
+              {style?.photo !== undefined && <OptionalField voiceKey={voiceKey + ":Photo"} disabled={busy !== null} label={t("zones.optPhoto")} value={style.photo ?? ""} onChange={(value) => setStyle({ photo: value })} onRemove={() => removeStyle("photo")} />}
+              {style?.medium !== undefined && <OptionalField voiceKey={voiceKey + ":Medium"} disabled={busy !== null} label={t("zones.optMedium")} value={style.medium ?? ""} onChange={(value) => setStyle({ medium: value })} onRemove={() => removeStyle("medium")} />}
               {style?.color_palette !== undefined && (
                 <OptionalField
                   label={t("zones.optPalette")}
@@ -596,8 +613,8 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
                   onRemove={() => removeStyle("color_palette")}
                 />
               )}
-              {layout?.canvas !== undefined && <OptionalField label={t("zones.optCanvas")} value={layout.canvas ?? ""} onChange={(value) => update({ canvas: value })} onRemove={() => update({ canvas: undefined })} multiline />}
-              {layout?.layout !== undefined && <OptionalField label={t("zones.optLayout")} value={layout.layout ?? ""} onChange={(value) => update({ layout: value })} onRemove={() => update({ layout: undefined })} multiline />}
+              {layout?.canvas !== undefined && <OptionalField voiceKey={voiceKey + ":Canvas"} disabled={busy !== null} label={t("zones.optCanvas")} value={layout.canvas ?? ""} onChange={(value) => update({ canvas: value })} onRemove={() => update({ canvas: undefined })} multiline />}
+              {layout?.layout !== undefined && <OptionalField voiceKey={voiceKey + ":Layout"} disabled={busy !== null} label={t("zones.optLayout")} value={layout.layout ?? ""} onChange={(value) => update({ layout: value })} onRemove={() => update({ layout: undefined })} multiline />}
             </div>
           )}
         </div>
@@ -760,17 +777,26 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
                   </button>
                 </div>
                 {active.type === "text" && (
-                  <label className="iz-field">
-                    <span>{t("zones.lettering")}</span>
-                    <input ref={lettering} required
+                  <div className="iz-field">
+                    <div className="iz-field-head">
+                      <label htmlFor={gapId + "-lettering"}>{t("zones.lettering")}</label>
+                      <PromptVoice label={t("zones.lettering")} fieldKey={zoneKey + ":lettering"} value={active.text ?? ""}
+                        disabled={busy !== null} onChange={next => change({ text: next })} />
+                    </div>
+                    <input id={gapId + "-lettering"} ref={lettering} required
                       aria-invalid={attempted && !active.text?.trim() || undefined}
                       aria-describedby={gap?.index === selected && gap.field === "text" ? gapId : undefined}
                       value={active.text ?? ""} onChange={(event) => change({ text: event.target.value })} placeholder={t("zones.letteringHint")} />
-                  </label>
+                  </div>
                 )}
-                <label className="iz-field">
-                  <span>{t("zones.desc")}</span>
+                <div className="iz-field">
+                  <div className="iz-field-head">
+                    <label htmlFor={gapId + "-desc"}>{t("zones.desc")}</label>
+                    <PromptVoice label={t("zones.desc")} fieldKey={zoneKey + ":desc"} value={active.desc}
+                      disabled={busy !== null} onChange={next => change({ desc: next })} />
+                  </div>
                   <textarea
+                    id={gapId + "-desc"}
                     ref={field} required
                     aria-invalid={attempted && !active.desc.trim() || undefined}
                     aria-describedby={gap?.index === selected && gap.field === "desc" ? gapId : undefined}
@@ -780,7 +806,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
                     onChange={(event) => change({ desc: event.target.value })}
                     onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.stopPropagation(); dismissPanel(); } }}
                   />
-                </label>
+                </div>
                 <div className="iz-exact">
                   {active.bbox ? (
                     <button type="button" className="iz-link" aria-expanded={exact} onClick={() => setExact((value) => !value)}>

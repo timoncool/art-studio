@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutE
 import { createPortal } from "react-dom";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Columns2, Copy, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Pencil, Sparkles, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, Copy, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Pencil, Sparkles, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -13,9 +13,13 @@ import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { currentProjectId, currentProjectVersion } from "../projects/current";
 import { useProjects } from "../projects/projectStore";
+import CompareArchive from "./CompareArchive";
+import { useCompareInput } from "./useCompareInput";
+import { useLibraryTrash } from "../library/librarySearch";
+import { storedGalleryPreferences } from "../library/galleryPreferences";
+import { useFeed } from "../create/feedStore";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
-import ViewerControl, { type ControlSource } from "./ViewerControl";
 import WorkCopy from "./WorkCopy";
 import WorkDownload from "./WorkDownload";
 import { nextSlideId, SLIDE_INTERVAL_MS } from "./slideshow";
@@ -26,7 +30,7 @@ import {
 } from "./lightboxLogic";
 import type { RecallPart } from "../create/createLogic";
 import { isAdvancedUpscaleRecipe } from "../upscale/upscaleState";
-import type { CompareMode } from "./viewerLogic";
+import { COMPARE_SIDES, type CompareMode } from "./viewerLogic";
 import "./lightbox.css";
 import "./slideshow.css";
 
@@ -35,7 +39,7 @@ type PictureScale = { value: number; zoomed: boolean };
 type Box = { w: number; h: number };
 type ReplayStatus = { workId: string; projectId: string | null; queued: boolean | null };
 
-const thumbOf = (item: LightboxItem) => item.remote?.thumb ?? art.thumbUrl(item.id, 192);
+const thumbOf = (item: LightboxItem) => item.remote ? item.remote.thumb || item.remote.file : item.input ? art.inputUrl(item.input) : art.thumbUrl(item.id, 192);
 
 const DETAILS_OVERLAY = "(max-width: 1099px)";
 const LINE_PIXELS = 33;
@@ -235,34 +239,62 @@ function Picture({ item, setScale, ref, detector }: {
   );
 }
 
-function Filmstrip({ items, current, onPick, blurMature }: { blurMature?: boolean; items: LightboxItem[]; current: string; onPick: (id: string) => void }) {
+function Filmstrip({ items, current, onPick, blurMature, other, onOther }: {
+  blurMature?: boolean; items: LightboxItem[]; current: string; onPick: (id: string) => void;
+  other?: string | null; onOther?: (id: string) => void;
+}) {
+  const [pickB, setPickB] = useState(false);
+  const target = pickB ? other : current;
   const { t } = useTranslation();
   const on = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     on.current?.scrollIntoView({ inline: "center", block: "nearest" });
-  }, [current]);
+  }, [target]);
   return (
-    <div className="lx-strip" onWheel={(event) => { event.currentTarget.scrollLeft += event.deltaY; }}>
-      {items.map((one, number) => {
-        const here = one.id === current;
-        const label = t("viewer.goTo", { n: number + 1, total: items.length });
-        const apart = number > 0 && (one.group ?? null) !== (items[number - 1].group ?? null);
-        return (
-          <button
-            key={one.id}
-            ref={here ? on : undefined}
-            type="button"
-            data-blurred={blurMature && (one.detectorLevel ?? 0) >= 2 || undefined}
-            className={`lx-film${here ? " on" : ""}${apart ? " apart" : ""}`}
-            title={label}
-            aria-label={label}
-            aria-current={here ? "true" : undefined}
-            onClick={() => onPick(one.id)}
-          >
-            <img src={thumbOf(one)} referrerPolicy="no-referrer" alt="" style={one.width > 0 && one.height > 0 ? { aspectRatio: `${one.width} / ${one.height}` } : undefined} draggable={false} />
-          </button>
-        );
-      })}
+    <div className="lx-film-row">
+      {onOther && <div className="lx-film-target">
+        <button type="button" aria-pressed={!pickB} title={t("viewer.compare.pickA")} aria-label={t("viewer.compare.pickA")} onClick={() => setPickB(false)}>{COMPARE_SIDES.primary}</button>
+        <button type="button" aria-pressed={pickB} title={t("viewer.compare.pickB")} aria-label={t("viewer.compare.pickB")} onClick={() => setPickB(true)}>{COMPARE_SIDES.secondary}</button>
+      </div>}
+      <div className="lx-strip" onWheel={(event) => { event.currentTarget.scrollLeft += event.deltaY; }}>
+        {items.map((one, number) => {
+          const here = one.id === current;
+          const label = t("viewer.goTo", { n: number + 1, total: items.length });
+          const apart = number > 0 && (one.group ?? null) !== (items[number - 1].group ?? null);
+          return (
+            <button
+              key={one.id}
+              ref={one.id === target ? on : undefined}
+              type="button"
+              data-blurred={blurMature && (one.detectorLevel ?? 0) >= 2 || undefined}
+              className={`lx-film${here ? " on" : ""}${apart ? " apart" : ""}`}
+              title={label}
+              aria-label={label}
+              aria-current={here ? "true" : undefined}
+              disabled={pickB && here}
+              aria-pressed={pickB ? one.id === other : undefined}
+              data-pair={onOther ? here ? COMPARE_SIDES.primary : one.id === other ? COMPARE_SIDES.secondary : undefined : undefined}
+              onKeyDown={event => {
+                if (!pickB || !onOther || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const step = event.key === "ArrowLeft" ? -1 : 1;
+                let index = number + step;
+                if (items[index]?.id === current) index += step;
+                const next = items[index];
+                if (!next) return;
+                onOther(next.id);
+                const tile = event.currentTarget.parentElement?.children.item(index);
+                if (tile instanceof HTMLButtonElement) tile.focus();
+              }}
+              value={one.id}
+              onClick={() => (pickB && onOther ? onOther : onPick)(one.id)}
+            >
+              <img src={thumbOf(one)} referrerPolicy="no-referrer" alt="" style={one.width > 0 && one.height > 0 ? { aspectRatio: `${one.width} / ${one.height}` } : undefined} draggable={false} />
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -308,8 +340,6 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
   const item = index >= 0 ? items[index] : undefined;
   const local = !!item?.id && !item.remote;
   const projectVersion = useSyncExternalStore(useProjects.subscribe, currentProjectVersion);
-  const [control, setControl] = useState<ControlSource | null>(null);
-  if (control && (!local || control.workId !== currentId || control.projectVersion !== projectVersion)) setControl(null);
   const missing = item === undefined;
   const root = useRef<HTMLDivElement>(null);
   useModalTab(root, !missing);
@@ -337,10 +367,20 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
   const [menu, setMenu] = useState(false);
   const [playingFrom, setPlayingFrom] = useState<string | null>(null);
   const menuBox = useRef<HTMLDivElement>(null);
-  const repeatButton = useRef<HTMLButtonElement>(null);
   const { prev, next } = neighbours(index, items.length);
   const info = useWork(currentId, !!item?.remote);
-  const parentId = info.work?.parent?.work ?? null;
+  const recipeSource = info.work?.recipe?.source;
+  const input = useCompareInput(compare && local ? recipeSource?.input : undefined);
+  const trash = useLibraryTrash((state) => state.hidden);
+  const hidden = useFeed((state) => state.hidden);
+  const omit = new Set(local ? [currentId, ...trash, ...hidden] : [currentId]);
+  const conceal = blurMature ?? storedGalleryPreferences().blurMature;
+  const shownItems = items.filter(one => one.remote || one.id === currentId || !omit.has(one.id));
+  const project = currentProjectId() ?? info.work?.project ?? null;
+  const scope = JSON.stringify([currentId, project, projectVersion]);
+  const [picked, setPicked] = useState<{ scope: string; item: LightboxItem } | null>(null);
+  const extra = picked?.scope === scope && !omit.has(picked.item.id) ? picked.item : null;
+  const parentId = info.work?.parent?.work ?? recipeSource?.work ?? recipeSource?.of ?? null;
   const slides = items.filter((one) => !one.remote);
   const showSlideshow = local && !compare && slides.length > 1;
   const slideAfter = showSlideshow && !menu ? nextSlideId(slides, currentId) : null;
@@ -368,13 +408,21 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
     };
   }, [currentId, playing, slideAfter]);
 
+  const optionFor = (one: LightboxItem, label: string): CompareOption => ({
+    id: one.id, label, thumb: compare ? thumbOf(one) : undefined, blurred: conceal && (one.detectorLevel ?? 0) >= 2,
+  });
+  const parent = parentId && local && !omit.has(parentId) ? parentId : null;
   const options: CompareOption[] = [
-    ...(parentId && parentId !== currentId ? [{ id: parentId, label: t("viewer.compare.parent") }] : []),
-    ...items.flatMap((one, number) => (one.id === currentId || one.id === parentId ? [] : [{ id: one.id, label: t("viewer.goTo", { n: number + 1, total: items.length }) }])),
+    ...(input && local ? [optionFor(input, t("viewer.compare.input"))] : []),
+    ...(parent ? [optionFor(items.find(one => one.id === parent) ?? { id: parent, width: 0, height: 0, prompt: "" }, t("viewer.compare.parent"))] : []),
+    ...shownItems.flatMap((one, number) => (omit.has(one.id) || one.id === parent ? [] : [optionFor(one, t("viewer.goTo", { n: number + 1, total: shownItems.length }))])),
   ];
+  if (local && extra && !options.some((one) => one.id === extra.id)) {
+    options.push(optionFor(extra, t("viewer.compare.archive") + " · " + extra.width + " × " + extra.height));
+  }
   const otherId = chosen && options.some((one) => one.id === chosen) ? chosen : (options[0]?.id ?? null);
-  const listedOther = items.find((one) => one.id === otherId);
-  const other: LightboxItem | null = otherId ? (listedOther ?? { id: otherId, prompt: "", width: 0, height: 0 }) : null;
+  const listedOther = items.find((one) => one.id === otherId) ?? (extra?.id === otherId ? extra : undefined);
+  const other: LightboxItem | null = otherId ? (input?.id === otherId ? input : listedOther ?? { id: otherId, prompt: "", width: 0, height: 0 }) : null;
   const compared = compare && local && listedOther && !listedOther.remote ? listedOther : undefined;
   const mates = item?.group ? items.filter((one) => one.group === item.group) : [];
   const variant = item ? { n: mates.findIndex((one) => one.id === item.id) + 1, total: mates.length } : null;
@@ -390,7 +438,7 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
     setPlayingFrom(null);
     if (document.fullscreenElement === root.current) toggleFull();
     else if (compare) {
-      if (root.current?.querySelector(".lx-stage > .lx-cmp")?.contains(document.activeElement)) {
+      if (document.activeElement?.closest(".lx-cmp, .lx-film-row")) {
         compareButton.current?.focus({ preventScroll: true });
       }
       setCompare(false);
@@ -523,20 +571,6 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
     if (reason != null) setSay(t(reason));
     else onClose();
   };
-  const openControl = () => {
-    const lightbox = root.current;
-    if (!item || !local || !steps || control || !lightbox) return;
-    const focused = document.activeElement;
-    if (menuBox.current?.contains(focused) && focused !== repeatButton.current) {
-      repeatButton.current?.focus({ preventScroll: true });
-    } else if (!lightbox.contains(focused)) {
-      lightbox.focus({ preventScroll: true });
-    }
-    setHolding(false);
-    setPlayingFrom(null);
-    setMenu(false);
-    setControl({ workId: item.id, projectId: currentProjectId(), projectVersion: currentProjectVersion() });
-  };
   const openCompare = (to?: CompareMode) => {
     if (to) setMode(to);
     setCompare(to ? true : (on) => !on);
@@ -545,7 +579,7 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
   useLayoutEffect(() => {
     onKey.current = (event) => {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (control || event.defaultPrevented || typingIn(target) || target instanceof HTMLSelectElement) return;
+      if (event.defaultPrevented || typingIn(target) || target?.closest(".lx-archive, .lx-pair-grid") || target instanceof HTMLSelectElement) return;
       const action = keyAction(event);
       if (!action || topModal(document) !== root.current) return;
       if (action === "prev" || action === "next") {
@@ -589,7 +623,6 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
     { id: "viewer.strip.show", action: "viewer-strip", label: t("keys.showPanel", { name: t("viewer.strip.toggle") }), group: t("viewer.title"), run: () => setStrip(true) },
     { id: "viewer.panel.show", action: "viewer-panel", label: t("keys.showPanel", { name: t("viewer.parameters") }), group: t("viewer.title"), run: () => setPanel(true) },
     { id: "viewer.upscale", action: "viewer-upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
-    { id: "viewer.control", label: t("viewer.steps.asControl"), group: t("viewer.title"), run: openControl, disabled: !local || !!control || !steps },
     ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, action: one.id, label: t(one.label), group: t("viewer.title"), run: () => void repeat(one.part), disabled: !canRepeat })),
   ]);
 
@@ -613,7 +646,15 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
               const report = info.work.detector ?? info.work.metrics?.detector;
               return report ? { boxes: report.boxes, space: report.box_space } : undefined;
             })() : undefined} />
-          {compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)} />}
+          {compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)}
+            archive={local && (info.work || info.error !== null) ? (
+              <CompareArchive key={scope} project={project} omit={omit} empty={!other} selected={otherId ?? undefined}
+                blur={conceal}
+                onPick={(selected) => {
+                  setPicked(items.some((one) => one.id === selected.id) ? null : { scope, item: selected });
+                  setChosen(selected.id);
+                }} />
+            ) : undefined} />}
           {holding && (
             <div className="lx-original">
               {parentId ? <img src={art.fileUrl(parentId)} alt={t("viewer.original")} draggable={false} onError={() => setSay(t("viewer.originalFailed"))} /> : <p className="lx-cmp-empty">{t("viewer.noOriginal")}</p>}
@@ -628,7 +669,6 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
               {steps && <>
                 <button type="button" className="lx-step" aria-label={t("create.upscale")} aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
                 <button type="button" className="lx-step" aria-label={t("viewer.steps.asReference")} aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
-                <button type="button" className="lx-step" aria-haspopup="dialog" title={t("viewer.steps.asControl")} onClick={openControl}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
                 {steps.replayUpscale && replayWork && (
                   <button type="button" className="lx-step" aria-label={t("create.launch.repeatExactly")} aria-disabled={replayPending}
                     title={t("create.launch.repeatExactly")} onClick={() => void replay()}
@@ -637,7 +677,7 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
                     }}><Copy size={16} aria-hidden="true" /><span>{t("create.launch.repeatExactly")}</span></button>
                 )}
                 <div className="lx-menu-wrap" ref={menuBox}>
-                  <button ref={repeatButton} type="button" className="lx-step" aria-label={t("viewer.steps.repeat")} aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? t("viewer.steps.repeat") : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
+                  <button type="button" className="lx-step" aria-label={t("viewer.steps.repeat")} aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? t("viewer.steps.repeat") : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
                   {menu && (
                     <div className="lx-menu" role="menu">
                       {REPEATS.map((one) => (
@@ -675,7 +715,8 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
           {prev !== null && <button type="button" className="lx-nav lx-prev" title={withKey(t("viewer.previous"), "viewer-prev")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
           {next !== null && <button type="button" className="lx-nav lx-next" title={withKey(t("viewer.next"), "viewer-next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
         </div>
-        {strip && items.length > 1 && <Filmstrip blurMature={blurMature} items={items} current={item.id} onPick={selectFrame} />}
+        {strip && shownItems.length > 1 && <Filmstrip key={compare ? "compare" : "browse"} blurMature={conceal}
+          items={shownItems} current={item.id} onPick={selectFrame} other={compare ? otherId : null} onOther={compare ? setChosen : undefined} />}
       </div>
       {panel && <Details blurMature={blurMature} onClose={onClose} key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions}
         dockHandle={narrow ? undefined : {
@@ -689,7 +730,6 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
           },
         }}
       />}
-      {control && <ViewerControl source={control} lightbox={root} onClose={() => setControl(null)} />}
     </div>,
     document.body,
   );

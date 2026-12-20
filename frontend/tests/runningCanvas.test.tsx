@@ -135,6 +135,31 @@ it.each([true, false])("a late live snapshot may replace the restored canvas onl
   }
 });
 
+it.each(["clean", "edited", "pinned"] as const)("follows the next job past a %s completed result only when passive", async mode => {
+  const prior = useCanvas.getState();
+  try {
+    const finished = {
+      index: 0, jobId: "prior-job", seed: 1, status: "done" as const, position: null, stage: null,
+      step: 8, steps: 8, pct: 100, frame: 8, work: "prior-work", size: { width: 1024, height: 1024 }, error: null, refusal: {},
+    };
+    useCreate.setState({
+      tasks: [{ id: "prior", model: "m", operation: "create", prompt: "prior", units: [finished] }],
+      activeTask: "prior", activeUnit: 0, canvasPinned: mode === "pinned",
+    });
+    useCanvas.setState({
+      active: "doc", opening: false, tabs: {
+        doc: { doc: { sourceWork: "prior-work" }, generation: mode === "edited" ? 1 : 0 } as typeof prior.tabs[string],
+      },
+    });
+    await act(async () => root.render(<I18nextProvider i18n={app}><Creation /></I18nextProvider>));
+    expect(current()?.jobId).toBe(mode === "clean" ? "a-live" : "prior-job");
+    expect(useCanvas.getState().active).toBe(mode === "clean" ? null : "doc");
+  } finally {
+    act(() => root.render(null));
+    useCanvas.setState(prior, true);
+  }
+});
+
 it("ignores a jobless running placeholder before the current job", async () => {
   const active = series("a");
   active.units[0] = { ...active.units[0], job_id: "", status: "running", work: null };

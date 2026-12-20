@@ -109,7 +109,7 @@ it.each(["text", "depth"] as const)("exposes %s-only Smart Select without changi
     key: "s", code: "KeyS", bubbles: true, cancelable: true,
   }));
   const smartButton = () => slots.rail.querySelector<HTMLButtonElement>(`[aria-label="${i18n.t("canvasRegion.smart")}"]`);
-  const submitButton = () => slots.options.querySelector<HTMLButtonElement>("form button")!;
+  const submitButton = () => slots.options.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
   const edit = (index: number, value: string) => act(async () => {
     const input = slots.options.querySelectorAll("input")[index];
     input.focus();

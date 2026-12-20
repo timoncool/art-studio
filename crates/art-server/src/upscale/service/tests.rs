@@ -1019,7 +1019,7 @@ async fn zone_replay_freezes_legacy_nested_options() {
 }
 
 #[tokio::test]
-async fn a_later_zone_failing_quality_checks_does_not_publish_earlier_zones() {
+async fn high_contrast_in_a_later_zone_preserves_both_edits_as_one_new_work() {
     let root = tempfile::tempdir().unwrap();
     let deps = deps(root.path());
     let mut edge = Pixels::filled(128, 128, 4, 255);
@@ -1035,11 +1035,12 @@ async fn a_later_zone_failing_quality_checks_does_not_publish_earlier_zones() {
     asked["margin"] = json!(8);
     let job = enqueue(deps.clone(), RequestKind::Zones(serde_json::from_value(asked).unwrap()), None).await.unwrap();
     let end = deps.jobs.wait(&job, 30).await.unwrap();
-    assert_eq!(end["status"], "error", "{end}");
-    assert_eq!(end["error_details"]["code"], "upscale_zone_review", "{end}");
-    assert_eq!(end["error_details"]["zone"], 2, "{end}");
+    assert_eq!(end["status"], "done", "{end}");
+    assert_eq!(end["result"]["zones"], 2);
+    let id = end["result"]["work_id"].as_str().unwrap();
+    assert_ne!(id, source);
     assert_eq!(pixels(&deps, &source), edge);
-    assert_eq!(works_count(&deps), 1);
+    assert_eq!(works_count(&deps), 2);
 }
 
 #[test]

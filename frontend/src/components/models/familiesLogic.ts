@@ -37,9 +37,39 @@ export function countOf(one: Pick<FamilyView | SetView, "files_on_disk" | "files
   return { done: one.files_on_disk, total: one.files_total, complete: one.complete };
 }
 
+/** Count requirements for running a model, not everything included in its download.
+ * Each alternative group (e.g. VAE or preview decoder) occupies one slot.
+ * Members of a set may share an encoder, so count each file only once. */
+export function requiredCount(...families: FamilyView[]): Count {
+  const files = new Map<string, boolean>();
+  for (const family of families) {
+    const requirements = new Map<string, PartFile | null>();
+    const groupOf = (name: string) => {
+      const slot = family.slots.find((entry) => entry.slot === name);
+      return slot?.one_of && !slot.required ? "group:" + slot.one_of : name;
+    };
+    for (const slot of family.slots) {
+      if (slot.required || slot.one_of) requirements.set(groupOf(slot.slot), null);
+    }
+    for (const file of family.files) {
+      const key = file.slot ? groupOf(file.slot) : file.id;
+      if (!file.required && !requirements.has(key)) continue;
+      if (!requirements.get(key) || file.presence !== "missing") requirements.set(key, file);
+    }
+    for (const { slot } of family.blocking) requirements.set(groupOf(slot), null);
+    for (const [key, file] of requirements) {
+      const id = file?.id ?? family.id + ":" + key;
+      files.set(id, !!files.get(id) || (!!file && file.presence !== "missing"));
+    }
+  }
+  const total = files.size;
+  const done = [...files.values()].filter(Boolean).length;
+  return { total, done, complete: total > 0 && done === total };
+}
+
 export type StatusView =
   | { kind: "family"; family: FamilyView; wanted: Wanted }
-  | { kind: "set"; set: SetView }
+  | { kind: "set"; set: SetView; readiness?: Count }
   | { kind: "fit"; fit: Fit | null; fitText: string | null; compat: Compat | null };
 
 type StatusPart =
@@ -82,7 +112,7 @@ export function statusOf(view: StatusView): StatusLineView {
   const { fit, fitText, compat } = view.kind === "family" ? fitOf(view.family, view.wanted.variant)
     : view.kind === "set" ? { fit: view.set.fit, fitText: null, compat: view.set.compat } : view;
   const exception = exceptionOf(fit, fitText, compat);
-  const count = view.kind === "set" ? countOf(view.set) : view.kind === "family" && view.wanted.exact ? countOf(view.family) : null;
+  const count = view.kind === "set" ? view.readiness ?? countOf(view.set) : view.kind === "family" && view.wanted.exact ? requiredCount(view.family) : null;
   if (view.kind === "family") {
     if (view.family.files_total === 0) return { exception, parts: [{ kind: "label", key: "models.families.noFilesShort" }] };
     const variant = view.wanted.variant;

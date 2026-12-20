@@ -46,7 +46,10 @@ async function pump(job: string, stream: Stream) {
   } finally { stream.loading = false; }
 }
 
-export default function LiveFrame({ jobId, frame, className, batchIndex }: {
+export type PreviewPainted = (job: string, slot: number) => void;
+
+export default function LiveFrame({ jobId, frame, className, batchIndex, onPainted, frozen = false }: {
+  onPainted?: PreviewPainted; frozen?: boolean;
   jobId: string; frame: number; className?: string; batchIndex?: number;
 }) {
   const key = batchIndex === undefined ? jobId : JSON.stringify([jobId, batchIndex]);
@@ -54,7 +57,7 @@ export default function LiveFrame({ jobId, frame, className, batchIndex }: {
   const alternate = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = target.current;
-    if (!canvas) return;
+    if (!canvas || frozen) return;
     const stream: Stream = streams.get(key) ?? {
       targets: new Set(), controller: new AbortController(), last: 0, requested: 0, loading: false,
     };
@@ -67,7 +70,10 @@ export default function LiveFrame({ jobId, frame, className, batchIndex }: {
       // over an opaque previous frame; no RGB copy or timer on the hot path.
       const next = second && front === canvas ? second : canvas;
       if (!draw(next, image)) return;
-      if (!front && second) next.parentElement?.setAttribute("data-painted", "true");
+      if (!front && second) {
+        next.parentElement?.setAttribute("data-painted", "true");
+        onPainted?.(jobId, batchIndex ?? 0);
+      }
       if (second) {
         transition?.cancel();
         if (front) front.style.zIndex = "0";
@@ -90,13 +96,14 @@ export default function LiveFrame({ jobId, frame, className, batchIndex }: {
         streams.delete(key);
       }
     };
-  }, [key]);
+  }, [key, jobId, batchIndex, onPainted, frozen]);
   useEffect(() => {
+    if (frozen) return;
     const stream = streams.get(key);
     if (!stream) return;
     stream.requested = Math.max(stream.requested, frame);
     void pump(jobId, stream);
-  }, [jobId, frame, key]);
+  }, [jobId, frame, key, frozen]);
   if (className === "cr-frame") return (
     <span className={className} data-frame={frame} aria-hidden="true">
       <canvas ref={target} />

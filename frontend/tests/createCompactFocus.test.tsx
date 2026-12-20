@@ -389,6 +389,21 @@ function exampleSeries() {
   return { model, task };
 }
 
+it("keeps the same bundled cover and selected quant in quick and collapsed model controls", () => {
+  const { model } = exampleSeries();
+  const local = { ...model, family: "ideogram4", model_parts: { quant: "Q4_K_M", missing: [] } };
+  act(() => useCreate.setState({ models: [local], modelId: local.id, panelOpen: false }));
+  const quick = element(".cr-sum:not(.off) .cr-choice-model");
+  const cover = quick.querySelector("img")?.getAttribute("src");
+  expect(cover).toBeTruthy();
+  expect(quick.querySelector(".cr-quant")?.textContent).toBe("Q4_K_M");
+  expect(quick.querySelector("option")?.textContent).toBe("Model · Q4_K_M");
+  act(() => useCreate.setState({ panelOpen: true }));
+  const collapsed = element(".cr-model-card");
+  expect(collapsed.querySelector("img")?.getAttribute("src")).toBe(cover);
+  expect(collapsed.querySelector(".cr-quant")?.textContent).toBe("Q4_K_M");
+});
+
 it("distinguishes engine routes without changing ids, drafts or the running route", () => {
   const { model, task } = exampleSeries();
   const candle = { ...model, id: "m-candle", engine: "candle", engine_name: "Candle" };

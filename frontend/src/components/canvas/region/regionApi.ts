@@ -1,5 +1,6 @@
+import { outputHeaders } from "../../../lib/outputFolder";
 import { api, ApiError, BASE, coded, WINDOW_ID, type JobEvent } from "../../../lib/api";
-import { art, ArtError, type LoraRef, type Recipe, type Size, type Work, type WorkSummary } from "../../../lib/art";
+import { art, ArtError, type LoraRef, type Recipe, type Size, type Work } from "../../../lib/art";
 import i18n from "../../../lib/i18n";
 import type { CompositeCapture, CompositeSourceHead, CompositeStamp } from "../canvasTypes";
 import { pngSha256, type GeneratedMedia, type GeneratedSource } from "../generatedLayer";
@@ -62,7 +63,7 @@ export type VisionPort = {
 
 export const operations = ["fill", "add", "replace", "edit", "remove", "extend", "refine"] as const;
 export type Operation = (typeof operations)[number];
-export type Area = { expansion: number; blend: number; softness: number; context: "auto" | "selection_bounds" | "whole"; each_area: boolean };
+export type Area = { expansion: number; blend: number; softness: number; context: "auto" | "selection_bounds" | "whole"; each_area: boolean; target_long_side?: number };
 export type RegionOptions = {
   model: string; prompt: string; strength: number; negative?: string; steps?: number; seed?: number;
   guidance?: number; sampler?: string; scheduler?: string; loras?: LoraRef[]; raw?: Record<string, unknown>;
@@ -110,7 +111,7 @@ export function regionError(error: unknown): string {
 }
 
 function json<T>(path: string, signal?: AbortSignal, body?: unknown): Promise<T> {
-  const headers = new Headers({ "x-art-window": WINDOW_ID });
+  const headers = new Headers({ "x-art-window": WINDOW_ID, ...(body === undefined ? {} : outputHeaders()) });
   if (body !== undefined) headers.set("Content-Type", "application/json");
   return fetch(BASE + path, { headers, signal, ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }) }).then(coded<T>);
 }
@@ -162,11 +163,6 @@ function requireQueueId(id: unknown): string {
 
 export const regionApi = {
   file: (id: string, signal: AbortSignal) => image(art.fileUrl(id), signal),
-  review: (source: string, before: number | null, signal: AbortSignal) => {
-    const query = new URLSearchParams({ source_work: source, limit: "30" });
-    if (before !== null) query.set("before", String(before));
-    return json<{ works: WorkSummary[]; next: number | null }>(`/region/review?${query}`, signal);
-  },
   work: (id: string): Promise<ReviewWork> => art.work(id),
   async launch(run: Run, signal: AbortSignal): Promise<Ticket> {
     const check = () => {

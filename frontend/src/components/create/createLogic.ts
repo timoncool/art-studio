@@ -125,7 +125,11 @@ export function capableModelsFor(models: ModelCard[], step: CapableStep): ModelC
   });
 }
 
-type Grid = Pick<ModelCard["size"], "multiple" | "max_side">;
+type Grid = Pick<ModelCard["size"], "multiple" | "max_side"> & { max_pixels?: number };
+function available(base: number, cross: number, grid: Grid) {
+  const limit = Math.min(grid.max_side, (grid.max_pixels ?? Infinity) / cross);
+  return Math.max(0, Math.floor((limit - base) / stepOf(grid)) * stepOf(grid));
+}
 const stepOf = (grid: Grid) => Math.max(1, grid.multiple);
 const snap = (value: number, step: number) => Math.max(0, Math.round(value / step) * step);
 
@@ -138,19 +142,21 @@ function split(extra: number, step: number): [number, number] {
 /** The pixels an extension adds on each side so the picture takes the chosen proportion, on the model's grid. */
 export function sidesFor(source: Size, aspect: ExtendAspect, grid: Grid): Sides {
   const step = stepOf(grid);
-  const added = (want: number, base: number) => Math.min(snap(want - base, step), Math.max(0, Math.floor((grid.max_side - base) / step) * step));
+  const added = (want: number, base: number, cross: number) => Math.min(snap(want - base, step), available(base, cross, grid));
   if (aspect === "all") {
-    const [left, right] = split(added(source.width * 1.5, source.width), step);
-    const [top, bottom] = split(added(source.height * 1.5, source.height), step);
+    const { width, height } = source;
+    const factor = Math.min(1.5, grid.max_side / Math.max(width, height), Math.sqrt((grid.max_pixels ?? Infinity) / (width * height)));
+    const [left, right] = split(added(width * factor, width, height), step);
+    const [top, bottom] = split(added(height * factor, height, width + left + right), step);
     return { left, right, top, bottom };
   }
   const [across, down] = aspect.split(":").map(Number);
   const ratio = across / down;
   if (source.width / source.height < ratio) {
-    const [left, right] = split(added(source.height * ratio, source.width), step);
+    const [left, right] = split(added(source.height * ratio, source.width, source.height), step);
     return { left, right, top: 0, bottom: 0 };
   }
-  const [top, bottom] = split(added(source.width / ratio, source.height), step);
+  const [top, bottom] = split(added(source.width / ratio, source.height, source.width), step);
   return { left: 0, right: 0, top, bottom };
 }
 
@@ -160,8 +166,28 @@ export function dragSide(sides: Sides, side: Side, delta: number, source: Size, 
   const across = side === "left" || side === "right";
   const other = across ? (side === "left" ? sides.right : sides.left) : (side === "top" ? sides.bottom : sides.top);
   const base = across ? source.width : source.height;
-  const most = Math.max(0, Math.floor((grid.max_side - base - other) / step) * step);
+  const cross = across ? source.height + sides.top + sides.bottom : source.width + sides.left + sides.right;
+  const most = available(base + other, cross, grid);
   return { ...sides, [side]: Math.min(most, snap(sides[side] + delta, step)) };
+}
+
+// Freeze the opposite edge in client coordinates. Zoom out only after the dragged edge
+// reaches the gutter; do not recalculate the pointer-to-pixel ratio until release.
+export function anchoredFrame({ box, area, side, scale }: { box: DOMRect; area: DOMRect; side: Side; scale: number }, size: Size) {
+  const room = side === "right" ? area.right - box.left : side === "left" ? box.right - area.left
+    : side === "top" ? box.bottom - area.top : area.bottom - box.top;
+  const horizontal = side === "left" || side === "right";
+  const limit = Math.max(room - 20, horizontal ? box.width : box.height);
+  const divisor = Math.max(scale, (horizontal ? size.width : size.height) / limit);
+  const w = size.width / divisor, h = size.height / divisor;
+  const x = side === "right" ? box.left + w / 2 : side === "left" ? box.right - w / 2 : box.left + box.width / 2;
+  const y = side === "bottom" ? box.top + h / 2 : side === "top" ? box.bottom - h / 2 : box.top + box.height / 2;
+  return { width: (100 * w / area.width) + "%", left: (100 * (x - area.left) / area.width) + "%", top: (100 * (y - area.top) / area.height) + "%" };
+}
+
+export function matchesPreset(source: Size, sides: Sides, aspect: ExtendAspect, grid: Grid) {
+  const preset = sidesFor(source, aspect, grid);
+  return SIDES.some((side) => sides[side] > 0) && SIDES.every((side) => sides[side] === preset[side]);
 }
 
 export const extended = (source: Size, sides: Sides): Size => ({ width: source.width + sides.left + sides.right, height: source.height + sides.top + sides.bottom });

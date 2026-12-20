@@ -10,6 +10,8 @@ mod batch;
 #[cfg(test)]
 mod batch_regressions;
 mod extras;
+mod fibo;
+mod krea;
 mod library;
 mod lora_keys;
 mod memory_admission;
@@ -33,6 +35,7 @@ use library::{Library, Options, PreviewOptions, ProgressApi, ProgressEvent, Prog
 use memory_admission::{admit_budget, Admission};
 use recipes::{Known, Recipe};
 pub use recipes::{CatalogueRecipe, Verified};
+pub use fibo::model_specific_inpaint;
 use serde_json::{json, Map, Value};
 
 pub const ENGINE_ID: &str = "sdcpp";
@@ -85,8 +88,13 @@ const REFERENCE_BASE_BYTES: u64 = memory_admission::mib_to_bytes(640).expect("re
 const REFERENCE_BYTES_PER_PIXEL: u64 = 320;
 
 /// The work the reference pictures of a request add, the source of an edit being one of them.
+#[cfg(test)]
 fn reference_bytes(request: &Request) -> u64 {
-    let edited = request.source.as_ref().filter(|_| request.operation == Operation::Edit).map(|source| &source.image);
+    planned_reference_bytes(request, false)
+}
+
+fn planned_reference_bytes(request: &Request, masked_reference: bool) -> u64 {
+    let edited = request.source.as_ref().filter(|_| masked_reference || request.operation == Operation::Edit).map(|source| &source.image);
     let pixels = edited.into_iter().chain(request.references.iter().map(|reference| &reference.image))
         .map(|image| u64::from(image.width) * u64::from(image.height))
         .fold(0, u64::saturating_add);
@@ -266,14 +274,14 @@ fn rgb(image: &Pixels) -> Vec<u8> {
 /// Puts the source back wherever the mask is black: the engine redraws through the model's latent space, which
 /// shifts every pixel a little, and what a mask does not cover has to stay as it was, bit for bit. Pictures of
 /// another size than the result are left alone.
-fn keep_unmasked(image: &mut Pixels, source: &Pixels, mask: &Pixels) {
+fn keep_unmasked(image: &mut Pixels, source: &Pixels, mask: &Pixels, threshold: u8) {
     let same = |other: &Pixels| other.width == image.width && other.height == image.height;
     if image.channels != 3 || mask.channels != 1 || !same(source) || !same(mask) {
         return;
     }
     let source = rgb(source);
     for (index, covered) in mask.data.iter().enumerate() {
-        if *covered == 0 {
+        if *covered < threshold {
             image.data[index * 3..index * 3 + 3].copy_from_slice(&source[index * 3..index * 3 + 3]);
         }
     }
@@ -376,16 +384,15 @@ fn resolved_settings(record: &str) -> Option<Value> {
 /// own count; a LoRA of which it placed none changed nothing, and that is an error, never a picture. With LoRAs
 /// applied at run time the engine counts every file that gave any module a tensor on every run, so a file it
 /// does not count gave none.
-fn tell_lora_counts(request: &Request, settings: &mut Map<String, Value>) -> Result<(), EngineError> {
+fn tell_lora_counts(loras: &[art_engine_api::Lora], settings: &mut Map<String, Value>) -> Result<(), EngineError> {
     let counts = library::lora_counts();
     let same_file = |left: &Path, right: &Path| left.file_name().map(|name| name.to_ascii_lowercase()) == right.file_name().map(|name| name.to_ascii_lowercase());
-    let told: Vec<(u64, u64)> = request
-        .loras
+    let told: Vec<(u64, u64)> = loras
         .iter()
         .map(|lora| counts.iter().find(|(path, _, _)| same_file(Path::new(path), &lora.path)).map_or((0, 0), |(_, applied, total)| (*applied, *total)))
         .collect();
     if let Some(index) = told.iter().position(|(applied, _)| *applied == 0) {
-        return Err(EngineError::LoraNotApplied { path: request.loras[index].path.display().to_string() });
+        return Err(EngineError::LoraNotApplied { path: loras[index].path.display().to_string() });
     }
     if let Some(Value::Array(named)) = settings.get_mut("loras") {
         for (entry, (applied, total)) in named.iter_mut().zip(&told) {
@@ -655,6 +662,7 @@ impl SdcppEngine {
         let started = Instant::now();
         let options = Options::context(library)?;
         for (slot, path) in files {
+            if slot == krea::STYLE { continue; }
             options.path(known.recipe.option_of(slot).ok_or_else(|| bad("set.parts", format!("the slot {slot} has no place in the engine")))?, path)?;
         }
         if let Some(format) = &known.recipe.context.vae_format {
@@ -990,11 +998,17 @@ impl Engine for SdcppEngine {
             lora_keys::check(&lora.path, &request.family)?;
         }
         let files = slots(&known.recipe, set)?;
+        if let std::borrow::Cow::Owned(stack) = krea::effective_loras(request, &files)? {
+            for lora in stack.iter().filter(|item| !request.loras.contains(item)) {
+                lora_keys::check(&lora.path, &request.family)?;
+            }
+        }
         let weights = Self::weights(&files, self.backend())?;
         let hires = second_pass(&known.family, request)?;
         let (width, height) = hires.map_or((request.width, request.height), |hires| (hires.width, hires.height));
         let canvas = (u64::from(width) * u64::from(height)).saturating_mul(WORK_BYTES_PER_PIXEL);
-        let work = WORK_BASE_BYTES.saturating_add(canvas).saturating_add(reference_bytes(request));
+        let masked_reference = fibo::masked_reference(request, &files)?;
+        let work = WORK_BASE_BYTES.saturating_add(canvas).saturating_add(planned_reference_bytes(request, masked_reference));
         let needed = weights.saturating_add(work);
         let card_fit = admit_budget(budget.vram_bytes, work, weights);
         let (fit, vram, strategy) = match (budget.vram_bytes, card_fit) {
@@ -1088,6 +1102,8 @@ impl Engine for SdcppEngine {
             return Err(batch::unsupported(request));
         }
         self.check_recipe_release(&request.family, &library.commit())?;
+        let masked_reference = fibo::masked_reference(request, &model.files)?;
+        let applied_loras = krea::effective_loras(request, &model.files)?;
         self.ensure_context(model, &known, mode)?;
         if cancel.abandoned() {
             return Err(EngineError::Cancelled);
@@ -1115,13 +1131,24 @@ impl Engine for SdcppEngine {
         let sampler = request.sampler.as_deref().or(defaults.sampling_method.as_deref());
         batch::configure(request, seeds, sampler, |key, value| options.int(key, value), |key, value| options.string(key, value))?;
         // A picture changed by words is a reference of the engine, not the start of the denoising.
-        let redrawn = request.source.as_ref().filter(|_| request.operation != Operation::Edit);
+        // At partial strength, retain the clean source as the denoising start.
+        // At full strength the masked Fibo reference alone conditions generation.
+        let redrawn = request.source.as_ref().filter(|source| {
+            request.operation != Operation::Edit && (!masked_reference || source.strength < 1.0)
+        });
         // Keep explicit custom schedules and non-native step counts under user control.
         let native_grid = defaults.custom_sigmas.len() == request.steps as usize + 1 && request.steps > 1;
         let fixed_refine = native_grid && request.operation == Operation::Refine
             && request.scheduler.is_none()
             && sampler == defaults.sampling_method.as_deref();
-        let from_source = redrawn.map(|source| if fixed_refine {
+        // Krea Turbo has no explicit sigma table: SDCPP constructs its native
+        // eight-point Discrete grid with FluxFlow shift 1.15. Slice that grid
+        // for img2img instead of stretching it into 25–32 generic steps.
+        let krea_tail = request.family == "krea2-turbo"
+            && matches!(request.operation, Operation::Refine | Operation::Fill)
+            && request.steps == 8 && sampler == Some("euler")
+            && request.scheduler.as_deref().or(defaults.scheduler.as_deref()).unwrap_or("discrete") == "discrete";
+        let from_source = redrawn.map(|source| if fixed_refine || krea_tail {
             Schedule::fixed(request.steps, source.strength)
         } else {
             Schedule::from_source(request.steps, source.strength)
@@ -1178,10 +1205,15 @@ impl Engine for SdcppEngine {
                 settings.insert("engine_strength".into(), json!(schedule.strength));
             }
         }
-        let edited = request.source.as_ref().filter(|_| request.operation == Operation::Edit);
+        let edited = request.source.as_ref().filter(|_| request.operation == Operation::Edit || masked_reference);
         let shown: Vec<&Pixels> = edited.map(|source| &source.image).into_iter().chain(request.references.iter().map(|reference| &reference.image)).collect();
         if !shown.is_empty() {
-            let images: Vec<(u32, u32, Vec<u8>)> = shown.iter().map(|image| (image.width, image.height, rgb(image))).collect();
+            let mut images: Vec<(u32, u32, Vec<u8>)> = shown.iter().map(|image| (image.width, image.height, rgb(image))).collect();
+            if masked_reference {
+                let mask = &request.mask.as_ref().expect("validated Fibo mask").image;
+                fibo::prepare(&mut images[0].2, &mask.data);
+                settings.insert("mask_mode".into(), json!("fibo_masked_reference"));
+            }
             options.pictures("ref_images", &images)?;
             if let Some(args) = known.reference_args.as_deref() {
                 options.string("ref_image_args", args)?;
@@ -1189,24 +1221,26 @@ impl Engine for SdcppEngine {
             }
             settings.insert("references".into(), json!(images.len()));
         }
-        if !request.loras.is_empty() {
+        if !applied_loras.is_empty() {
             // The engine only warns about a LoRA file it cannot find and goes on without it.
-            if let Some(gone) = request.loras.iter().find(|lora| !lora.path.is_file()) {
+            if let Some(gone) = applied_loras.iter().find(|lora| !lora.path.is_file()) {
                 return Err(EngineError::MissingFile { path: gone.path.display().to_string() });
             }
-            for lora in &request.loras {
+            for lora in applied_loras.iter() {
                 lora_keys::check(&lora.path, &request.family)?;
             }
-            let loras: Vec<(PathBuf, f32)> = request.loras.iter().map(|lora| (lora.path.clone(), lora.weight)).collect();
+            let loras: Vec<(PathBuf, f32)> = applied_loras.iter().map(|lora| (lora.path.clone(), lora.weight)).collect();
             options.loras("loras", &loras)?;
-            let named: Vec<Value> = request
-                .loras
+            let named: Vec<Value> = applied_loras
                 .iter()
                 .map(|lora| json!({ "file": lora.path.file_name().map(|name| name.to_string_lossy().into_owned()), "weight": lora.weight }))
                 .collect();
             settings.insert("loras".into(), Value::Array(named));
         }
-        if let Some(mask) = &request.mask {
+        if let Some(mask) = request.mask.as_ref().filter(|_| !masked_reference) {
+            if fibo::is_fibo(request) {
+                settings.insert("mask_mode".into(), json!("latent"));
+            }
             options.picture("mask_image", mask.image.width, mask.image.height, 1, &mask.image.data)?;
         }
         let hires = second_pass(&known.family, request)?;
@@ -1359,8 +1393,8 @@ impl Engine for SdcppEngine {
                 settings.insert("diffusion_attention_reported".into(), json!(reported));
             }
         }
-        if !request.loras.is_empty() {
-            tell_lora_counts(request, &mut settings)?;
+        if !applied_loras.is_empty() {
+            tell_lora_counts(&applied_loras, &mut settings)?;
         }
         if telling.preview_missing > 0 {
             settings.insert("preview_missing".into(), json!(telling.preview_missing));
@@ -1381,7 +1415,7 @@ impl Engine for SdcppEngine {
                 });
             }
             if let (Some(source), Some(mask)) = (&request.source, &request.mask) {
-                keep_unmasked(image, &source.image, &mask.image);
+                keep_unmasked(image, &source.image, &mask.image, if masked_reference { fibo::THRESHOLD } else { 1 });
             }
         }
         let ended = Instant::now();
@@ -1624,6 +1658,19 @@ mod tests {
 
         let whole = set(vec![part(Role::Diffusion, "", file("dit.gguf")), part(Role::TextEncoder, "", file("llm.gguf")), part(Role::Vae, "", file("vae.safetensors"))]);
         let plan = engine.plan(&whole, &request, &budget).unwrap();
+        let mut style = request.clone();
+        let reference = art_engine_api::Reference { image: Pixels::filled(256, 256, 3, 77), weight: 1.0 };
+        style.references.push(reference.clone());
+        let mut augmented = whole.clone();
+        assert!(matches!(engine.plan(&augmented, &style, &budget), Err(EngineError::BadRequest { field, .. }) if field == "references"));
+        augmented.parts.push(part(Role::TextEncoder, "llm_vision", file("mmproj.gguf")));
+        assert!(matches!(engine.plan(&augmented, &style, &budget), Err(EngineError::BadRequest { field, .. }) if field == "references"));
+        augmented.parts.push(part(Role::Other, "krea_style_lora", file("krea2_style_reference.safetensors")));
+        assert!(engine.plan(&augmented, &style, &budget).unwrap().ram_bytes > plan.ram_bytes);
+        style.references.push(reference.clone());
+        engine.plan(&augmented, &style, &budget).unwrap();
+        style.references.push(reference);
+        assert!(matches!(engine.plan(&augmented, &style, &budget), Err(EngineError::Unsupported { feature, .. }) if feature == "references"));
         assert_eq!(plan.fit, Fit::Fits);
         assert!(!plan.strategy.is_empty());
         // The arbiter selects the physical card and passes only its net allowance.
@@ -1814,10 +1861,10 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         let source = Pixels::new(2, 1, 4, vec![10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
         let mask = Pixels::new(2, 1, 1, vec![0, 255]).unwrap();
         let mut made = Pixels::new(2, 1, 3, vec![1, 2, 3, 4, 5, 6]).unwrap();
-        keep_unmasked(&mut made, &source, &mask);
+        keep_unmasked(&mut made, &source, &mask, 1);
         assert_eq!(made.data, [10, 20, 30, 4, 5, 6]);
         let mut other = Pixels::new(1, 1, 3, vec![7, 8, 9]).unwrap();
-        keep_unmasked(&mut other, &source, &mask);
+        keep_unmasked(&mut other, &source, &mask, 1);
         assert_eq!(other.data, [7, 8, 9]);
     }
 
@@ -1996,7 +2043,10 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
             println!("refine {name}: {asked} steps asked at strength {strength}, the engine reports {done} of {total}; settings {}", serde_json::Value::Object(output.settings.clone()));
             assert_eq!((output.image.width, output.image.height), (768, 768));
             assert!(output.image != first, "a refined picture differs from its source");
-            assert_eq!((done, total), (asked, asked), "a refine runs the steps asked for");
+            let expected = if family == "krea2-turbo" && asked == 8 {
+                Schedule::fixed(asked, strength).engine_runs()
+            } else { asked };
+            assert_eq!((done, total), (expected, expected), "a refine reports the actual retained steps");
             if asked > 1 {
                 looks_like_a_picture(&output.image).unwrap_or_else(|why| panic!("{name}: {why}"));
             }

@@ -12,6 +12,7 @@ type QueryErrorHandler = (problem: unknown) => SearchQueryIssue | null;
 
 type SearchStore = {
   open: boolean;
+  literalOnly?: boolean;
   state: SearchState;
   projectId: string | null;
   found: WorkSummary[];
@@ -136,7 +137,10 @@ async function readPage(query: WorksQuery, polled: boolean): Promise<Pick<WorksP
     }
   }
   if (page.facets !== undefined) validateFacets(page.facets);
-  return { works: page.works, facets: page.facets, next, generation };
+  const facets = query.semantic && page.facets
+    ? { ...page.facets, total: page.works.length, semantic_results: true }
+    : page.facets;
+  return { works: page.works, facets, next, generation };
 }
 
 function uniqueWorks(first: WorkSummary[], rest: WorkSummary[]): WorkSummary[] {
@@ -161,13 +165,15 @@ function boundsChanged(before: WorksQuery | null, after: WorksQuery): boolean {
   return before?.since !== after.since || before?.until !== after.until;
 }
 
-export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery, explainQueryError }: {
+export function createWorksSearch({ alwaysOpen, onPage, buildQuery: build = worksQuery, explainQueryError, semanticFallback = false }: {
+  semanticFallback?: boolean;
   alwaysOpen: boolean;
   onPage?: (works: WorkSummary[], readGeneration: number) => void;
   buildQuery?: BuildQuery;
   explainQueryError?: (state: SearchState, query: WorksQuery) => QueryErrorHandler | undefined;
 }) {
   return create<SearchStore>((set, get) => {
+    const buildQuery: BuildQuery = (state, projectId) => build(get().literalOnly ? { ...state, semantic: false } : state, projectId);
     let typing: ReturnType<typeof setTimeout> | undefined;
     let rereading: ReturnType<typeof setTimeout> | undefined;
     let refreshDue = false;
@@ -223,7 +229,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
       const polled = kind === "refresh";
       const random = base.sort !== undefined;
       const cutoffChanged = polled && boundsChanged(query, base);
-      const loaded = polled && hasRange && !(random && cutoffChanged) ? current.found.length : 0;
+      const loaded = polled && hasRange && !current.facets?.semantic_results && !(random && cutoffChanged) ? current.found.length : 0;
       const revalidate = !random && polled && hasRange && !cutoffChanged && (loaded > 0 || current.next !== null);
       const boundary = revalidate && typeof current.next === "number" ? current.next : null;
       const pageLimit = random ? WORKS_PAGE_SIZE : MAX_PAGE_SIZE;
@@ -235,7 +241,23 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
         return false;
       };
       const readRange = async () => {
-        const first = await readPage(asked, polled);
+        let first = await readPage(asked, polled);
+        // Auto is lexical-first, never a mixed ranking. Preserve the user's sort
+        // and filters in state, and only rerank a plain, empty text search.
+        if (semanticFallback && !get().literalOnly && mine === requestId && kind !== "more" && current.state.semantic === undefined &&
+            asked.q && !asked.syntax && asked.prompt_exact === undefined &&
+            first.works.length === 0 && first.next === null && first.facets?.semantic_ready === true) {
+          const alternative = buildQuery({ ...current.state, semantic: true }, current.projectId);
+          if (!("issue" in alternative) && alternative.semantic) {
+            try {
+              const ranked = await readPage({ ...alternative, limit, facets: true }, polled);
+              if (ranked.works.length > 0 && ranked.facets) first = ranked;
+            } catch {
+              // Optional inference can disappear after the readiness check.
+              // The successful lexical response remains valid.
+            }
+          }
+        }
         if (asked.facets && !first.facets) {
           return { error: { kind: "indexFailed", code: "works_missing_facets", detail: null } } as const;
         }
@@ -253,7 +275,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
           batches.push({ start, end: works.length, generation: page.generation });
           next = page.next;
         }
-        if (boundary !== null) {
+        if (boundary !== null && !first.facets?.semantic_results) {
           // A missing boundary row still divides the refreshed range from older results.
           const end = works.findLastIndex(({ n }) => n >= boundary) + 1;
           const older = end < works.length || next !== null;
@@ -385,7 +407,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
       resetFilters: () => {
         const { words, semantic, sort, randomSeed } = get().state;
         const ordering = sort === "random" ? { sort, randomSeed } : { sort };
-        applyState({ ...defaultFilters(), words, ...(semantic && { semantic }), ...ordering });
+        applyState({ ...defaultFilters(), words, ...(semantic !== undefined && { semantic }), ...ordering });
       },
       search,
       more: async () => {

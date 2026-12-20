@@ -113,8 +113,12 @@ describe("the download screen follows what is on disk", () => {
 
 describe("the statistics box of the first run follows what is recorded", () => {
   const recorded = (acknowledged: boolean, enabled: boolean) => ({ enabled, acknowledged, disabledByEnv: false, install: null });
-  it("starts unticked when nothing was answered, whatever the hub's default says", () => {
-    expect(statsBoxValue(recorded(false, true), null)).toBe(false);
+  it("preselects statistics on first setup without overriding an existing opt-out", () => {
+    expect(statsBoxValue(recorded(false, true), null)).toBe(true);
+    expect(statsBoxValue(recorded(false, false), null)).toBe(true);
+    expect(statsBoxValue(recorded(true, false), null)).toBe(false);
+    expect(statsBoxValue(recorded(false, true), false)).toBe(false);
+    expect(statsToRecord(recorded(false, true), false)).toBe(false);
     expect(statsBoxValue(undefined, null)).toBe(false);
   });
   it("starts ticked for a person who ticked it before, so reopening the run does not take the tick away", () => {
@@ -124,7 +128,7 @@ describe("the statistics box of the first run follows what is recorded", () => {
   it("records the box only when the person changed it, or when nothing was ever answered", () => {
     expect(statsToRecord(recorded(true, true), false)).toBe(false);
     expect(statsToRecord(recorded(false, true), true)).toBe(true);
-    expect(statsToRecord(recorded(false, true), null)).toBe(false);
+    expect(statsToRecord(recorded(false, true), null)).toBe(true);
     expect(statsToRecord(recorded(true, false), null)).toBeNull();
   });
   it("records nothing until the hub's state is known", () => {
@@ -143,8 +147,10 @@ describe("the statistics box of the first run follows what is recorded", () => {
   it("records no statistics choice on the person's behalf when the window starts", () => {
     expect(source("App.tsx")).not.toContain("setTelemetry");
   });
-  it("shows the box in Settings ticked only after the choice was recorded", () => {
-    expect(source("components/settings/PrivacySection.tsx")).toContain("tel?.enabled && tel.acknowledged");
+  it("shows the configured default in Settings and distinguishes an unconfirmed choice", () => {
+    const settings = source("components/settings/PrivacySection.tsx");
+    expect(settings).toContain("checked={Boolean(tel?.enabled)}");
+    expect(settings).toContain("tel?.enabled && !tel.acknowledged");
   });
 });
 

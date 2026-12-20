@@ -1,6 +1,6 @@
 import { createWorksSearch } from "../create/search/searchStore";
 import { isSortedOrder, worksQuery, type SearchState } from "../create/search/worksQuery";
-import { extensionOf } from "../create/feedLogic";
+import { transferImages } from "../create/imageTransfer";
 import { art, ArtError, type WorksQuery } from "../../lib/art";
 import { createLibraryBatch } from "./libraryBatch";
 import { createLibraryTrash } from "./libraryTrash";
@@ -14,7 +14,7 @@ export function libraryQuery(state: SearchState, projectId: string | null) {
   if (!query.semantic && /[,|()"]/u.test(parsed.q)) query.syntax = "expression";
   if (state.promptExact !== undefined) query.prompt_exact = state.promptExact;
   if (state.color) {
-    query.color = state.color.hex;
+    query.color = [state.color.hex, ...(state.color.extra ?? [])].join(",");
     query.color_distance = state.color.distance;
   }
   if (parsed.seed !== undefined) query.seed = parsed.seed;
@@ -45,6 +45,7 @@ function explainLibraryQueryError(state: SearchState, query: WorksQuery) {
 
 export const useLibrarySearch = createWorksSearch({
   alwaysOpen: true,
+  semanticFallback: true,
   buildQuery: (state, projectId) => {
     const query = libraryQuery(state, projectId);
     if ("issue" in query || query.semantic || state.sort === "recent") return query;
@@ -54,24 +55,8 @@ export const useLibrarySearch = createWorksSearch({
   explainQueryError: explainLibraryQueryError,
 });
 
-async function saveWork(id: string) {
-  const response = await fetch(art.fileUrl(id));
-  if (!response.ok) throw new ArtError("library_download_http", "", {}, {}, response.status);
-  const file = await response.blob();
-  const extension = extensionOf(file.type);
-  if (!extension || !file.size) throw new ArtError("library_download_image", "", {});
-
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(file);
-  try {
-    link.href = url;
-    link.download = `${id}.${extension}`;
-    document.body.append(link);
-    link.click();
-  } finally {
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
+function saveWork(id: string) {
+  return transferImages([{ name: id, work: id, source: art.fileUrl(id), original: true }]);
 }
 
 export const useLibraryBatch = createLibraryBatch({

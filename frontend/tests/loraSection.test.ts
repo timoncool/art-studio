@@ -9,6 +9,9 @@ import Body from "../src/components/create/sections/lora/Body";
 import { entryOf, fitOf, folderOf, groupJump, hasWord, pickerGroups, pickerItems, reconcile, withoutWord, withTriggers } from "../src/components/create/sections/lora/logic";
 import Picker from "../src/components/create/sections/lora/Picker";
 import { useLora } from "../src/components/create/sections/lora/store";
+import { profilesFor, installed, restriction, withSpeed } from "../src/components/create/sections/lora/speed";
+import SpeedMode from "../src/components/create/sections/lora/SpeedMode";
+import { api } from "../src/lib/api";
 import { useStore } from "../src/store";
 import { useModels } from "../src/components/models/modelsStore";
 import { catalog } from "../src/lib/catalogClient";
@@ -44,9 +47,94 @@ const section = SECTIONS.find((one) => one.id === "lora");
 if (!section) throw new Error("the LoRA section is not found in the sections folder");
 
 beforeEach(() => {
+  useLora.setState({ speed: null });
   useCreate.setState({ models: [], modelId: null });
   useFamilies.setState({ phase: "ready" });
   useLora.setState({ entries: [], assets: [detail, style, other, unknown], phase: "ready", error: null, notice: null, recent: [], picker: null, modelKey: null });
+});
+
+describe("explicit short-step LoRA profiles", () => {
+  const turbo = { ...model("turbo", "krea2-turbo"), engine: "sdcpp" };
+  const moss = { ...model("moss", "moss-image-sft"), engine: "sdcpp" };
+  const [p, otherP] = profilesFor(turbo);
+  const adapter = { ...lora(p.asset, p.family), sha256: p.sha256, bytes: p.bytes };
+  const user = lora("user", turbo.family);
+  const base: Recipe = { model: turbo.id, prompt: "scene", steps: 11, guidance: 2, sampler: "heun", scheduler: "discrete", raw: { attention: "auto" } };
+
+  it("matches the pinned bytes and SHA, not names, family hints, or a truncated digest", () => {
+    expect(profilesFor(turbo).map((one) => one.component)).toEqual(["image-lora-krea2-turbo-3step", "image-lora-krea2-turbo-4step"]);
+    expect(profilesFor(moss).map((one) => one.component)).toEqual(["image-lora-moss-sft-3step", "image-lora-moss-sft-4step"]);
+    expect(profilesFor({ ...turbo, family: "krea2-raw" })).toEqual([]);
+    expect(profilesFor({ ...turbo, place: "cloud" })).toEqual([]);
+    expect(profilesFor({ ...turbo, engine: "other" })).toEqual([]);
+    expect(installed(p, [adapter])).toBe(true);
+    expect(installed(p, [{ ...adapter, sha256: p.asset }])).toBe(false);
+    expect(installed(p, [{ ...adapter, bytes: 1 }])).toBe(false);
+    expect(installed(otherP, [adapter])).toBe(false);
+    expect(useLora.getState().add(adapter)?.key).toBe("lora.speed.managed");
+  });
+
+  it("overlays settings without losing a user adapter, supports recall, switch, undo and normal", () => {
+    useLora.setState({ assets: [adapter, user], speed: { model: turbo.id, profile: p } });
+    useLora.getState().add(user);
+    useLora.getState().setWeight(user.id, 0.65);
+    const sent = contributed(base, turbo, [section]);
+    expect(sent).toEqual({ ...base, steps: 3, guidance: 1, sampler: "euler", scheduler: "simple",
+      loras: [{ asset: user.id, weight: 0.65 }, { asset: adapter.id, weight: 1 }] });
+    useLora.getState().recall(sent);
+    expect(useLora.getState().entries.map((entry) => entry.asset)).toEqual([user.id]);
+    const change = useLora.getState().applyModel(moss);
+    expect(useLora.getState().speed).toBeNull();
+    change?.undo();
+    expect(contributed(base, turbo, [section])).toEqual(sent);
+    useLora.setState({ assets: [user] });
+    expect(problemsOf(turbo, [section]).some((problem) => problem.id === "lora.speed" && problem.blocks)).toBe(true);
+    useLora.setState({ speed: null });
+    expect(contributed(base, turbo, [section])).toEqual({ ...base, loras: [{ asset: user.id, weight: 0.65 }] });
+  });
+
+  it("keeps editing, comparison and larger MOSS canvases out of these recipes", () => {
+    const large = { width: 1536, height: 1024 };
+    expect(restriction(moss.family, large, false, false)).toBe("lora.speed.size");
+    expect(restriction(turbo.family, large, false, false)).toBeNull();
+    expect(restriction(turbo.family, large, true, false)).toBeTruthy();
+    expect(restriction(turbo.family, large, false, true)).toBeTruthy();
+    const editing = { ...base, operation: "fill" as const };
+    expect(withSpeed(editing, turbo, { model: turbo.id, profile: p }, [adapter])).toBe(editing);
+  });
+
+  it("only asks for the selected profile and waits for explicit confirmation before downloading", async () => {
+    const status = vi.spyOn(api, "setupStatus").mockResolvedValue({
+      ready: true, updates: [], downloadPending: 0, driverOk: true, llamaBuild: "", llamaNote: null,
+      modelsDir: "models", freeBytes: 2_000_000_000, active: null,
+      gpu: { nvidia: true, cuda13Ok: true, minDriver: 580, minCompute: "7.5", cards: [] },
+      firstRun: { passed: true, how: "installed", lowMemory: false, waitsForExit: false },
+      components: [p, otherP].map((one) => ({
+        id: one.component, name: one.component, delivery: "download" as const, size: one.bytes, bytesOnDisk: 0, spaceNeeded: one.bytes, installed: false,
+        purpose: "LoRA", missing: [], requirement: "optional" as const,
+      })),
+    });
+    const download = vi.spyOn(api, "setupDownload").mockImplementation(() => new Promise(() => {}));
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(SpeedMode, { model: turbo })));
+      expect(download).not.toHaveBeenCalled();
+      await act(async () => host.querySelectorAll<HTMLButtonElement>('[role="group"] button')[2].click());
+      expect(download).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain(otherP.component);
+      const buttons = document.querySelectorAll<HTMLButtonElement>('[aria-modal="true"] button');
+      await act(async () => buttons[buttons.length - 1].click());
+      expect(download).toHaveBeenCalledWith([otherP.component]);
+      expect(useLora.getState().speed).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      download.mockRestore();
+      status.mockRestore();
+    }
+  });
 });
 
 describe("the LoRA section's part of the recipe", () => {

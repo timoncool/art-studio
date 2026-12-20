@@ -27,6 +27,11 @@ export default function CloudEstimates() {
   const [report, setReport] = useState<Report>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const reload = () => { setFailed(false); setReport(undefined); setAttempt(n => n + 1); };
+    window.addEventListener("art:cloud-models-changed", reload);
+    return () => window.removeEventListener("art:cloud-models-changed", reload);
+  }, []);
   const [family, setFamily] = useState("");
   const [count, setCount] = useState("1");
   useEffect(() => {

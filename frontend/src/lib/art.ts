@@ -1,4 +1,6 @@
+import { paidTask } from "./cloudTask";
 import { BASE, WINDOW_ID } from "./api";
+import { outputHeaders } from "./outputFolder";
 import { jobFollower, type JobRow } from "./jobFollower";
 import type { UpscaleRequest } from "../components/upscale/upscaleState";
 import type { TimingStep } from "./runPeak";
@@ -30,9 +32,11 @@ export type MissingModelPart = {
 };
 export type ModelCard = {
   id: string; name: string; engine: string; engine_name: string; family: string; place: "local" | "cloud";
+  /** Reported by the region backend. Older services expose only caps. */
+  inpaint?: "dedicated" | "latent" | "software";
   unavailable: { code: string; detail: string } | null;
   /** Missing parts of the effective quantization on this card. Older services omit this field. */
-  model_parts?: { quant: string; missing: MissingModelPart[] };
+  model_parts?: { quant: string; missing: MissingModelPart[]; reference_downloads?: import("./families").AccessoryDownload[] };
   /** Ids of the downloads (components of /setup/status) the model consists of. */
   components: string[];
   caps: Caps;
@@ -71,7 +75,7 @@ export type Recipe = {
   auto_batch?: boolean; batch_count?: number; batch_size?: number; seed_mode?: "random" | "up" | "locked";
   guidance?: number; sampler?: string; scheduler?: string;
   source?: { work?: string; input?: string; of?: string; strength?: number }; mask?: PictureRef;
-  upscale?: { factor: number }; extend?: Sides;
+  upscale?: { factor: number }; extend?: Sides; extend_context?: number;
   references?: PictureRef[]; loras?: LoraRef[]; raw?: Record<string, unknown>;
   /** Ids of styles that wrap the prompt when the pictures are queued, the first innermost. */
   styles?: string[];
@@ -106,7 +110,7 @@ export type AutoBatch = {
   reason: "selected" | "manual" | "single" | "unsupported" | "different_prompts" | "no_measurements" | "memory" | "no_gain";
   batch_count: number; batch_size: number; single_ms?: number; batch_ms?: number; peak_vram_bytes?: number;
 };
-export type Planned = { auto_batch?: AutoBatch; memory?: { native_placement?: boolean }; recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
+export type Planned = { peak_estimate_bytes?: number; weights_layout?: { card_bytes: number; ram_bytes: number; disk_bytes: number } | null; auto_batch?: AutoBatch; memory?: { native_placement?: boolean; card_budget_bytes?: number | null }; recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
 /** The memory rules of the settings as the service reads them. */
 export type MemoryRules = { mode: "auto" | "ram" | "disk"; reserve_bytes: number; limit_bytes: number | null; idle: number | null; pin: boolean; weights: "quant" | "full" };
 export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; live: boolean; counted_total_bytes: number; counted_free_bytes: number };
@@ -129,6 +133,7 @@ export type Asset = {
   id: string; name: string; kind: "checkpoint" | "lora" | "vae" | "upscaler" | "embedding" | "other"; sub_kind: string | null;
   /** The program's family; null when nothing says which, and such a LoRA is offered to every model. */
   family: string | null; base: string | null; bytes: number; verified: boolean;
+  sha256?: string;
   /** Under the data folder, with `/`. */
   file: string;
   triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
@@ -137,6 +142,7 @@ export type Unit = { index: number; job_id: string; seed: number; seeds?: number
 /** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
 export type Task = { id: string; auto_batch?: AutoBatch; batch_count?: number; batch_size?: number; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
+  folder?: string;
   /** Server insertion order for stable groups when frames share a timestamp. */
   n?: number;
   score?: number | null; visual_score?: number | null; quality_score?: number | null;
@@ -152,7 +158,7 @@ export type WorksQuery = {
   detector_level?: number; detector_category?: string; min_detector_level?: number; since?: number; until?: number; facets?: true;
   semantic?: 1;
   artifact?: string;
-  max_quality?: number; min_quality?: number; max_score?: number; max_visual_score?: number;
+  max_quality?: number; min_quality?: number; max_technical_score?: number; min_technical_score?: number; max_visual_score?: number; min_visual_score?: number;
   syntax?: "expression";
   color?: string;
   color_distance?: number;
@@ -164,6 +170,9 @@ export type WorksQuery = {
 export type WorkFacet<T> = { value: T; count: number };
 export type WorksFacets = {
   total: number;
+  semantic_ready?: boolean;
+  /** The server facets count filter candidates, not the number of ranked works returned. */
+  semantic_results?: boolean;
   model: WorkFacet<string>[];
   operation: WorkFacet<string>[];
   project: WorkFacet<string | null>[];
@@ -243,6 +252,7 @@ export type PromptSamples = { language: string; prompts: string[]; syntax: strin
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("x-art-window", WINDOW_ID);
+  if (init.method === "POST") for (const [key, value] of Object.entries(outputHeaders())) headers.set(key, value);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const response = await fetch(BASE + path, { ...init, headers });
   const text = await response.text();
@@ -312,8 +322,39 @@ function requestRecipe(recipe: Recipe): Recipe {
   return copy;
 }
 
+const cloudModels = new Set<string>();
+
+/** All Create entry points (including shortcuts, examples and canvas) use this boundary.
+ * A historical recipe must never carry forward an earlier consent. */
+function submitRecipe(recipe: Recipe & { first?: boolean; project?: string; cloud_approval?: unknown }) {
+  delete recipe.cloud_approval;
+  const requestCloudApproval = () => {
+    // Freeze nested references, raw options and the seed request before waiting for a human.
+    const body = JSON.stringify(recipe);
+    return paidTask(
+      signal => call<unknown>("/cloud/quote", { method: "POST", body, signal }),
+      approval => post<Task>("/tasks", { ...JSON.parse(body), cloud_approval: approval }),
+    );
+  };
+  if (cloudModels.has(recipe.model) || recipe.model.startsWith("cloud:")) return requestCloudApproval();
+  // A card can be introduced from another window before this one refreshes /models.
+  return post<Task>("/tasks", recipe).catch(error => {
+    if (error instanceof ArtError && error.code === "cloud_confirmation_required") {
+      cloudModels.add(recipe.model);
+      return requestCloudApproval();
+    }
+    throw error;
+  });
+}
+
 export const art = {
-  models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
+  models: () => call<{ models: ModelCard[] }>("/models").then(({ models }) => {
+    for (const model of models) {
+      if (model.place === "cloud" || model.family?.startsWith("cloud:")) cloudModels.add(model.id);
+      else cloudModels.delete(model.id);
+    }
+    return models;
+  }),
   plan: (recipe: Recipe, selection = false) => post<Planned>(selection ? "/tasks/plan?selection=1" : "/tasks/plan", requestRecipe(recipe)),
   memory: () => call<MemoryStatus>("/memory"),
   /** Runs the model at three sizes; its plans are then made from what the runs took. */
@@ -334,7 +375,7 @@ export const art = {
   assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
   create: (recipe: Recipe, options: { ahead?: boolean; project?: string | null } = {}) =>
-    post<Task>("/tasks", { ...requestRecipe(recipe), ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
+    submitRecipe({ ...requestRecipe(recipe), ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
   createUpscale: (request: UpscaleRequest, options: { ahead: boolean; project: string | null }) =>
     post<Pick<Task, "id" | "units">>("/tasks", { ...request, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
   replayUpscale: (workId: string, options: { ahead?: boolean; project: string | null }) =>
@@ -343,9 +384,10 @@ export const art = {
       ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}),
     }),
   /** `polled`: the window asks by itself to keep a screen current, which the hub counts as no feature. */
-  works: (query: WorksQuery = {}, polled = false): Promise<WorksPage> => {
+  workFolders: () => call<{ folders: string[] }>("/works/folders", { cache: "no-store" }),
+  works: (query: WorksQuery = {}, polled = false, signal?: AbortSignal): Promise<WorksPage> => {
     const encoded = workSearchParams(query).toString();
-    return call<WorksPage>(encoded ? `/works?${encoded}` : "/works", polled ? POLLED : {});
+    return call<WorksPage>(encoded ? `/works?${encoded}` : "/works", { ...(polled ? POLLED : {}), signal });
   },
   workDuplicates: (query: WorksQuery, cursor: string | null, signal: AbortSignal) => {
     const params = workSearchParams(query);

@@ -48,7 +48,7 @@ impl Metrics {
         if let Some(review) = &self.semantic { tags.extend(review.tags.iter().cloned()); }
         let reports = detector_reports(self.detector.as_ref(), self.detectors.as_ref());
         add_detector_tags(&reports, &mut tags);
-        serde_json::json!({"image":tags, "prompt":self.prompt_tags}).to_string()
+        serde_json::json!({"studio_tags":1, "image":tags, "prompt":self.prompt_tags}).to_string()
     }
 }
 
@@ -63,10 +63,83 @@ pub(super) fn detector_reports<'a>(single: Option<&'a serde_json::Value>, map: O
     reports
 }
 
+// Early Library reports merged every vocabulary from the shared 2026.11.2
+// matrix. Project only those reports: a custom label can have any name,
+// including one also present in a non-Studio vocabulary. Never use the
+// current preset, a word blacklist, or the safety rating to reclassify it.
+fn legacy_library(report: &serde_json::Value) -> bool {
+    report["labels_version"] == "2026.11.2" && report["preset"] == "library"
+        && report.get("tag_vocabulary").is_none()
+}
+
+fn studio_hit(hit: &serde_json::Value) -> bool {
+    matches!((hit["facet"].as_str(), hit["tag"].as_str()),
+        (Some("quality"), Some("weird"))
+        | (Some("style"), Some("anime" | "comic" | "watercolor" | "sketch" | "poster"))
+        | (Some("content"), Some("portrait" | "landscape" | "city" | "architecture" | "vehicle"))
+        | (Some("genre"), Some("cyberpunk"))
+    )
+}
+
+impl super::Work {
+    /// Only on the response copy, never the sidecar used by saves or exports.
+    pub(crate) fn project_studio_tags(&mut self) {
+        fn project(report: &mut serde_json::Value) {
+            if legacy_library(report) {
+                if let Some(tags) = report.get_mut("tags").and_then(serde_json::Value::as_array_mut) {
+                    tags.retain(studio_hit);
+                }
+            }
+        }
+        fn reports(single: &mut Option<serde_json::Value>, map: &mut Option<serde_json::Value>) {
+            if let Some(report) = single { project(report); }
+            if let Some(map) = map.as_mut().and_then(serde_json::Value::as_object_mut) {
+                for report in map.values_mut() { project(report); }
+            }
+        }
+        reports(&mut self.detector, &mut self.detectors);
+        if let Some(metrics) = &mut self.metrics {
+            reports(&mut metrics.detector, &mut metrics.detectors);
+        }
+    }
+
+    /// Remove only keys proven to originate solely from a foreign auto-hit.
+    /// Preserve reviews, custom sets, technical and prompt tags, unknown fields.
+    pub(super) fn migrate_studio_tags(&self, indexed: &mut serde_json::Value) {
+        let mut keep = Vec::new();
+        let mut obsolete = Vec::new();
+        let mut inspect = |reports: Vec<&serde_json::Value>| {
+            add_detector_tags(&reports, &mut keep);
+            for report in reports {
+                if !legacy_library(report) { continue; }
+                if let Some(tags) = report["tags"].as_array() {
+                    for hit in tags.iter().filter(|tag| !studio_hit(tag)) {
+                        if let Some(key) = hit["tag"].as_str() { obsolete.push(key.trim().to_lowercase()); }
+                    }
+                }
+            }
+        };
+        inspect(detector_reports(self.detector.as_ref(), self.detectors.as_ref()));
+        if let Some(metrics) = &self.metrics {
+            inspect(detector_reports(metrics.detector.as_ref(), metrics.detectors.as_ref()));
+            keep.extend(metrics.tags.iter().cloned());
+            if let Some(review) = &metrics.semantic { keep.extend(review.tags.iter().cloned()); }
+        }
+        if let Some(tags) = indexed.get_mut("image").and_then(serde_json::Value::as_array_mut) {
+            tags.retain(|value| !value.as_str().is_some_and(|key| {
+                obsolete.iter().any(|item| item == key) && !keep.iter().any(|item| item == key)
+            }));
+            indexed["studio_tags"] = serde_json::json!(1);
+        }
+    }
+}
+
 fn add_detector_tags(reports: &[&serde_json::Value], tags: &mut Vec<String>) {
     for detector in reports {
         if let Some(found) = detector["tags"].as_array() {
+            let project = legacy_library(detector);
             for entry in found {
+                if project && !studio_hit(entry) { continue; }
                 if let Some(tag) = entry["tag"].as_str() {
                     let tag = tag.trim().to_lowercase();
                     if !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_alphanumeric() || " -_.".contains(c)) && !tags.contains(&tag) {
@@ -171,7 +244,7 @@ pub(super) fn index_reports(
     } else {
         let mut tags = Vec::new();
         add_detector_tags(reports, &mut tags);
-        serde_json::json!({"image":tags, "prompt":[]}).to_string()
+        serde_json::json!({"studio_tags":1, "image":tags, "prompt":[]}).to_string()
     };
     conn.execute("UPDATE works SET metric_tags = ?1, detector_level = ?2, detector_categories = ?3,
         quality_score = ?4, artifact_flags = ?5 WHERE id = ?6",
@@ -368,12 +441,17 @@ impl Library {
     }
 
     /// Works nearest to a free-text detector embedding, filtered by the same query clauses.
-    pub(crate) fn semantic_search(&self, query: &Query, target: &[f32], with_facets: bool) -> Result<Page, LibraryError> {
-        let guard = self.index()?;
-        let conn = guard.as_ref().expect("opened above");
-        let works = index::semantic_list(conn, query, target, query.limit as usize)?;
-        let facets = with_facets.then(|| index::cached_facets(conn, query, &self.palette_cache)).transpose()?;
-        Ok(Page { works, next: None, next_cursor: None, facets })
+    pub(crate) fn semantic_search(
+        &self,
+        query: &Query,
+        target: &[f32],
+        with_facets: bool,
+    ) -> Result<Result<Page, ColorIndexing>, LibraryError> {
+        self.with_work_colors(query, with_facets, false, |conn| {
+            let works = index::semantic_list(conn, query, target, query.limit as usize)?;
+            let facets = with_facets.then(|| index::cached_facets(conn, query, &self.palette_cache)).transpose()?;
+            Ok(Page { works, next: None, next_cursor: None, facets })
+        })
     }
 
     /// Nearest works by the detector vector stored in the index (cosine, descending).
@@ -658,7 +736,7 @@ fn visual_scores_survive_schema_eleven_and_page_without_mixing_in_technical_scor
     assert_eq!(page.next_cursor, Some(None));
     assert!(reopened.query_sorted(&query, SortOrder::Score, Some(&cursor), false).is_err());
     let tagged = Query {
-        color: Some(ColorFilter { rgb: [23; 3], distance: 1 }),
+        color: Some(ColorFilter { rgb: vec![[23; 3]], distance: 1 }),
         metric_tag: Some("snow".into()),
         limit: 4,
         ..Default::default()
@@ -779,7 +857,27 @@ fn detector_reports_of_several_presets_are_kept_and_summarised() {
     let page = rebuilt.semantic_search(
         &Query { detector_category: Some("blood".into()), metric_tag: Some("sheep".into()), limit: 4, ..Default::default() },
         &[1.0, 0.0], false,
-    ).unwrap();
+    ).unwrap().unwrap();
+    assert_eq!(page.works.len(), 1);
+    assert_eq!(page.works[0].id, work.id);
+}
+
+#[test]
+fn semantic_search_prepares_missing_palette_before_ranking() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = Library::new(root.path().join("data"));
+    let work = lib.add(super::tests::new_work("black", 0)).unwrap();
+    lib.save_detector(&work.id, serde_json::json!({"embedding":[1.0, 0.0]})).unwrap();
+    {
+        let guard = lib.index().unwrap();
+        guard.as_ref().unwrap().execute("UPDATE works SET color_palette = NULL WHERE id = ?", [&work.id]).unwrap();
+    }
+    let query = Query {
+        color: Some(ColorFilter { rgb: vec![[0, 0, 0]], distance: 10 }),
+        limit: 20,
+        ..Default::default()
+    };
+    let page = lib.semantic_search(&query, &[1.0, 0.0], true).unwrap().unwrap();
     assert_eq!(page.works.len(), 1);
     assert_eq!(page.works[0].id, work.id);
 }
@@ -797,6 +895,82 @@ fn undetected_ids_lists_only_works_without_a_detector_report() {
     assert_eq!(lib.undetected_ids(&["library", "pets"]).unwrap().len(), 2);
     lib.save_detector(&first.id, serde_json::json!({"preset": "pets", "tags": []})).unwrap();
     assert_eq!(lib.undetected_ids(&["library", "pets"]).unwrap(), vec![second.id]);
+}
+
+#[test]
+fn legacy_tag_projection_migrates_only_the_index_without_touching_manual_tags_or_ratings() {
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let lib = Library::new(data.clone());
+    let draft = super::tests::new_work("fixture", 42);
+    let mut metrics = measure(&draft.image, &draft.prompt).unwrap();
+    metrics.semantic = Some(Semantic { model: "manual".into(), tags: vec!["forest".into()], score: 75 });
+    metrics.prompt_tags = vec!["redhead".into()];
+    let shared = json!({"facet":"finish","tag":"bukkake","score":0.6});
+    let good = json!({"facet":"content","tag":"landscape","score":0.8});
+    let legacy = json!({
+        "preset":"library","labels_version":"2026.11.2",
+        "nsfw":{"safe":0.999,"light":0.0,"medium":0.0,"explicit":0.001},
+        "tags":[shared,good,{"facet":"place","tag":"forest"},{"facet":"hair_color","tag":"redhead"},
+            {"facet":"gender","tag":"male"}]
+    });
+    metrics.detector = Some(legacy.clone());
+    metrics.detectors = Some(json!({"library":legacy, "user-test":{
+        "preset":"user-test","labels_version":"2026.11.2",
+        "tags":[{"facet":"gender","tag":"male"}],
+        "nsfw":{"safe":0.0,"light":0.0,"medium":0.0,"explicit":1.0}
+    }}));
+    let work = Work {
+        id: format!("{:032x}", 42),
+        created_at: 42,
+        file: "1970-01-01/0042-fixture.png".into(),
+        metrics: Some(metrics),
+        detector: None, detectors: None,
+        width: draft.image.width, height: draft.image.height,
+        prompt: draft.prompt, recipe: draft.recipe, operation: draft.operation,
+        origin: draft.origin, timings: draft.timings, task: draft.task,
+        parent: draft.parent, project: draft.project, purpose: draft.purpose,
+    };
+    files::write_work(&lib.works(), &work, &draft.image, &draft.shared_text).unwrap();
+    let path = files::sidecar_of(&lib.works().join(&work.file));
+    let before = std::fs::read(&path).unwrap();
+    let count = |library: &Library, key: &str| library.list(&Query {
+        limit: 20, metric_tag: Some(key.into()), ..Default::default()
+    }).unwrap().works.len();
+    // A fresh rebuild never indexes foreign heads.
+    assert_eq!(count(&lib, "bukkake"), 0);
+    let mut presented = lib.get(&work.id).unwrap().work;
+    presented.project_studio_tags();
+    let m = presented.metrics.unwrap();
+    assert_eq!(m.detector.unwrap()["tags"], json!([good]));
+    let map = m.detectors.unwrap();
+    assert_eq!(map["library"]["tags"], json!([good]));
+    assert_eq!(map["user-test"]["tags"][0]["tag"], "male");
+    assert_eq!(map["user-test"]["nsfw"]["explicit"], 1.0);
+    {
+        let lock = lib.index().unwrap();
+        lock.as_ref().unwrap().execute(
+            "UPDATE works SET metric_tags = ?1, favorite = 1 WHERE id = ?2",
+            rusqlite::params![json!({"image":["bukkake","landscape","redhead","forest","male","manual"],
+                "prompt":["redhead"]}).to_string(), work.id],
+        ).unwrap();
+    }
+    assert_eq!(count(&lib, "bukkake"), 1);
+    drop(lib);
+    for _ in 0..2 {
+        let reopened = Library::new(data.clone());
+        for key in ["bukkake", "redhead"] { assert_eq!(count(&reopened, key), 0); }
+        for key in ["landscape","forest","male","manual"] { assert_eq!(count(&reopened, key), 1, "{key}"); }
+        assert!(reopened.get(&work.id).unwrap().favorite);
+        let query = Query { prompt_tag: Some("redhead".into()), limit: 10, ..Default::default() };
+        assert_eq!(reopened.list(&query).unwrap().works[0].detector_level, Some(3));
+        let guard = reopened.index().unwrap();
+        let facets = index::cached_facets(guard.as_ref().unwrap(), &Query::default(), &reopened.palette_cache).unwrap();
+        assert!(!facets.metric_tags.iter().any(|row| row.value == "bukkake"));
+        assert!(facets.metric_tags.iter().any(|row| row.value == "male"));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
 }
 
 #[test]
@@ -891,7 +1065,7 @@ fn preset_rescan_preserves_other_reports_and_rebuilds_quality_from_sidecars() {
         let semantic = db.semantic_search(
             &Query { metric_tag: Some("beta_fixture".into()), ..query },
             &[1.0, 0.0], false,
-        ).unwrap();
+        ).unwrap().unwrap();
         assert_eq!(semantic.works.len(), 3);
     };
     verify(&lib);

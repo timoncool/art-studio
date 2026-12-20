@@ -52,7 +52,7 @@ pub(super) fn next_number(dir: &Path) -> Result<u32, LibraryError> {
             largest = largest.max(number);
         }
     }
-    Ok(largest + 1)
+    largest.checked_add(1).ok_or_else(|| io(dir, "work number limit"))
 }
 
 /// The keyword A1111, Forge and Civitai read a picture's settings from.

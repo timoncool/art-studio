@@ -8,6 +8,7 @@ import Lightbox, { type ViewerSteps } from "../src/components/viewer/Lightbox";
 import type { LightboxItem } from "../src/components/viewer/lightboxLogic";
 import { nextSlideId } from "../src/components/viewer/slideshow";
 import type { Work } from "../src/lib/art";
+import { useAllCommands } from "../src/lib/commands";
 import en from "../src/locales/en.json";
 
 const workState = vi.hoisted(() => ({ work: { recipe: {} } as Work | null }));
@@ -84,6 +85,26 @@ const tick = (milliseconds: number) => act(async () => vi.advanceTimersByTimeAsy
 const key = (key: string, code = key) => act(async () => window.dispatchEvent(new KeyboardEvent("keydown", {
   key, code, bubbles: true, cancelable: true,
 })));
+
+it("omits the control action from the local viewer and command palette, preserving the other actions", async () => {
+  await mount();
+  const steps = document.querySelector(".lx-steps")!;
+  expect(steps.textContent).toContain(en.viewer.steps.repeat);
+  expect(steps.textContent).not.toContain("As control");
+  const target = document.createElement("div");
+  const commands = createRoot(target);
+  function ReadCommands() {
+    return createElement("output", null, useAllCommands().map(({ id }) => id).join(" "));
+  }
+  try {
+    await act(async () => commands.render(createElement(ReadCommands)));
+    const ids = target.textContent?.split(" ");
+    expect(ids).toContain("viewer.upscale");
+    expect(ids).not.toContain("viewer.control");
+  } finally {
+    await act(async () => commands.unmount());
+  }
+});
 
 describe("exact replay of a saved Upscale in the Library viewer", () => {
   const exact = () => named(en.create.launch.repeatExactly);

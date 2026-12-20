@@ -1,6 +1,8 @@
 import type { ParseKeys, TFunction } from "i18next";
 import { ArtError, type Work } from "../../lib/art";
 
+/** Pair identifiers shared by the thumbnail badges, strip controls and picker. */
+export const COMPARE_SIDES = { primary: "A", secondary: "B" } as const;
 export const COMPARE_MODES = ["curtain", "flicker", "difference"] as const;
 export type CompareMode = (typeof COMPARE_MODES)[number];
 export const FLICKER_MS = 700;

@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { api, ApiError, type OpenRouterSettings } from "../lib/api";
+import OpenRouterCatalog from "./OpenRouterCatalog";
+import { routerKeyChanged } from "../lib/cloudSync";
 import Hint from "./Hint";
 import { useUnsaved } from "../lib/unsaved";
 
 // The OpenRouter key (settings and first run). The server never returns it: the field is always empty and a saved key shows only as the placeholder. onSaved runs after a save or a removal.
-export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
+export default function OpenRouterKey({ onSaved, onAssistant }: { onSaved?: () => void; onAssistant?: () => void }) {
   const { t } = useTranslation();
+  const [revision, setRevision] = useState(0);
   const [key, setKey] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -30,7 +33,10 @@ export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
   const run = async (action: () => Promise<OpenRouterSettings>, done: string) => {
     setBusy(true); setMsg(null);
     try {
-      setSettings(await action());
+      const result = await action();
+      setSettings(result);
+      setRevision(v => v + 1);
+      routerKeyChanged(result.configured);
       setKey(""); setShow(false);
       setMsg({ ok: true, text: done });
       onSaved?.();
@@ -61,6 +67,7 @@ export default function OpenRouterKey({ onSaved }: { onSaved?: () => void }) {
         )}
       </div>
       {msg && <div className={`text-[11px] mt-1 ${msg.ok ? "text-[var(--color-accent)]" : "text-[var(--color-warn)]"}`}>{msg.text}</div>}
+      {settings?.configured && <OpenRouterCatalog key={revision} onAssistant={onAssistant} />}
     </div>
   );
 }

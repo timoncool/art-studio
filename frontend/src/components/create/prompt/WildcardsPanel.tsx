@@ -1,9 +1,10 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useId, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, FolderOpen, Globe, Plus, Search, Trash2, Undo2, Upload, X } from "lucide-react";
 import onlinePacks from "../../../data/online-packs.json";
 import { api } from "../../../lib/api";
 import { art, type ImportConflict } from "../../../lib/art";
+import PromptVoice from "../../voice/PromptVoice";
 import FaultNote from "./FaultNote";
 import { faultOf, type Fault } from "./faults";
 import Popover from "./Popover";
@@ -122,6 +123,7 @@ function Importer() {
 }
 
 function Editor() {
+  const valuesId = useId();
   const { t } = useTranslation();
   const { editing, fetching, draft, saving, exists } = useWildcards();
   if (editing === null) return <p className="st-muted wc-pick">{t("prompts.wildcards.pickOne")}</p>;
@@ -132,9 +134,13 @@ function Editor() {
         <input className="cr-input mono" value={draft.name} readOnly={!fresh} placeholder={t("prompts.wildcards.namePlaceholder")} autoFocus={fresh}
           onChange={(event) => useWildcards.getState().setDraft({ name: event.target.value })} />
       </label>
-      <label>{t("prompts.wildcards.values")}
-        <textarea className="cr-input mono wc-values" value={draft.text} spellCheck={false} disabled={fetching} onChange={(event) => useWildcards.getState().setDraft({ text: event.target.value })} />
-      </label>
+      <div className="flex items-center justify-between gap-1">
+        <label htmlFor={valuesId}>{t("prompts.wildcards.values")}</label>
+        <PromptVoice fieldKey={`wildcard:${editing}:${draft.name}`} value={draft.text} separator={"\n"}
+          label={t("prompts.wildcards.values")} disabled={fetching || saving}
+          onChange={next => useWildcards.getState().setDraft({ text: next })} />
+      </div>
+      <textarea id={valuesId} className="cr-input mono wc-values" value={draft.text} spellCheck={false} disabled={fetching} onChange={(event) => useWildcards.getState().setDraft({ text: event.target.value })} />
       <small className="st-muted" role={fetching ? "status" : undefined}>{fetching ? t("prompts.wildcards.reading", { name: editing }) : t("prompts.wildcards.valuesHint", { n: valuesOf(draft.text).length, name: draft.name.trim() === "" ? t("prompts.wildcards.name").toLowerCase() : draft.name.trim() })}</small>
       {exists !== null && (
         <div className="pf-fail" role="alert">

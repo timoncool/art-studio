@@ -32,6 +32,23 @@ export type QueueRow = {
   firstWork: string | null;
 };
 
+export type Picture = { id: string; seed?: number; index: number };
+export function picturesOf(row: QueueRow, hidden: ReadonlySet<string>): Picture[] {
+  const seen = new Set<string>();
+  const pictures: Picture[] = [];
+  let offset = 0;
+  for (const unit of row.units) {
+    const works = unit.works?.length ? unit.works : unit.work ? [unit.work] : [];
+    works.forEach((id, slot) => {
+      if (!id || hidden.has(id) || seen.has(id)) return;
+      seen.add(id);
+      pictures.push({ id, seed: unit.seeds?.[slot] ?? (slot === 0 ? unit.seed : undefined), index: offset + slot + 1 });
+    });
+    offset += Math.max(works.length, unit.seeds?.length ?? 1, 1);
+  }
+  return pictures;
+}
+
 const STATES: Record<QueueTaskStatus, RowState> = {
   running: "running", queued: "waiting", removed: "removed", interrupted: "interrupted", failed: "failed", cancelled: "cancelled", done: "done", broken: "broken",
 };
@@ -72,7 +89,7 @@ export function rowsOf(tasks: QueueTask[], asked: Record<string, "now" | "after_
       count: Math.max(task.count, task.units.length), made: count("done"), failed: count("error"), waiting: task.units.filter(waits).length, interrupted: count("interrupted"),
       operation: recipe?.operation ?? "create", prompt: recipe?.prompt ?? "", model: recipe?.model ?? "",
       units: task.units, current, eta: current?.eta_s ?? task.eta_s ?? null, createdAt: task.created_at ?? 0,
-      problem: problemOf(task), recipe, firstWork: task.units.find((unit) => unit.work)?.work ?? null,
+      problem: problemOf(task), recipe, firstWork: task.units.find((unit) => unit.work)?.work ?? task.units.find(unit => unit.works?.length)?.works?.[0] ?? null,
     };
   });
   return rows

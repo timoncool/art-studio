@@ -1,0 +1,90 @@
+/* A stable footer: only the prompt and its feedback may grow vertically.
+   Measure the row itself; sidebars and page zoom need not track viewport width. */
+.cr-screen .cr-center .cr-composer .cr-launch-row.cr-composer-bar,
+.cr-screen .cr-center .cr-composer[data-canvas-editor] .cr-launch-row.cr-composer-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: 4px;
+  height: 44px;
+  container: launch-bar / inline-size;
+}
+.cr-screen .cr-center .cr-composer .cr-composer-bar .cr-launch-options,
+.cr-screen .cr-center .cr-composer[data-canvas-editor] .cr-composer-bar .cr-launch-options {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  max-height: none;
+  overflow: visible;
+}
+.cr-screen .cr-composer .cr-composer-bar :is(.pf-bar,.cr-prompt-actions) {
+  flex-wrap: nowrap;
+  flex: none;
+  gap: 2px;
+}
+.cr-screen .cr-composer .cr-composer-bar .cr-prompt-actions :is(.cr-icon,.cr-chip) {
+  width: 32px;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+}
+.cr-screen .cr-composer .cr-composer-bar .cr-sum:not(.off) {
+  order: 0;
+  width: auto;
+  flex-wrap: nowrap;
+  justify-content: end;
+  transition: none;
+}
+.cr-screen .cr-composer .cr-composer-bar .cr-sum .cr-choice {
+  flex: none;
+  padding-inline: 4px;
+  gap: 3px;
+}
+.cr-screen .cr-composer .cr-composer-bar .cr-sum .cr-choice-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 202px;
+  margin: 0;
+}
+.cr-screen .cr-composer .cr-composer-bar .cr-split:has(.cr-send) {
+  flex: none;
+  display: inline-flex;
+  width: auto;
+  margin: 0;
+  max-width: none;
+}
+.cr-screen .cr-composer .cr-composer-bar .cr-quick-open {
+  margin-inline-start: auto;
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.cr-quick-pop .cr-sum {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  padding: 10px;
+  width: min(288px, calc(100vw - 34px));
+}
+.cr-quick-pop .cr-choice-model { grid-column: 1 / -1; max-width: 100%; }
+.cr-quick-pop .cr-choice { justify-content: space-between; }
+.cr-quick-pop .cr-quantity { grid-column: 1 / -1; justify-content: center; }
+@container launch-bar (width < 440px) {
+  .cr-screen .cr-composer .cr-composer-bar .cr-prompt-actions :is(.cr-icon,.cr-chip),
+  .cr-screen .cr-composer .cr-composer-bar .cr-quick-open { width: 28px; }
+  .cr-composer-bar .cr-mic-stop { padding-inline: 6px; gap: 4px; }
+  .cr-composer-bar .cr-mic-bars { display: none; }
+}
+@container launch-bar (width < 320px) {
+  .cr-screen .cr-composer .cr-composer-bar .cr-prompt-actions :is(.cr-icon,.cr-chip),
+  .cr-screen .cr-composer .cr-composer-bar .cr-quick-open { width: 24px; }
+  .cr-screen .cr-composer .cr-composer-bar :is(.pf-bar,.cr-prompt-actions) { gap: 0; }
+  .cr-composer-bar .cr-mic-stop .tabnum { display: none; }
+}

@@ -1,3 +1,4 @@
+import { dragWork } from "../../create/feedDrag";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { art } from "../../../lib/art";
@@ -26,35 +27,34 @@ function ProgressLine({ progress, preparing, stopping }: { progress: Progress | 
 }
 
 export default function ResultStrip({
-  review, setReview, reviewCount, count, index, item, navigate, busy, preparing, waiting, stopping, progress, cancelled,
-  error, readMore, checking, stop, move, accept, discard, undoDiscard, undoAccept, toLibrary, retry, retryLast,
+  previewing, togglePreview, count, index, item, navigate, busy, preparing, waiting, stopping, progress, cancelled,
+  error, stop, move, accept, discard, undoDiscard, undoAccept, toLibrary, retry, retryLast,
 }: {
-  review: boolean; setReview: (review: boolean) => void; reviewCount: number; count: number; index: number; item: Staged | null;
+  previewing: boolean; togglePreview: () => void; count: number; index: number; item: Staged | null;
   navigate: (index: number) => void; busy: boolean; preparing: boolean; waiting: boolean; stopping: boolean;
-  progress: Progress | null; cancelled: boolean; error: unknown; readMore: (() => void) | null; checking: boolean;
+  progress: Progress | null; cancelled: boolean; error: unknown;
   stop: () => void; move: (() => void) | null; accept: ((hidden: boolean) => void) | null; discard: (() => void) | null;
   undoDiscard: (() => void) | null; undoAccept: (() => void) | null; toLibrary: (() => void) | null;
   retry: (() => void) | null; retryLast: (() => void) | null;
 }) {
   const { t, i18n } = useTranslation();
-  const format = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 5 });
+  const format = new Intl.NumberFormat(i18n.resolvedLanguage);
   return (
     <section className="region-results" data-key-area="canvas" aria-label={t("canvasRegion.results")}>
       <div className="region-results-line">
-        <button type="button" aria-pressed={!review} onClick={() => setReview(false)}>{t("canvasRegion.results")}</button>
-        <button type="button" aria-pressed={review} onClick={() => setReview(true)}>{t("canvasRegion.reviewCount", { total: format.format(reviewCount) })}</button>
-        {count > 0 && <>
+        {count > 1 && <>
           <button type="button" className="region-icon" disabled={index <= 0} onClick={() => navigate(index - 1)}
             aria-label={t("canvasRegion.previous")}><ChevronLeft size={16} aria-hidden /></button>
           <span role="status">{t("canvasRegion.resultIndex", { index: format.format(index + 1), total: format.format(count) })}</span>
           <button type="button" className="region-icon" disabled={index + 1 >= count} onClick={() => navigate(index + 1)}
             aria-label={t("canvasRegion.next")}><ChevronRight size={16} aria-hidden /></button>
         </>}
-        {readMore && <button type="button" disabled={checking} onClick={readMore}>{t("canvasRegion.more")}</button>}
-        {checking && <span role="status">{t("canvasRegion.loadingReview")}</span>}
         {item && <>
           {item.status === "accepted" && <>
-            <img className="region-thumb" src={art.thumbUrl(item.id, 96)} alt={t("canvasRegion.resultPreview")} />
+            <button type="button" aria-pressed={previewing} onClick={togglePreview} disabled={!accept || preparing || waiting}
+              title={t("canvasRegion.resultPreview")} aria-label={t("canvasRegion.resultPreview")}>
+              <img draggable onDragStart={event => dragWork(event, item.id)} className="region-thumb" src={art.thumbUrl(item.id, 96)} alt="" />
+            </button>
             {accept && <button type="button" className="region-primary" disabled={busy} onClick={() => accept(false)}>{t("canvasRegion.accept")}</button>}
             {accept && <button type="button" disabled={busy} onClick={() => accept(true)}>{t("canvasRegion.acceptHidden")}</button>}
           </>}
@@ -65,12 +65,6 @@ export default function ResultStrip({
         </>}
         {undoAccept && <button type="button" disabled={busy} onClick={undoAccept}>{t("canvasRegion.undoAccept")}</button>}
       </div>
-      {item?.status === "to_check" && <p>{t("canvasRegion.error.review_no_candidate")}</p>}
-      {item?.review && review && <p>{t("canvasRegion.reviewReason", {
-        step: t(`canvasRegion.step.${item.review.step as keyof Messages["step"]}`, { defaultValue: item.review.step }),
-        check: t(`canvasRegion.check.${item.review.check as keyof Messages["check"]}`, { defaultValue: item.review.check }),
-        value: format.format(item.review.value), limit: format.format(item.review.limit),
-      })}</p>}
       {(preparing || waiting) && <div className="region-results-line">
         <ProgressLine {...{ progress, preparing, stopping }} />
         <button type="button" disabled={stopping} onClick={stop}>{t("common.cancel")}</button>

@@ -10,6 +10,7 @@ fn event_ms() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 }
+mod outpaint;
 mod preview;
 mod prompting;
 mod recipe;
@@ -250,6 +251,36 @@ fn seeds_of(recipe: &Recipe) -> Vec<u64> {
     recipe.seed_groups(first, recipe.count).into_iter().map(|group| group[0]).collect()
 }
 
+/// Build the same per-image inputs as submission, but never enqueue, reserve or publish.
+/// Visit one image at a time so a series cannot retain copies of all its source pixels.
+pub(crate) fn preview_cloud_inputs<T>(
+    deps: &Deps,
+    asked: Recipe,
+    mut inspect: impl FnMut(&art_engine_api::Request) -> Option<T>,
+) -> Result<Option<Vec<T>>, CreateError> {
+    let prepared = prepare(prompting::with_style_params(asked, &deps.prompts)?, &deps.library, &deps.engines, &deps.assets)?;
+    if prepared.model.place != Place::Cloud || prepared.recipe.operation == Op::Extend
+        || prepared.recipe.batch_size != 1 || prepared.recipe.loopback_count != 1
+    {
+        return Ok(None);
+    }
+    let seeds = seeds_of(&prepared.recipe);
+    let texts = prompting::texts(&prepared, &deps.prompts, &seeds)?;
+    if seeds.is_empty() || seeds.len() != texts.len() {
+        return Ok(None);
+    }
+    let mut previews = Vec::with_capacity(seeds.len());
+    for (seed, launch) in seeds.into_iter().zip(texts) {
+        let mut one = prepared.clone();
+        prompting::apply(&mut one, launch);
+        one.recipe.seed = Some(seed);
+        let (request, _) = recipe::request(&one, &deps.library)?;
+        let Some(preview) = inspect(&request) else { return Ok(None) };
+        previews.push(preview);
+    }
+    Ok(Some(previews))
+}
+
 /// An error of the engine about a LoRA names its file; the window needs the asset the person picked.
 pub(crate) fn engine_error(prepared: &Prepared, error: EngineError) -> CreateError {
     let place = |path: &str| prepared.loras.iter().position(|lora| lora.path.display().to_string() == path);
@@ -420,6 +451,7 @@ pub(crate) fn stage_name(stage: Stage) -> &'static str {
 }
 
 struct UnitSink {
+    extension: Option<Arc<outpaint::Pass>>,
     batch_size: u32,
     offset: u32,
     progress: ProgressFn,
@@ -448,6 +480,10 @@ impl Sink for UnitSink {
         let Some(slot) = index.checked_add(self.offset).filter(|slot| *slot < self.batch_size) else {
             tracing::warn!("[ERROR] Invalid batch preview index {index}");
             return;
+        };
+        let image = match &self.extension {
+            Some(pass) => pass.preview(image),
+            None => image,
         };
         self.slot.put_indexed((self.batch_size > 1).then_some(slot), image);
     }
@@ -532,7 +568,8 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let engines = deps.engines.clone();
     jobs::on_stall(move || engines.stall_symptoms().into_iter().map(|symptom| json!(symptom)).collect());
     progress(json!({ "stage": "preparing" }));
-    let (request, extend_alpha) = recipe::request(prepared, &deps.library).map_err(failed)?;
+    let (mut request, extend_alpha) = recipe::request(prepared, &deps.library).map_err(failed)?;
+    let extension = outpaint::Pass::begin(&mut request, &prepared.recipe, &prepared.model.family.size).map_err(failed)?.map(Arc::new);
     let saving = progress.clone();
     let starting = progress.clone();
     progress(json!({ "stage": "waiting_card" }));
@@ -546,7 +583,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         let limit = deps.tasks.recording_limit(task) / seeds.len();
         for i in offset..seeds.len() { slot.record(i as u32, limit); }
     }
-    let mut sink = UnitSink { progress, slot: slot.clone(), stage: None, batch_size: seeds.len() as u32, offset: offset as u32 };
+    let mut sink = UnitSink { extension: extension.clone(), progress, slot: slot.clone(), stage: None, batch_size: seeds.len() as u32, offset: offset as u32 };
     let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(engine_error(prepared, error)))?.plan;
     let profile = (offset == 0 && deps.engines.batch_limit(&prepared.model.model.engine, &request) > 1)
         .then(|| auto_batch::profile(&deps.engines, prepared)).flatten().map(|(profile, _)| profile);
@@ -578,7 +615,6 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         }
     };
     let refusal = outputs.iter().position(|output| ideogram::blocked(&request.family, &output.image));
-    let mut extend_alpha = extend_alpha;
     saving(json!({ "stage": "saving", "pct": 100, "preview": slot.latest_number() }));
     // Joint output timings describe the entire engine pass, not each returned image.
     let output = &outputs[0];
@@ -631,7 +667,11 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             })));
         }
         let member = position + offset;
-        if let Some(alpha) = extend_alpha.take() {
+        if let Some(pass) = &extension {
+            output.image = pass.finish(output.image).map_err(failed)?;
+            output.settings.insert("extend_window".into(), json!([request.width, request.height]));
+        }
+        if let Some(alpha) = &extend_alpha {
             output.image = alpha.restore(output.image).map_err(failed)?;
         }
         if seeds.len() > 1 || recipe.seed_mode == Some(recipe::SeedMode::Locked) {
@@ -912,7 +952,7 @@ mod tests {
         let previews = Previews::default();
         let slot = Arc::new(preview::Slot::default());
         previews.bind("test", &slot);
-        let mut sink = UnitSink { batch_size: 3, offset: 1, progress: Arc::new(|_| {}), slot, stage: None };
+        let mut sink = UnitSink { extension: None, batch_size: 3, offset: 1, progress: Arc::new(|_| {}), slot, stage: None };
         for member in [0,1,2] {
             sink.preview_batch(member, Pixels::filled(8, 8, 3, member as u8));
         }
@@ -1383,6 +1423,7 @@ mod tests {
             ));
 
             let mut sink = UnitSink {
+                extension: None,
                 batch_size: 1,
                 offset: 0,
                 progress: Arc::new(|_| {}),
@@ -1398,6 +1439,34 @@ mod tests {
             assert_eq!((frame.color_type, frame.bit_depth), (png::ColorType::Rgb, png::BitDepth::Eight));
             assert_eq!(&pixels[..frame.buffer_size()], output.image.data.as_slice());
         }
+    }
+
+    #[tokio::test]
+    async fn create_routes_to_a_session_folder_without_changing_the_library_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let mut state = crate::app::AppState::new(root.path());
+        state.set_engines(Arc::new(Engines::bare()));
+        let app = crate::build_router(state.clone());
+        for (folder, expected) in [("name:Kite%202", "Kite 2"), ("word", "Blue"), ("model", "mock"), ("name:..%2Foutside", "")] {
+            let request = axum::http::Request::post("/tasks")
+                .header(header::HOST, "127.0.0.1:8798")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-art-output-folder", folder)
+                .body(Body::from(json!({"model":"mock","width":64,"height":64,"steps":1,"prompt":"Blue sky","seed":41}).to_string())).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            if expected.is_empty() {
+                assert_eq!(response.status(),StatusCode::BAD_REQUEST);
+                continue;
+            }
+            let answer: Value = serde_json::from_slice(&to_bytes(response.into_body(),1<<20).await.unwrap()).unwrap();
+            let finished = state.jobs.wait(answer["units"][0]["job_id"].as_str().unwrap(),10).await.unwrap();
+            let id = finished["result"]["work"].as_str().unwrap();
+            let work = state.library.get(id).unwrap().work;
+            assert!(work.file.starts_with(&format!("{expected}/")), "{}",work.file);
+            assert!(work.project.is_none());
+        }
+        let page = state.library.list(&crate::library::Query {limit:10,..Default::default()}).unwrap();
+        assert_eq!(page.works.len(),3);
     }
 
     #[tokio::test]

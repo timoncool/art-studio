@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Download, Pause, Play } from "lucide-react";
 import { fmtBytes } from "../../lib/format";
 import ConfirmDialog from "../ConfirmDialog";
+import { startBaseDownload } from "./startBaseDownload";
 import { missingFor } from "./modelDownload";
 import { installIssue, type InstallView, type ModelInstall } from "./useModelInstall";
 import "./create.css";
@@ -30,7 +31,7 @@ export function InstallConfirm({ install }: { install: ModelInstall }) {
 }
 
 /** Download, resume or pause of one set. */
-export function InstallButton({ install, view }: { install: ModelInstall; view: InstallView }) {
+export function InstallButton({ install, view, familyId }: { install: ModelInstall; view: InstallView; familyId: string }) {
   const { t } = useTranslation();
   const { resolution, job } = view;
   return (
@@ -39,7 +40,7 @@ export function InstallButton({ install, view }: { install: ModelInstall; view: 
       {job?.status === "downloading"
         ? <button type="button" className="cr-chip" onClick={() => install.pause(job.id)}><Pause size={14} />{t("downloads.pause")}</button>
         : <button type="button" className="cr-chip" disabled={install.downloading || resolution?.kind !== "missing"}
-          onClick={() => { if (resolution?.kind === "missing") install.ask(resolution.requiredIds); }}>
+          onClick={() => startBaseDownload(install, view, familyId)}>
           {view.paused ? <Play size={14} /> : <Download size={14} />}{view.paused ? t("downloads.resume") : t("setup.downloadOne")}
         </button>}
     </>

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Columns2, Contrast, Pause, Play, SplitSquareHorizontal, X } from "lucide-react";
 import { compareFileOf, fitScale, ROOM, type CompareItem, type LightboxItem, type PreviewItem } from "./lightboxLogic";
 import { COMPARE_MODES, differenceOf, DIFFERENCE_GAIN, dividerAt, FLICKER_MS, moveDivider, reasonOf, sameShape, ViewerError, type CompareMode } from "./viewerLogic";
+import PairPicker from "./PairPicker";
 import "./lightbox.css";
 
 const MAX_SIDE = 2048;
@@ -11,7 +12,7 @@ const ICONS = { curtain: SplitSquareHorizontal, flicker: Columns2, difference: C
 const SHAPE = "viewer.compare.differentShape";
 
 type Box = { w: number; h: number };
-export type CompareOption = { id: string; label: string; unavailable?: boolean };
+export type CompareOption = { id: string; label: string; thumb?: string; blurred?: boolean; unavailable?: boolean };
 
 async function bitmapOf(url: string, signal: AbortSignal, width: number | undefined, height: number | undefined): Promise<ImageBitmap> {
   const answer = await fetch(url, { signal, cache: width === undefined ? "default" : "no-store" });
@@ -187,6 +188,7 @@ function Flicker({ base, other, box, onBroken }: Pair) {
 }
 
 export type CompareProps = {
+  archive?: ReactNode;
   options: CompareOption[];
   onOther: (id: string) => void;
   mode: CompareMode;
@@ -202,7 +204,7 @@ export type CompareProps = {
 );
 
 /** The two pictures over each other inside the viewer's stage: curtain, flicker or pixel difference. Each picture keeps its own proportion inside the shared box. */
-export default function Compare({ base, other, options, onOther, mode, onMode, onClose, live }: CompareProps) {
+export default function Compare({ base, other, options, onOther, mode, onMode, onClose, live, archive }: CompareProps) {
   const { t, i18n } = useTranslation();
   const area = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -272,16 +274,17 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
             </select>
           </label>
         )}
-        <label className="lx-cmp-pick">
-          <span>{isLive ? t("viewer.compare.secondStep") : t("viewer.compare.with")}</span>
+        {live ? <label className="lx-cmp-pick">
+          <span>{t("viewer.compare.secondStep")}</span>
           <select value={otherId ?? ""} onChange={(event) => onOther(event.target.value)} disabled={!!live?.unavailable || options.length === 0}>
             {!other && <option value="">{t("viewer.compare.choose")}</option>}
             {options.map((one) => option(one, isLive ? baseId : undefined))}
           </select>
-        </label>
+        </label> : <PairPicker options={options} value={otherId} onPick={onOther} />}
+        {archive}
         <button ref={closeButton} type="button" className="lx-btn" title={t("viewer.compare.close")} aria-label={t("viewer.compare.close")} onClick={onClose}><X size={18} /></button>
       </div>
-      {!isLive && !other && <p className="lx-cmp-empty">{t("viewer.compare.none")}</p>}
+      {!isLive && !other && !archive && <p className="lx-cmp-empty">{t("viewer.compare.none")}</p>}
       {unavailable && <p className="lx-cmp-note bad" role="alert">{unavailable}</p>}
       {lost && <p className="lx-cmp-note bad" role="alert">{lost === "base" ? t("viewer.failed") : t("viewer.compare.pictureFailed")}</p>}
       {canCompare && mode === "curtain" && <Curtain key={isLive ? pair : undefined} base={base} other={other} box={box} onBroken={onBroken} />}

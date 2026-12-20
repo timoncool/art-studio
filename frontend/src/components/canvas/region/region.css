@@ -56,7 +56,6 @@
 .region-panel button,
 .region-options button,
 .region-bar button,
-.region-rail button,
 .region-panel select,
 .region-options input,
 .region-bar input:not([type="range"]),
@@ -75,13 +74,13 @@
   background: var(--color-accent-fill);
 }
 
-:is(.region-rail, .region-bar, .region-panel, .region-options, .region-results) :is(button, input, select, summary):focus-visible,
+:is(.region-bar, .region-panel, .region-options, .region-results) :is(button, input, select, summary):focus-visible,
 .region-frame-handle:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
-:is(.region-rail, .region-results) button[aria-pressed="true"] {
+.region-results button[aria-pressed="true"] {
   color: var(--color-accent);
   border-color: var(--color-accent);
 }
@@ -114,6 +113,15 @@
   box-shadow: var(--shadow-lg);
 }
 
+.region-bar[data-docked="false"] {
+  position: fixed;
+  z-index: 40;
+  max-width: min(calc(100% - 12px), var(--region-start-width, 100%), 62rem);
+  max-height: calc(100% - 12px);
+  overscroll-behavior: contain;
+}
+.region-bar[data-docked="false"]:is(:focus-within, :active) { z-index: 41; }
+
 .region-bar .region-primary {
   display: inline-grid;
   place-items: center;
@@ -132,23 +140,44 @@
 .region-bar[data-docked="true"] .region-words { min-width: 4rem; flex: 1 1 10rem; }
 .region-bar[data-docked="true"] .region-operation { flex: 0 1 auto; min-width: 0; }
 .region-bar[data-docked="true"] .region-model { flex: 1 1 7rem; min-width: 0; }
-.region-bar[data-docked="true"] .region-strength { flex: 1 1 10rem; min-width: 0; }
-.region-bar[data-docked="true"] .region-strength label { flex: 1; min-width: 0; }
-.region-bar[data-docked="true"] .region-strength input[type="range"] { width: 100%; min-width: 0; }
-.region-bar[data-docked="true"] .region-strength input[type="number"] { width: 4.6em; }
 .region-bar[data-docked="true"]:has(.region-icon[aria-expanded=false]) { width: fit-content; margin-inline: auto; }
 .region-bar .region-primary:active:not(:disabled) { filter: brightness(0.84); }
 .region-bar .region-primary[aria-busy="true"] { opacity: 1; cursor: progress; }
-.region-bar .region-primary[aria-busy="true"] span { opacity: 0; }
-@media (prefers-reduced-motion: no-preference) {
-  .region-bar .region-primary svg { animation: region-submit 1s linear infinite; }
-}
-@keyframes region-submit { to { transform: rotate(1turn); } }
 .region-bar select { max-width: min(12rem, 100%); }
+.region-bar select.region-model[data-inpaint],
+.region-bar[data-docked="true"] .region-model[data-inpaint] {
+  flex: 1 1 14rem;
+  width: 14rem;
+  max-width: min(19rem, 100%);
+  min-width: min(12rem, 100%);
+  text-overflow: ellipsis;
+}
+.region-bar .region-settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-height: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+.region-settings-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.region-bar .region-settings-toggle:is(:hover, [aria-expanded="true"]) { border-color: var(--color-accent); }
+.region-settings:not([hidden]) {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  align-items: end;
+  gap: .5rem;
+  padding-top: .45rem;
+  border-top: 1px solid var(--color-border);
+}
+.region-settings > label { display: grid; gap: .2rem; min-width: 0; }
+.region-settings :is(input, select, button) { width: 100%; min-width: 0; min-height: 2rem; }
+.region-bar .region-settings select { max-width: 100%; text-overflow: ellipsis; }
+.region-settings .region-strength span { display: flex; gap: .35rem; align-items: center; }
+.region-settings .region-strength output { min-width: 3em; text-align: end; }
 .region-words { flex: 1 1 9rem; min-width: 6rem; }
-.region-strength input[type="range"] { display: block; width: 4.4rem; }
-.region-strength input[type="number"] { width: 4em; }
-.region-strength output { min-width: 2.5em; text-align: end; }
 .region-reason { max-width: 26em; }
 .region-quiet { color: var(--color-muted); }
 
@@ -206,21 +235,50 @@
 
 .region-instance,
 .region-frame,
+.region-candidate { overflow: hidden; }
+.region-candidate > img { display: block; width: 100%; height: 100%; max-width: none; }
 .region-result-outline { border: 1px dashed var(--color-accent); }
 .region-instance { opacity: 0.6; }
 .region-working { animation: region-pulse 1.5s ease-in-out infinite alternate; }
 
+.region-frame { box-sizing: border-box; z-index: 2; }
 .region-frame-handle {
   position: absolute;
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius-sm);
-  background: var(--color-overlay);
+  width: 32px;
+  height: 32px;
+  border: none;
+  padding: 0;
+  background: transparent;
   transform: translate(-50%, -50%);
   pointer-events: auto;
   touch-action: none;
+  display: grid;
+  place-items: center;
 }
+.region-frame-handle::before {
+  content: "";
+  width: 10px;
+  height: 28px;
+  border: 2px solid var(--color-overlay);
+  background: var(--color-accent);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+.region-frame-handle[data-boundary]::before { background: var(--color-surface); }
+.region-frame-handle:is(:hover,:active,:focus-visible)::before { background: var(--color-accent); }
+.region-frame-handle:is(.left,.right) { height: max(32px, calc(100% - 44px)); }
+.region-frame-handle:is(.top,.bottom) { width: max(32px, calc(100% - 44px)); }
+.region-frame-handle:is(.top,.bottom)::before { width: 28px; height: 10px; }
+.region-source-edge { box-sizing: border-box; outline: 1px solid var(--color-muted); }
+.region-frame-options .region-size { font-weight: 600; font-variant-numeric: tabular-nums; }
+.region-prompt-source { flex: 1 1 11rem; color: var(--color-muted); }
+.region-bar[data-frame] .region-primary { padding-inline: 14px; font-weight: 600; }
+.cv-options-docked .region-frame-options .region-margins {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 114px), 1fr));
+  gap: 6px;
+}
+.cv-options-docked .region-margins label { display: grid; gap: 3px; color: var(--color-muted); }
+.cv-options-docked .region-frame-options .region-margins input[type="number"] { width: 100%; min-width: 0; }
 .region-frame-handle.left { left: 0; top: 50%; cursor: ew-resize; }
 .region-frame-handle.right { left: 100%; top: 50%; cursor: ew-resize; }
 .region-frame-handle.top { left: 50%; top: 0; cursor: ns-resize; }

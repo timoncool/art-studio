@@ -36,7 +36,7 @@ pub struct AssistantConfig {
     pub external_url: String,
     #[serde(default)]
     pub external_model: String,
-    #[serde(default = "default_openrouter_model")]
+    #[serde(default)]
     pub openrouter_model: String,
 }
 
@@ -44,7 +44,6 @@ fn default_provider() -> String { "local".into() }
 fn default_model_id() -> String { "auto".into() }
 fn default_auto() -> String { "auto".into() }
 fn default_external_url() -> String { "http://127.0.0.1:11434/v1".into() }
-fn default_openrouter_model() -> String { DEFAULT_OPENROUTER_MODEL.into() }
 
 impl Default for AssistantConfig {
     fn default() -> Self {
@@ -55,7 +54,7 @@ impl Default for AssistantConfig {
             runtime_backend: default_auto(),
             external_url: default_external_url(),
             external_model: String::new(),
-            openrouter_model: default_openrouter_model(),
+            openrouter_model: String::new(),
         }
     }
 }

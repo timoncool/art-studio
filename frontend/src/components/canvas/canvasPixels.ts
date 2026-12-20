@@ -40,6 +40,29 @@ export function centeredView(width: number, height: number, areaWidth: number, a
   return { scale, x: (areaWidth - width * scale) / 2, y: (areaHeight - height * scale) / 2 };
 }
 
+/** Keep the frame and all grab targets inside the visible part of the editor.
+ * Only the viewport changes: the document origin stays at the source's top left. */
+export function frameView(
+  doc: { width: number; height: number; frame: CanvasBounds | null },
+  width: number, height: number, current?: CanvasView,
+): CanvasView {
+  const frame = doc.frame ?? { x: 0, y: 0, width: doc.width, height: doc.height };
+  const padding = (size: number) => Math.min(size / 4, current ? 24 : Math.max(36, size * 0.12));
+  const px = padding(width), py = padding(height);
+  const scale = Math.min(current?.scale ?? 1, (width - px * 2) / frame.width, (height - py * 2) / frame.height);
+  const origin = (value: number | undefined, start: number, extent: number, room: number, pad: number) => {
+    const offset = start * scale;
+    const spare = room - extent * scale;
+    if (value === undefined) return spare / 2 - offset;
+    return Math.max(pad - offset, Math.min(value, spare - pad - offset));
+  };
+  return {
+    x: origin(current?.x, frame.x, frame.width, width, px),
+    y: origin(current?.y, frame.y, frame.height, height, py),
+    scale,
+  };
+}
+
 export function zoomAt(view: CanvasView, at: Point, factor: number): CanvasView {
   const scale = Math.max(0.01, Math.min(32, view.scale * factor));
   return { scale, x: at.x - (at.x - view.x) * scale / view.scale, y: at.y - (at.y - view.y) * scale / view.scale };

@@ -503,6 +503,42 @@ describe("a work dropped on a reference slot", () => {
     return outerDrop;
   }
 
+  it("offers Krea reference files individually, never on launch, cancel, or when references are off", async () => {
+    const family = "krea2-turbo";
+    const offers = ["projector", "style"].map(id => ({ family, only: [id] as [string], bytes: 512, name: "Part " + id }));
+    const active: ModelCard = { ...model(family, 2), model_parts: { quant: "Q8_0", missing: [], reference_downloads: offers } };
+    const installs: unknown[] = [];
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/families")) return Response.json({
+        families: [{ id: family, name: "Krea", licence: { url: null, name: null }, access: "open", original_access: null,
+          optional_files: offers.map(item => ({ ...item, id: item.only[0], required: false, presence: "missing" })) }],
+        free_bytes: 2048,
+      });
+      if (String(url).endsWith("/families/install")) {
+        installs.push(JSON.parse(String(init?.body)));
+        return Response.json({ installed: true });
+      }
+      return Response.json({ active: null, components: [] });
+    });
+    const missing = () => section?.problems(active).some(problem => problem.id === "references.components" && problem.blocks);
+    expect(missing()).toBe(true);
+    expect(section?.problems(model(family, 2)).some(problem => problem.id === "references.components")).toBe(false);
+    useReferences.setState({ slots: [slot("off", { enabled: false })] });
+    expect(missing()).toBe(false);
+    await renderReferences(active);
+    const buttons = [...mount.querySelectorAll<HTMLButtonElement>(".cr-refs button")].filter(item => item.textContent?.includes("Part "));
+    expect(buttons).toHaveLength(2);
+    await act(async () => buttons[1].click());
+    const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    expect(dialog().textContent).toContain("Part style");
+    expect(dialog().textContent).not.toContain("Part projector");
+    await act(async () => dialog().querySelectorAll("button")[0].click());
+    expect(installs).toEqual([]);
+    await act(async () => buttons[0].click());
+    await act(async () => dialog().querySelectorAll("button")[1].click());
+    expect(installs).toEqual([{ family, only: ["projector"] }]);
+  });
+
   it("inserts the tag inside the scene, never after the JSON or in an unfinished document", () => {
     const layout = { background: "sky @1", elements: [] };
     const caption = { compositional_deconstruction: layout, custom: "preserve" };

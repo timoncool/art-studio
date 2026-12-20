@@ -1,4 +1,4 @@
-import { touchSections, type Problem, type Section } from "../../sections";
+import { openSection, touchSections, type Problem, type Section } from "../../sections";
 import { useCreate } from "../../createStore";
 import Body from "./Body";
 import { problemList, referencesOf, worded } from "./logic";
@@ -22,8 +22,8 @@ export const section: Section = {
     return count > 0 ? { key: "create.refs.summary", values: { count } } : null;
   },
   changed: () => useReferences.getState().slots.length > 0,
-  problems: (model): Problem[] =>
-    problemList(useReferences.getState().slots, model?.caps.references, useCreate.getState().prompt).map((note) => ({
+  problems: (model): Problem[] => {
+    const problems: Problem[] = problemList(useReferences.getState().slots, model?.caps.references, useCreate.getState().prompt).map((note) => ({
       id: note.id,
       words: { key: note.key, values: note.values },
       blocks: true,
@@ -31,7 +31,15 @@ export const section: Section = {
         words: { key: note.fix.key, values: note.fix.values },
         run: () => note.fix && applyFix(note.fix),
       },
-    })),
+    }));
+    if (enabledCount() && model?.place === "local" && model.caps.references > 0 && model.model_parts?.reference_downloads?.length) {
+      problems.push({
+        id: "references.components", words: { key: "create.parts.forReferences" }, blocks: true,
+        fix: { words: { key: "create.layer.references" }, run: () => openSection("references") },
+      });
+    }
+    return problems;
+  },
   recall: (recipe) => recallRefs(recipe.references, useCreate.getState().models.find((card) => card.id === recipe.model)?.family),
   onModelSwitch: (model) => followModel(model),
   Body,

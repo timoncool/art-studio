@@ -1,16 +1,18 @@
+import { readGenerationModels, type Editor } from "./generationModels";
+import { preferredCloudChoice, rememberCloudChoice } from "./cloudChoices";
+import { CloudCancelled } from "../../lib/cloudTask";
 import { modelLabelById } from "./modelLabel";
 import { create } from "zustand";
 import { art, ArtError, followJob, nextWorkMarkGeneration, type AutoBatch, type MemoryProblem, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work, type WorkSummary } from "../../lib/art";
 import i18n from "../../lib/i18n";
 import { useStore } from "../../store";
-import { sizeAccepted } from "../models/modelsLogic";
 import { contributed, recallSections, switchSections, touchSections, useSections, type Words } from "./sections";
 import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSwitch";
 import { heldStrength, ownsRecipe, REFINE, refineMax, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
 import { NO_SETTINGS, recordedRecipe, settingsPart, type Settings } from "./form/settings";
-import { sizeNow, type Budget } from "./form/size";
+import { accepts, sizeNow, type Budget } from "./form/size";
 import { guidanceOverride } from "./prompt/avoid";
 import { usesSyntax } from "./prompt/faults";
 import { stripComments } from "./prompt/syntax";
@@ -71,7 +73,7 @@ export type PlanLine =
   | { state: "idle" }
   | { state: "asking" }
   /** `otherStart`: the seconds were measured on pictures that started otherwise (loading the model or not) than this one will. */
-  | { state: "ok"; autoBatch?: AutoBatch; nativePlacement?: boolean; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
+  | { state: "ok"; autoBatch?: AutoBatch; nativePlacement?: boolean; modelId?: string; forecast?: { required: number; budget: number; peak?: number }; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
   | { state: "refused"; text: string; refusal: Refusal };
 
 type FormField = "batchSize" | "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop" | "loopbackCount";
@@ -81,6 +83,9 @@ type MarkWrite = { pending: number; settled: number; overlap: boolean; reconcili
 
 type State = {
   models: ModelCard[];
+  cloudCreate: boolean;
+  cloudEdit: boolean;
+  cloudEditors: Editor[];
   loaded: boolean;
   loadError: string | null;
   modelId: string | null;
@@ -140,6 +145,7 @@ type State = {
   modePrompt: string;
   factor: 2 | 4;
   extendAspect: ExtendAspect;
+  extendContext: number;
   sides: Sides;
   marks: Record<string, Marks>;
   lineage: Record<string, Lineage>;
@@ -160,7 +166,7 @@ type State = {
   /** What an action left as it was, in the window's words. */
   notice: Words | null;
   load: () => Promise<void>;
-  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "viewing" | "viewingCompare" | "variation" | "strength" | "notice">>) => void;
+  set: (patch: Partial<Pick<State, "modelId" | "prompt" | "aspect" | "count" | "steps" | "seed" | "negative" | "panelOpen" | "modePrompt" | "factor" | "sides" | "extendContext" | "viewing" | "viewingCompare" | "variation" | "strength" | "notice">>) => void;
   /**
    * Sets a patch that may name another model. Moving to another model keeps the person's intent, gives the new model its own
    * numbers (what was typed for it earlier comes back) and shows one notice with one Undo. `quiet` is for a caller whose recipe
@@ -229,7 +235,7 @@ const whole = (text: string): number | undefined => {
 /** The exact size of an example stays while the model the form moves to accepts it and no proportion was asked for. */
 function keptSize(state: State, patch: Partial<State>): Size | null {
   const next = state.models.find((card) => card.id === patch.modelId);
-  return !("aspect" in patch) && state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size) ? state.exactSize : null;
+  return !("aspect" in patch) && state.exactSize !== null && next !== undefined && accepts(next.size, state.exactSize) ? state.exactSize : null;
 }
 
 const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
@@ -261,12 +267,19 @@ export function currentGridPlan(state: State = useCreate.getState()): Exclude<Gr
   return plan.state !== "idle" && gridOrderOf(state)?.key === planKey ? plan : null;
 }
 
+// A frame uses the visible model controls, not a new prompt's size, batch, or references.
+// A canvas tool may independently select another model: never copy model-specific values across.
+export function extendControls(state: State, model: ModelCard) {
+  if (state.modelId !== model.id) return {};
+  return { ...settingsPart(state, model, useKept.getState().defaults[model.id]), seed: whole(state.seed) };
+}
+
 /** The recipe of the form as it stands, with whatever prompt it has: what a launch sends and what a preset keeps. */
 export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | "seed" | "seedMode" | "batchSize" | "mode" | "aspect" | "budget" | "exactSize" | "steps" | "guidance" | "sampler" | "scheduler" | "raw">, model: ModelCard, size?: { width: number; height: number }): Recipe {
   const { width, height } = size ?? sizeNow(model, state);
   const kept = useKept.getState().defaults[model.id];
   const settings = settingsPart(state, model, kept);
-  const guidance = guidanceOverride(model, state.guidance, kept);
+  const guidance = model.place === "cloud" ? undefined : guidanceOverride(model, state.guidance, kept);
   if (guidance !== undefined) settings.guidance = guidance;
   const negative = model.caps.negative_prompt ? state.negative.trim() || undefined : undefined;
   const base: Recipe = {
@@ -388,6 +401,11 @@ export const useCreate = create<State>((set, get) => {
       set((state) => {
         const queued = { tasks: [view, ...state.tasks.filter(t => t.id !== view.id)], submitting: false };
         if (!followOnStage) return queued;
+        // A new receipt is not a new live frame. Keep the running series on
+        // stage until the queue actually starts the next one.
+        const current = shownOf(state).unit;
+        const replacing = replacementOf(state, current);
+        if (current?.status === "running" || replacing?.units.some(u => u.status === "running")) return queued;
         const followBatch = view.operation === "create" && view.units.length > 1 ? view.id : null;
         return held ? { ...queued, held, followBatch, canvasPinned: false } : { ...queued, followBatch, activeTask: view.id, activeUnit: 0, held: null, canvasPinned: false };
       });
@@ -396,6 +414,10 @@ export const useCreate = create<State>((set, get) => {
       get().acknowledgeLaunch(view.id);
       return true;
     } catch (problem) {
+      if (problem instanceof CloudCancelled) {
+        set({ submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null });
+        return false;
+      }
       set({ submitting: false, submitError: message(problem), submitRefusal: problem instanceof ArtError ? problem.refusal : {}, submitRefusalModel: get().modelId });
       return false;
     }
@@ -443,15 +465,39 @@ export const useCreate = create<State>((set, get) => {
   };
   // Inspecting a gallery recipe must not replace the model's session defaults.
   let inspected: string | null = null;
+  let catalogueRead = 0;
+  let sizeProject = currentProjectVersion();
+  const sizes = new Map<string, Pick<State, "aspect" | "budget" | "exactSize">>();
+  const lastByPlace = new Map<string, string>();
   const switchModel = (before: State, patch: Partial<State>, quiet: boolean) => {
     const kept = useKept.getState();
     const typedBefore = kept.typed;
     if (before.modelId !== null && inspected !== before.modelId) kept.keepTyped(before.modelId, settingsOf(before));
     inspected = null;
-    const next = before.models.find((card) => card.id === patch.modelId);
+    const next = (patch.models ?? before.models).find((card) => card.id === patch.modelId);
     const given = patch.modelId != null ? useKept.getState().typed[patch.modelId] : undefined;
     const budget = budgetFor(next, before.budget);
-    set({ ...(given ?? NO_SETTINGS), budget, ...patch, exactSize: "exactSize" in patch ? (patch.exactSize ?? null) : keptSize(before, patch) });
+    // Pixel presets are not interchangeable with local geometry. Keep each
+    // route's size while switching, but never override an explicit recall.
+    if (sizeProject !== currentProjectVersion()) {
+      sizeProject = currentProjectVersion();
+      sizes.clear();
+      lastByPlace.clear();
+    }
+    const previous = modelOf(before);
+    if (previous) {
+      sizes.set(previous.id, { aspect: before.aspect, budget: before.budget, exactSize: before.exactSize });
+      lastByPlace.set(previous.place, previous.id);
+    }
+    const crossing = next?.place === "cloud" || previous?.place === "cloud" || before.cloudCreate;
+    const remembered = crossing && next ? sizes.get(next.id) : null;
+    const area = remembered && next && (!remembered.exactSize || accepts(next.size, remembered.exactSize))
+      ? remembered : next?.place === "cloud" ? { aspect: "1:1", budget: null,
+        exactSize: { width: next.defaults.width, height: next.defaults.height } }
+      : { budget, exactSize: crossing ? null : keptSize(before, patch) };
+    set({ ...(given ?? NO_SETTINGS), ...area, ...patch,
+      exactSize: "exactSize" in patch ? (patch.exactSize ?? null) : "aspect" in patch ? null : area.exactSize });
+    if (next?.place === "cloud" && useGrid.getState().on) useGrid.getState().setOn(false);
     const sections = switchSections(next);
     if (quiet) return useSwitchNotice.getState().show([], []);
     const now = get();
@@ -467,7 +513,7 @@ export const useCreate = create<State>((set, get) => {
       const edited = get();
       useKept.setState({ typed: typedBefore });
       set({
-        ...wrote, ...settingsOf(before), budget: before.budget, exactSize: before.exactSize, modelId: before.modelId,
+        ...wrote, ...settingsOf(before), aspect: before.aspect, budget: before.budget, exactSize: before.exactSize, modelId: before.modelId,
         prompt: edited.prompt === now.prompt ? before.prompt : edited.prompt,
         negative: edited.negative === now.negative ? before.negative : edited.negative,
       });
@@ -494,7 +540,7 @@ export const useCreate = create<State>((set, get) => {
     return given !== null;
   };
   return {
-    models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, batchSize: 1, steps: "", seed: "", negative: "", exactSize: null,
+    models: [], cloudCreate: false, cloudEdit: false, cloudEditors: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, batchSize: 1, steps: "", seed: "", negative: "", exactSize: null,
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, followBatch: null, canvasPinned: false, restoredWork: null, plan: { state: "idle" }, comparisonBasePlan: null,
@@ -507,7 +553,7 @@ export const useCreate = create<State>((set, get) => {
       }, 1800);
     },
     submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: typeof window !== "undefined" && window.innerWidth >= 1000,
-    desktopSidebars: null, tasksOpen: savedTasksOpen(), groupByTask: false, mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
+    desktopSidebars: null, tasksOpen: savedTasksOpen(), groupByTask: false, mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", extendContext: 384, sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, gallerySource: null, held: null, notice: null,
     queue,
@@ -517,12 +563,13 @@ export const useCreate = create<State>((set, get) => {
       try {
         const kept = await art.addInput(file);
         validate?.();
-        set({ gallerySource: null, start: { input: kept.id, size: { width: kept.width, height: kept.height } }, mode: "refine", modePrompt: "" });
+        set({ gallerySource: null, start: { input: kept.id, size: { width: kept.width, height: kept.height } }, mode: "refine", modePrompt: validate ? shownOf(get()).task?.prompt ?? "" : "" });
       } catch (problem) {
         set({ submitError: message(problem) });
       }
     },
     load: async () => {
+      const request = ++catalogueRead;
       const project = currentProjectVersion();
       const scope = currentProjectId();
       const selection = selectionRevision;
@@ -530,13 +577,24 @@ export const useCreate = create<State>((set, get) => {
       const current = () => project === currentProjectVersion() && selection === selectionRevision && !get().activeTask && !get().viewing;
       const readGeneration = nextWorkMarkGeneration();
       try {
-        const [models, page] = await Promise.all([art.models(), art.works({ limit: 120, project: currentProjectId() ?? undefined })]);
+        const [catalogue, page] = await Promise.all([readGenerationModels(), art.works({ limit: 120, project: currentProjectId() ?? undefined })]);
+        if (request !== catalogueRead) return;
+        const { models } = catalogue;
         if (project !== currentProjectVersion()) return;
-        const usable = models.find((card) => !card.unavailable) ?? models[0];
+        const preferred = sizeProject === project ? lastByPlace.get(catalogue.cloudCreate ? "cloud" : "local") : undefined;
+        const usable = catalogue.cloudCreate ? preferredCloudChoice("create", models, preferred)
+          : models.find(card => card.id === preferred && !card.unavailable) ?? models.find(card => !card.unavailable) ?? models[0];
         const restored = saved && current()
           ? await restoreWork(saved, scope, page.works, current).catch(() => [])
           : [];
         if (project !== currentProjectVersion()) return;
+        if (request !== catalogueRead) return;
+        const was = get();
+        if ((was.modelId && !models.some(c => c.id === was.modelId)
+          && (was.models.some(c => c.id === was.modelId) || catalogue.cloudCreate || was.modelId.startsWith("cloud:")))
+          || (!was.modelId && was.loaded && usable)) {
+          switchModel(was, { ...catalogue, modelId: usable?.id ?? null }, true);
+        }
         const selected = restored.length && current() ? fromWorks(restored)[0] : null;
         const works = selected ? [...page.works, ...restored] : page.works;
         const kept = fromWorks(page.works);
@@ -555,16 +613,24 @@ export const useCreate = create<State>((set, get) => {
             target = tasks.find(t => t.id === selected.id)?.units.find(u => u.work === saved);
           }
           return {
-            models, loaded: true, loadError: null, modelId: state.modelId ?? usable?.id ?? null, tasks,
+            ...catalogue, loaded: true, loadError: null, modelId: state.modelId ?? usable?.id ?? null, tasks,
+            ...(state.modelId == null && usable?.family?.startsWith("cloud:openrouter:") && !state.exactSize
+              ? { exactSize: { width: usable.defaults.width, height: usable.defaults.height } } : {}),
             ...(target && selected ? { activeTask: selected.id, activeUnit: target.index, restoredWork: saved } : {}),
             marks: marksFrom(state.marks, works, readGeneration), lineage: { ...state.lineage, ...lineageOf(works) },
           };
         });
       } catch (problem) {
-        if (project === currentProjectVersion()) set({ loaded: true, loadError: message(problem) });
+        if (request === catalogueRead && project === currentProjectVersion()) set({ loaded: true, loadError: message(problem) });
       }
     },
-    set: (patch) => get().moveTo(patch),
+    set: (patch) => {
+      if (patch.modelId && Object.keys(patch).length === 1 &&
+          get().models.some(card => card.id === patch.modelId && card.place === "cloud" && !card.unavailable)) {
+        rememberCloudChoice("create", patch.modelId);
+      }
+      return get().moveTo(patch);
+    },
     moveTo: (patch, quiet = false) => {
       const before = get();
       if (quiet) useSwitchNotice.getState().dismiss();
@@ -593,10 +659,22 @@ export const useCreate = create<State>((set, get) => {
       }
       if (!options.keepRefusal || get().plan.state !== "refused") set({ plan: { state: "asking" } });
       try {
-        const { plan, memory, recipe: filled, problems, time_source: source, auto_batch: autoBatch } = await (options.selection && !grid.on ? art.plan(recipe, true) : art.plan(recipe));
+        const { plan, memory, weights_layout: placement, peak_estimate_bytes: peak, recipe: filled, problems, time_source: source, auto_batch: autoBatch } = await (options.selection && !grid.on ? art.plan(recipe, true) : art.plan(recipe));
         if (!isCurrent()) return;
         const seconds = plan.seconds == null ? null : plan.seconds * (autoBatch?.batch_count ?? recipe.batch_count ?? recipe.count ?? 1);
-        const line: PlanLine = { state: "ok", ...(autoBatch ? { autoBatch } : {}), ...(memory?.native_placement ? { nativePlacement: true } : {}), fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };
+        // The SDCPP plan reports the full footprint in ram_bytes; vram_bytes
+        // can be capped at the budget when offload is proposed.
+        const budget = memory?.card_budget_bytes;
+        const sdcpp = modelOf(get())?.engine === "sdcpp";
+        // Older servers marked a calibrated peak above budget as offload,
+        // even when the placement plan puts every byte on the GPU.
+        const peakOnly = sdcpp && plan.fit === "with_offload" && !problems.some((problem) => problem.blocks)
+          && budget != null && plan.ram_bytes > 0 && plan.ram_bytes <= budget
+          && placement?.ram_bytes === 0 && placement.disk_bytes === 0 && placement.card_bytes >= plan.ram_bytes;
+        const forecast = budget != null && sdcpp
+          ? { required: plan.ram_bytes, budget, ...(peak != null ? { peak } : {}) }
+          : undefined;
+        const line: PlanLine = { state: "ok", modelId: recipe.model, ...(forecast ? { forecast } : {}), ...(autoBatch ? { autoBatch } : {}), ...(memory?.native_placement ? { nativePlacement: true } : {}), fit: peakOnly ? "fits" : plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };
         set({ plan: line, comparisonBasePlan: { key: JSON.stringify(recipe), line } });
       } catch (problem) {
         if (!isCurrent()) return;
@@ -620,6 +698,8 @@ export const useCreate = create<State>((set, get) => {
         const work = unit?.status === "done" ? unit.work : null;
         const start = state.mode === "refine" ? state.start : null;
         const typed = stripComments(state.modePrompt).trim();
+        const context = Object.values(state.sides).filter(n => n > 0).length === 1
+          ? { extend_context: state.extendContext } : {};
         const sent = (queued: boolean) => {
           if (queued && get().mode === state.mode && get().gallerySource === state.gallerySource) set({ mode: null, modePrompt: "", start: null, gallerySource: null });
           return true;
@@ -641,7 +721,7 @@ export const useCreate = create<State>((set, get) => {
           const base = formRecipe({ ...state, prompt: typed }, model);
           if (state.mode === "extend") {
             const target = extended(size, state.sides);
-            return sent(await queue({ ...base, operation: "extend", source, extend: state.sides, ...target }, target, { ahead }));
+            return sent(await queue({ ...base, operation: "extend", source, extend: state.sides, ...context, ...target }, target, { ahead }));
           }
           if (state.mode === "refine") {
             const repeat = { ...base, operation: "refine" as const, source: { ...source, strength: heldStrength(state.strength, model) / 100 } };
@@ -665,7 +745,9 @@ export const useCreate = create<State>((set, get) => {
           return sent(await queue({ model: model.id, operation: "upscale", source, upscale: { factor: state.factor } }, { width: unit.size.width * state.factor, height: unit.size.height * state.factor }, { ahead }));
         }
         if (state.mode === "extend") {
-          return sent(await queue({ model: model.id, operation: "extend", prompt: words, source, extend: state.sides }, extended(unit.size, state.sides), { ahead }));
+          const target = extended(unit.size, state.sides);
+          return sent(await queue({ model: model.id, operation: "extend", prompt: words, source, extend: state.sides,
+            ...context, ...target, ...extendControls(state, model) }, target, { ahead }));
         }
         const strength = state.mode === "vary"
           ? Math.min(VARIATION_STRENGTH[state.variation === "strong" ? "strong" : "slight"], refineMax(model) / 100)
@@ -756,7 +838,9 @@ export const useCreate = create<State>((set, get) => {
         model = choice;
       }
       const sides = mode === "extend" && unit && model ? sidesFor(unit.size, get().extendAspect, model.size) : state.sides;
-      set({ mode, gallerySource: null, upscaleRestore: null, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
+      set({ mode, gallerySource: null, upscaleRestore: null, modePrompt: mode === "extend"
+        ? (state.prompt.trim() ? state.prompt : shownOf(state).task?.prompt ?? "")
+        : mode === "refine" && picture && !state.start ? shownOf(state).task?.prompt ?? "" : "", sides, start: mode === "refine" ? state.start : null });
     },
     setExtendAspect: (extendAspect) => {
       const state = get();
@@ -892,15 +976,14 @@ export const useCreate = create<State>((set, get) => {
       if (!start && (!owner || !picture)) return { why: "source" };
       if (operation === "extend" && !modelCan(card, operation)) return { why: "mode", model: card.name };
       if (owner && picture && !start) get().select(owner.id, picture.index);
-      if (operation === "refine") take(recalledOfRecipe(recipe, get().models), recipe);
-      else get().moveTo({ modelId: card.id }, true);
+      take(recalledOfRecipe(recipe, get().models), recipe);
       if (start) set({ start, mode: "refine", modePrompt: "" });
       else get().setMode(operation);
       if (get().mode !== operation) return { why: "mode", model: card.name };
       if (operation === "refine") {
         const percent = (recipe.source?.strength ?? REFINE.initial / 100) * 100;
         set({ strength: Math.min(REFINE.max, Math.max(REFINE.min, percent)) });
-      } else if (recipe.extend) set({ sides: recipe.extend });
+      } else if (recipe.extend) set({ sides: recipe.extend, modePrompt: recipe.prompt ?? get().modePrompt, extendContext: recipe.extend_context ?? 384 });
       return null;
     },
     recallUpscale: (restore, read) => {

@@ -322,7 +322,11 @@ it("describes the Create button with the current formula and keeps launch priori
     expect(tooltip()).toBeUndefined();
 
     act(() => useCreate.setState({ plan: { ...fits, otherStart: true } }));
-    expect(estimate()).toBe("~24 s, measured on pictures that started otherwise (with or without loading the model)");
+    expect(estimate()).toBe("~24 s");
+    expect(host.querySelector(".cr-split .cr-duration")?.textContent).toBe("~24 s");
+    expect(host.querySelector(".cr-split .cr-duration")?.getAttribute("title")).toContain("loading");
+    expect(route.hasAttribute("data-compact")).toBe(true);
+    expect(route.querySelector(".warn")).toBeNull();
 
     act(() => useCreate.setState({ plan: { state: "asking" } }));
     expect(estimate()).toBe("Checking…");

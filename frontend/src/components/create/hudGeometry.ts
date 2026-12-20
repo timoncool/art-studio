@@ -1,10 +1,10 @@
-export type PanelId = "tools" | "layers" | "options";
+export type PanelId = "tools" | "layers" | "history" | "options" | "model" | "quality" | "extras";
 export type HudBox = {
   x: number; y: number; w: number; h: number;
   auto?: boolean; docked?: boolean; collapsed?: boolean;
 };
 
-const limits = { tools: [64, 620], options: [360, 460], layers: [420, 720] };
+const limits = { tools: [64, 620], options: [360, 460], layers: [420, 720], history: [420, 520], model: [480, 760], quality: [480, 720], extras: [480, 820] };
 
 export function fitHud(id: PanelId, box: HudBox, minW: number, minH: number, vw: number, vh: number) {
   const [width, height] = limits[id];

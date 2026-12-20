@@ -24,6 +24,13 @@ import { AUTOSAVE_MS, formOf, inProject, useProjects } from "../src/components/p
 import ProjectsPage from "../src/components/projects/ProjectsPage";
 import Hotkeys from "../src/components/shell/Hotkeys";
 
+// assetsStore calls drive() during module evaluation, before service() can
+// install its per-test fetch stub. Never inherit a live Studio download here.
+vi.mock("../src/lib/api", async (original) => {
+  const actual = await original<typeof import("../src/lib/api")>();
+  return { ...actual, api: { ...actual.api, setupStatus: async () => ({ active: null }) } };
+});
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const summary = (id: string, change: Partial<ProjectSummary> = {}): ProjectSummary => ({

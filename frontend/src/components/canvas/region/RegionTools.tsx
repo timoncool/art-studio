@@ -1,3 +1,4 @@
+import PromptVoice from "../../voice/PromptVoice";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Crop, Minus, MousePointer2, Plus, WandSparkles } from "lucide-react";
@@ -6,7 +7,9 @@ import { ApiError, SELECTION_CHANGED } from "../../../lib/api";
 import { art, ArtError, type ModelCard } from "../../../lib/art";
 import { isPaletteOpen, isRecording, pressed, useKeymap, withKey } from "../../../lib/keyStore";
 import { typingIn } from "../../../lib/shortcuts";
-import { useCreate } from "../../create/createStore";
+import ExtendContext from "../../create/ExtendContext";
+import { extendControls, useCreate } from "../../create/createStore";
+import { stripComments } from "../../create/prompt/syntax";
 import { useKept } from "../../create/form/kept";
 import { showInLibrary } from "../../library/libraryNav";
 import { useChanged, SETTINGS_CHANGED } from "../../../lib/mcpBridge";
@@ -17,13 +20,13 @@ import RegionBar from "./RegionBar";
 import ResultStrip from "./ResultStrip";
 import {
   depthPixels, maskPng, operations, regionApi, regionError, requireSize, vision,
-  type AddonProps, type Bounds, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
+  type AddonProps, type Bounds, type Operation, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
 } from "./regionApi";
 import {
   activeLayerMaskSource, hasVisiblePixels, hoverRequests, maskAlpha, maskCoverage, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameFits, frameForAspect, frameSides, fullBounds,
   initialState, insertResult, MAX_BAND, MAX_FRAME_PIXELS, MAX_FRAME_SIDE, moveFrameEdge, operationReason, prepareRun, regionMethod, registeredMask,
   layerMaskName, rememberRun, requireSourceStamp, sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionRequests, watchLayerMask,
-  type Draft, type LayerMaskSource, type RegionHost as Host, type RepeatableRun, type Staged,
+  areaForModel, regionSampling, effectiveOperation, inpaintChoice, type Draft, type LayerMaskSource, type Reason, type RegionHost as Host, type RepeatableRun, type Staged,
 } from "./regionState";
 import { aspectInsets, percentInsets } from "./reframe";
 import "./region.css";
@@ -325,6 +328,8 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
         <input value={words} aria-describedby={wordsHint} aria-invalid={wordsTooLong || undefined}
           aria-label={t("canvasRegion.findWords")} placeholder={t("canvasRegion.findWords")}
           onChange={(event) => setWords(event.currentTarget.value)} />
+        <PromptVoice value={words} onChange={setWords} label={t("canvasRegion.findWords")}
+          fieldKey={JSON.stringify(["find-objects", doc.pid, doc.id, source])} />
         <button type="submit" disabled={!usable || !words.trim() || wordsTooLong}>{t("canvasRegion.find")}</button>
       </form>}
       {status.depth && <form onSubmit={(event) => {
@@ -373,7 +378,10 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
   const { doc } = host;
   const frame = doc.frame ?? fullBounds(doc);
   const extend = frameSides(doc, frame);
-  const drag = useRef<{ id: number; start: Point; margins: typeof extend } | null>(null);
+  const drag = useRef<{ id: number; start: Point; step: Point; margins: typeof extend } | null>(null);
+  const setMargins = (margins: typeof extend) => {
+    host.setFrame(sides.some((key) => margins[key] > 0) ? frameBounds(doc, margins) : null);
+  };
   const [mode, setMode] = useState<FrameMode>("pixels");
   const [percent, setPercent] = useState(emptyPercent);
   const [aspect, setAspect] = useState("");
@@ -402,7 +410,7 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
     const total = side === "left" || side === "right" ? frame.width : frame.height;
     const limit = max - (total - extend[side]);
     if (!Number.isInteger(raw) || raw < 0 || raw > Math.max(0, limit)) return;
-    host.setFrame(frameBounds(doc, { ...extend, [side]: raw }));
+    setMargins({ ...extend, [side]: raw });
   };
   const applyAspect = () => {
     if (!model || !selectedRatio) return;
@@ -415,7 +423,7 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
     }
   };
   return <>
-    {createPortal(<div className="region-options" data-key-area="canvas" data-region-ui>
+    {createPortal(<div className="region-options region-frame-options" data-key-area="canvas" data-region-ui>
       {host.captureComposite && <label>
         {formatText("canvasRegion.format.mode")}
         <select value={mode} onChange={(event) => {
@@ -448,14 +456,19 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
         {invalid && <span role="alert">{formatText("canvasRegion.format.invalid")}</span>}
       </form>}
       <div role="group" aria-label={host.captureComposite ? formatText("canvasRegion.format.pixels") : t("canvasRegion.frame")}
-        className="region-options">
+        className="region-options region-margins">
         {sides.map((side) => <label key={side}>
           {t(`create.side.${side}`)}
           <input type="number" min={0} max={MAX_FRAME_SIDE} value={extend[side] || 0}
             onChange={(event) => setSide(side, event.currentTarget.valueAsNumber)} />
         </label>)}
       </div>
-      <span>{new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.width)} × {new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.height)}</span>
+      {sides.filter(side => extend[side] > 0).length === 1 &&
+        <ExtendContext source={{ width: doc.width, height: doc.height }} sides={extend} />}
+      <output className="region-size">{t("canvasRegion.resultSize", {
+        width: new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.width),
+        height: new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.height),
+      })}</output>
       {aspects.length > 0 && <>
         <select aria-label={t("create.form.aspects")} value={selectedRatio} disabled={!model}
           onChange={(event) => setChosenRatio(event.currentTarget.value)}>
@@ -476,29 +489,51 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
         host.setFrame(null);
       }}>{t("canvasRegion.reset")}</button>
     </div>, slots.options)}
+    {doc.frame && createPortal(<Projected host={host} bounds={fullBounds(doc)} className="region-source-edge" label={t("canvasRegion.sourceEdge")} />, slots.viewport)}
     {createPortal(<Projected host={host} bounds={frame} className="region-frame" label={t("canvasRegion.frame")}>
       {sides.map((side) => <button key={side} type="button" data-region-ui data-key-area="canvas"
         className={`region-frame-handle ${side}`} aria-label={t(`create.side.${side}`)}
+        data-boundary={!extend[side] || undefined}
+        title={t("canvasRegion.dragEdge")}
         onPointerDown={(event) => {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || drag.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.focus({ preventScroll: true });
           event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { id: event.pointerId, start: host.toDocument(event.clientX, event.clientY), margins: extend };
+          const x = event.clientX, y = event.clientY;
+          // Freeze CSS zoom and canvas scale at press. Fit may change while the
+          // pointer is moving, so don't subtract document points from different views.
+          const origin = host.toDocument(x, y);
+          const unit = host.toDocument(x + 1, y + 1);
+          drag.current = {
+            id: event.pointerId, start: { x, y }, margins: extend,
+            step: { x: unit.x - origin.x, y: unit.y - origin.y },
+          };
         }}
         onPointerMove={(event) => {
           if (drag.current?.id !== event.pointerId) return;
-          const point = host.toDocument(event.clientX, event.clientY);
-          const { start, margins } = drag.current;
-          const delta = side === "left" ? start.x - point.x : side === "right" ? point.x - start.x : side === "top" ? start.y - point.y : point.y - start.y;
-          if (delta !== 0) host.setFrame(frameBounds(doc, moveFrameEdge(doc, margins, side, model?.size, { drag: delta })));
+          const { start, margins, step } = drag.current;
+          const dx = (event.clientX - start.x) * step.x;
+          const dy = (event.clientY - start.y) * step.y;
+          const delta = side === "left" ? -dx : side === "right" ? dx : side === "top" ? -dy : dy;
+          const next = moveFrameEdge(doc, margins, side, model?.size, { drag: delta });
+          if (next[side] !== extend[side]) setMargins(next);
         }}
-        onLostPointerCapture={() => { drag.current = null; }}
+        onPointerCancel={(event) => {
+          if (drag.current?.id !== event.pointerId) return;
+          setMargins(drag.current.margins);
+          drag.current = null;
+        }}
+        onLostPointerCapture={(event) => { if (drag.current?.id === event.pointerId) drag.current = null; }}
         onKeyDown={(event) => {
           const outward = { left: "ArrowLeft", right: "ArrowRight", top: "ArrowUp", bottom: "ArrowDown" };
           const inward = { left: "ArrowRight", right: "ArrowLeft", top: "ArrowDown", bottom: "ArrowUp" };
           if (event.key !== outward[side] && event.key !== inward[side]) return;
           event.preventDefault();
           const nudge = event.key === outward[side] ? 1 : -1;
-          host.setFrame(frameBounds(doc, moveFrameEdge(doc, extend, side, model?.size, { nudge })));
+          event.stopPropagation();
+          setMargins(moveFrameEdge(doc, extend, side, model?.size, { nudge }));
         }} />)}
     </Projected>, slots.viewport)}
   </>;
@@ -527,7 +562,7 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   const patch = useRegion((store) => store.patch);
   const read = () => useRegion.getState().documents[docKey] ?? initialState;
   const report = (error: unknown) => patch(docKey, { error });
-  const [models, setModels] = useState<ModelCard[]>([]);
+  const models = state.cards ?? [];
   const [visionStatus, setVisionStatus] = useState<VisionStatus | null>(null);
   const [visionError, setVisionError] = useState<unknown>(null);
   const [objectMask, setObjectMask] = useState<Blob | null>(null);
@@ -544,6 +579,11 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   const [floatingBar, setFloatingBar] = useState(false);
   const docksBar = slots.results.classList.contains("cv-results-docked");
   const barDocked = docksBar && !floatingBar;
+  // Escape the picture's overflow/stacking context, but keep the toolbar
+  // inside the owning viewer's modal focus scope when present.
+  const barMount = barDocked ? slots.results
+    : slots.viewport.closest<HTMLElement>('[aria-modal="true"]') ?? slots.viewport.ownerDocument.body;
+  const barElement = useRef<HTMLDivElement>(null);
   const focusDock = useRef(false);
   function toggleBarDock() {
     focusDock.current = true;
@@ -552,14 +592,9 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   useLayoutEffect(() => {
     if (!focusDock.current) return;
     focusDock.current = false;
-    const mount = barDocked ? slots.results : slots.viewport;
-    mount.querySelector<HTMLButtonElement>("[data-region-dock]")?.focus({ preventScroll: true });
-  }, [barDocked, slots.results, slots.viewport]);
-  const [review, setReview] = useState(false);
-  const [index, setIndex] = useState(0);
-  const [cursor, setCursor] = useState<number | null>(null);
-  const [reviewReady, setReviewReady] = useState(false);
-  const [checking, setChecking] = useState(false);
+    barElement.current?.querySelector<HTMLButtonElement>("[data-region-dock]")?.focus({ preventScroll: true });
+  }, [barMount]);
+  const [choice, setChoice] = useState<{ latest: string; id: string; preview: boolean; modelId?: string } | null>(null);
   const [acting, setActing] = useState(false);
   const [undo, setUndo] = useState<{ doc: Host["doc"]; id: string } | null>(null);
   const insertion = useRef<Insertion | null>(null);
@@ -573,7 +608,7 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   const { doc } = host;
   const activeInput = doc.inputs?.find((input) => input.id === host.activeLayerId);
   const savedRegion = activeInput?.kind === "regionInput" ? activeInput : undefined;
-  const framingComposite = host.tool === "frame" && Boolean(host.captureComposite || savedRegion);
+  const framingComposite = host.tool === "frame";
   const region = host.tool === "frame" ? undefined : savedRegion;
   const registered = !!region && region.x === 0 && region.y === 0 &&
     region.meta.width === doc.width && region.meta.height === doc.height;
@@ -583,31 +618,39 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   const savedInput = currentCoverage?.status === "ready" ? currentCoverage : null;
   const coverageFailed = currentCoverage?.status === "failed" ? currentCoverage : null;
   const coveragePending = !!region?.inputVisible && registered && !tooLarge && !currentCoverage;
-  const words = region ? region.meta.prompt : draft.words;
+  const mainPrompt = useCreate((state) => framingComposite ? state.prompt : "");
+  const words = framingComposite ? stripComments(mainPrompt).trim() : region ? region.meta.prompt : draft.words;
   const selection = region || framingComposite ? null : host.selection;
   const layerMask = selection || region || framingComposite ? null : layerMaskSource;
   const eligibleMaskSource = region || framingComposite ? null : activeLayerMaskSource(host);
   const maskSourceName = layerMask ? layerMaskName(host, layerMask) : undefined;
-  const model = models.find((card) => card.id === (draft.model || createModel));
+  const model = framingComposite
+    ? models.find((card) => card.id === ((draft.frameModel ?? draft.model) || createModel))
+    : inpaintChoice(models, createModel, draft.model);
   const source = doc.sourceWork;
   const frame = host.tool === "frame" ? doc.frame : null;
   const outside = frame !== null && Object.values(frameSides(doc, frame)).some((side) => side !== 0);
   const blank = doc.layers.every((layer) => !layer.visible || layer.opacity === 0);
   const kind = region ? "area" : blank || (selection && emptyMask === selection.mask) ? "empty" :
     layerMask ? "area" : !selection ? "whole" : selection.mask === objectMask ? "object" : "area";
-  const selectedOperation = region && draft.operation === "extend" ? null : draft.operation;
-  const operation = outside || framingComposite ? "extend" : selectedOperation ?? defaultOperation(kind, words, false);
+  const selectedOperation = draft.operation === "extend" ? null : draft.operation;
+  const operation = outside || framingComposite ? "extend"
+    : effectiveOperation(selectedOperation ?? defaultOperation(kind, words, false), model, words);
   const needsSelection = !region && !outside && !framingComposite && !selection && !layerMask && state.requireSelection;
+  const validArea = model ? areaForModel(draft.area, model) : draft.area;
+  useLayoutEffect(() => {
+    if (validArea !== draft.area) patch(docKey, { draft: { ...draft, area: validArea } });
+  }, [draft, validArea, docKey, patch]);
   const area = savedInput?.summary
-    ? { ...draft.area, each_area: draft.area.each_area && savedInput.summary.areas > 1 } : draft.area;
-  const reason = !source ? "sourceMissing" : needsSelection ? "needSelection" :
+    ? { ...validArea, each_area: validArea.each_area && savedInput.summary.areas > 1 } : validArea;
+  const reasonFor = (candidate: Operation): Reason | null => !source ? "sourceMissing" : needsSelection ? "needSelection" :
     framingComposite && !outside ? "frameInvalid" :
     region && (!region.inputVisible || !registered || coverageFailed || (savedInput && !savedInput.summary)) ? "needSelection" :
     !outside && (band(area) > MAX_BAND || (region && tooLarge) ||
       (area.each_area && savedInput?.summary && savedInput.summary.areas > 8)) ? "areaLimit" :
-    operation === "remove" && kind === "whole" ? "needSelection" :
-    region && !words.trim() && operation !== "remove" ? "needPrompt" :
-    operationReason(operation, model, words, outside, frame, visionStatus?.points);
+    candidate === "remove" && kind === "whole" ? "needSelection" :
+    operationReason(candidate, model, words, outside, frame);
+  const reason = reasonFor(operation);
   const busy = state.preparing || state.waiting !== null || acting;
   const smart = source && visionStatus && (visionStatus.points || visionStatus.text || visionStatus.depth) ? visionStatus : null;
   const change = (next: Partial<Draft>) => patch(docKey, { draft: { ...read().draft, ...next } });
@@ -643,10 +686,13 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       action.current?.abort();
     };
   }, []);
+  const focusBarControl = useCallback(() => {
+    (prompt.current ?? barElement.current?.querySelector<HTMLElement>(".region-model"))?.focus();
+  }, []);
   useLayoutEffect(() => {
     if (prompt.current) prompt.current.readOnly = !!region;
-    if (focusBar.current && !draft.collapsed) { prompt.current?.focus(); focusBar.current = false; }
-  }, [draft.collapsed, region]);
+    if (focusBar.current && !draft.collapsed) { focusBarControl(); focusBar.current = false; }
+  }, [draft.collapsed, region, focusBarControl]);
   useLayoutEffect(() => {
     host.setBusy(busy);
     return () => host.setBusy(false);
@@ -661,7 +707,7 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
     const load = () => {
       const mine = ++generation;
       void art.models().then((cards) => {
-        if (mine === generation) setModels(cards);
+        if (mine === generation) patch(docKey, { cards });
       }, (error: unknown) => {
         if (mine === generation) patch(docKey, { error });
       });
@@ -673,6 +719,7 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       generation++;
       window.removeEventListener(SELECTION_CHANGED, load);
       refresh.current = null;
+      patch(docKey, { cards: undefined });
     };
   }, [docKey, patch]);
   useEffect(() => {
@@ -732,47 +779,42 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
     return () => controller.abort();
   }, [docKey, ticket]);
 
-  const loadReview = async (before: number | null) => {
-    const signal = lifetime.current?.signal;
-    if (!source || checking || !signal) return;
-    setChecking(true);
-    try {
-      const page = await regionApi.review(source, before, signal);
-      await Promise.all(page.works.map(async (summary) => {
-        if (summary.parent !== source || summary.id === source) throw new ApiError("result_invalid", "");
-        if (read().staged.some((candidate) => candidate.id === summary.id)) return;
-        const work = await regionApi.work(summary.id);
-        signal.throwIfAborted();
-        if (!work.recipe.review || work.parent?.work !== source) throw new ApiError("result_invalid", "");
-        const size = { width: work.width, height: work.height };
-        useRegion.getState().stage(docKey, { id: work.id, source, status: "to_check", size, bounds: fullBounds(size), run: null, review: work.recipe.review });
-      }));
-      signal.throwIfAborted();
-      setCursor(page.next);
-      setReviewReady(true);
-    } catch (error) {
-      if (!signal.aborted) report(error);
-    } finally {
-      if (!signal.aborted) setChecking(false);
-    }
-  };
-
-  const switchReview = (selected: boolean) => {
-    setReview(selected);
-    setIndex(0);
-    if (selected && !reviewReady) void loadReview(null);
-  };
   const accepted = new Set(doc.layers.map((layer) => layer.meta.regionWork));
-  const items = state.staged.filter((item) => !accepted.has(item.id));
-  const reviewItems = items.filter((item) => item.status === "to_check");
-  const group = review ? reviewItems : items.filter((item) => item.status === "accepted");
-  const currentIndex = Math.min(index, Math.max(0, group.length - 1));
+  // A legacy to_check work contains the source, not an edited image. Never
+  // offer it for display, insertion or deletion as if it were a candidate.
+  const candidates = state.staged.filter(item => item.status === "accepted" && item.source === source && item.id !== source);
+  const latest = candidates.at(-1)?.id;
+  const group = candidates.filter(item => !accepted.has(item.id));
+  const selected = choice?.latest === latest ? choice : null;
+  const chosen = group.findIndex(item => item.id === selected?.id);
+  const currentIndex = chosen >= 0 ? chosen : Math.max(0, group.length - 1);
   const item = group[currentIndex] ?? null;
   const discardUndo = item ? state.discarding[item.id] : undefined;
   const available = item && !discardUndo ? item : null;
-  const selectedForAccept = available?.status === "accepted" ? available : null;
+  const selectedForAccept = available;
+  // A previous model's candidate stays in the results strip, but does not
+  // obscure the source after a switch. It can still be previewed explicitly.
+  const sameModel = available?.run?.kind !== "region" || available.run.options.model === model?.id;
+  const preview = available && !state.waiting && !state.preparing &&
+    (selected ? selected.id === available.id && selected.preview && (available.run?.kind !== "region" || selected.modelId === model?.id)
+      : latest === available.id && sameModel) ? available : null;
+  const choose = (position: number, visible = true) => {
+    const next = group[position];
+    if (next && latest) setChoice({ latest, id: next.id, preview: visible, modelId: model?.id });
+  };
+  // The preview is not a canvas layer. Never let it conceal subsequent edits.
+  useEffect(() => {
+    if (!preview || !latest) return;
+    const viewport = host.viewport;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest("[data-region-ui]")) return;
+      setChoice({ latest, id: preview.id, preview: false });
+    };
+    viewport.addEventListener("pointerdown", dismiss, true);
+    return () => viewport.removeEventListener("pointerdown", dismiss, true);
+  }, [host.viewport, latest, preview]);
   const undoNow = undo?.doc === doc ? undo : null;
-  const showResults = items.length > 0 || review || checking || state.preparing || !!state.waiting
+  const showResults = group.length > 0 || state.preparing || !!state.waiting
     || state.stopping || state.cancelled || state.error != null || !!undoNow;
 
   const launch = async (
@@ -832,8 +874,10 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
     const refineBacked = regionMethod(model.caps) === "img2img";
     const strength = refineBacked ? Math.min(draft.strength, model.caps.max_refine_strength ?? 1) : draft.strength;
     if (outside && frame) {
+      const form = useCreate.getState();
+      const options = { model: model.id, prompt: words, strength, extendContext: form.extendContext, ...extendControls(form, model) };
       void launch(async (signal) => {
-        const run = await prepareRun({ ...host, selection: null }, "extend", { model: model.id, prompt: words, strength },
+        const run = await prepareRun({ ...host, selection: null }, "extend", options,
           area, frame, false, signal);
         const checkFrame = () => {
           const current = live.current;
@@ -860,7 +904,7 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
           if (sourceStamp) requireSourceStamp(sourceStamp, current.readCompositeStamp?.());
         };
         checkRegion();
-        const run = await prepareRun({ ...host, selection: null }, operation, { model: model.id, prompt: words, strength },
+        const run = await prepareRun({ ...host, selection: null }, operation, { model: model.id, prompt: words, strength, ...regionSampling(model, draft) },
           area, null, false, signal, async () => savedInput.mask);
         checkRegion();
         return { ...run, checkComposite: () => { checkRegion(); run.checkComposite?.(); } };
@@ -868,8 +912,8 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       return;
     }
     void launch(async (signal, mask) => {
-      const run = await prepareRun(mask?.host ?? host, operation, { model: model.id, prompt: draft.words, strength },
-        draft.area, null, !read().requireSelection, signal, mask?.read);
+      const run = await prepareRun(mask?.host ?? host, operation, { model: model.id, prompt: draft.words, strength, ...regionSampling(model, draft) },
+        area, null, !read().requireSelection, signal, mask?.read);
       if (mask) return run;
       const checkSelection = () => {
         const current = live.current;
@@ -958,6 +1002,8 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       try {
         const id = await insertResult(host, selectedForAccept, t("canvasRegion.layerName"), hidden, signal, () => live.current);
         signal.throwIfAborted();
+        // Undo must reveal the original, not recreate an identical overlay.
+        choose(currentIndex, false);
         const after = live.current.doc;
         if (after === doc) pending.id = id;
         else {
@@ -1032,12 +1078,12 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       } else if (pressed(event, "canvas-run") && (!typing || target === prompt.current)) {
         run();
       } else if (pressed(event, "canvas-accept") && (target === prompt.current || !target.closest("button,input,select,textarea,[contenteditable]"))) {
-        if (selectedForAccept && !review) accept(false);
-        else if (!review || !item) run();
+        if (selectedForAccept) accept(false);
+        else if (!item) run();
         else return;
       } else if (target === host.viewport && pressed(event, "canvas-bar-focus")) {
         if (draft.collapsed) { focusBar.current = true; change({ collapsed: false }); }
-        else prompt.current?.focus();
+        else focusBarControl();
       } else if (!typing && smart && pressed(event, "tool-select-object")) {
         host.setTool("smart");
       } else if (!typing && pressed(event, "tool-frame")) {
@@ -1056,13 +1102,13 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
 
   const shown = state.waiting?.run.bounds ?? item?.bounds;
   return <>
-    {createPortal(<div className="region-rail" data-key-area="canvas">
-      {smart && <button type="button" className="region-icon" aria-label={t("canvasRegion.smart")}
+    {createPortal(<div className="region-rail" data-key-area="canvas" role="group" aria-label={t("canvasRegion.bar")}>
+      {smart && <button type="button" aria-label={t("canvasRegion.smart")}
         title={withKey(t("canvasRegion.smart"), "tool-select-object")} aria-pressed={host.tool === "smart"}
-        onClick={() => host.setTool("smart")}><WandSparkles size={18} aria-hidden /></button>}
-      <button type="button" className="region-icon" aria-label={t("canvasRegion.frame")}
+        onClick={() => host.setTool("smart")}><WandSparkles size={17} aria-hidden /></button>}
+      <button type="button" aria-label={t("canvasRegion.frame")}
         title={withKey(t("canvasRegion.frame"), "tool-frame")} aria-pressed={host.tool === "frame"}
-        onClick={() => host.setTool("frame")}><Crop size={18} aria-hidden /></button>
+        onClick={() => host.setTool("frame")}><Crop size={17} aria-hidden /></button>
     </div>, slots.rail)}
     {smart && host.tool === "smart" && <SmartSelect key={`${smart.points}:${smart.text}:${smart.depth}`}
       live={live} host={host} status={smart} port={vision} opted={slots}
@@ -1099,39 +1145,40 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       {(savedInput?.summary || selection || maskLayer || layerMask) && <MaskRegionPanel area={area}
         areas={savedInput?.summary?.areas ?? selection?.areas ?? 0}
         change={(area) => change({ area })} useLayer={maskLayer && !selection ? useMaskLayer : null} />}
-      {!showResults && source && (selection || layerMask) && (
-        <button type="button" className="cr-chip cr-small region-open-review" onClick={() => switchReview(true)}>
-          {t("canvasRegion.review")}
-        </button>
-      )}
       {visionError != null && <p className="region-quiet" role="status">{t("canvasRegion.visionUnavailable", { detail: regionError(visionError) })}</p>}
     </>, slots.properties)}
+    {preview && createPortal(
+      <Projected key={preview.id} host={host} bounds={preview.run?.kind === "extend" ? preview.bounds : fullBounds(preview.size)}
+        className="region-candidate" label={t("canvasRegion.resultPreview")}>
+        <img src={art.fileUrl(preview.id)} draggable={false} alt={t("canvasRegion.resultPreview")}
+          onError={() => { choose(currentIndex, false); report(new ApiError("result_invalid", "")); }} />
+      </Projected>, slots.viewport)}
     {(selection || region || savedInput || layerMask || outside || framingComposite || host.tool === "smart" || host.tool === "frame"
       || state.preparing || state.waiting || state.error != null || state.cancelled) && createPortal(<>
       {selection && <MaskOutline host={host} mask={selection.mask} preview={false} />}
       {savedInput?.summary && <MaskOutline host={host} mask={savedInput.png} preview={false} />}
       {shown && <Projected host={host} bounds={shown} className={state.waiting ? "region-result-outline region-working" : "region-result-outline"}
         label={t("canvasRegion.resultBounds")} />}
-      {createPortal(<RegionBar host={host} docked={barDocked} toggleDock={docksBar ? toggleBarDock : null} savedPrompt={!!region} launching={state.preparing || !!state.waiting} points={visionStatus?.points === true} anchor={outside ? frame : savedInput?.summary?.bounds ?? selection?.bounds ?? null}
-        draft={region ? { ...draft, words } : draft}
+      {createPortal(<RegionBar box={barElement} host={host} docked={barDocked} toggleDock={docksBar ? toggleBarDock : null} savedPrompt={!!region} launching={state.preparing || !!state.waiting} reasonFor={reasonFor} anchor={outside ? frame : savedInput?.summary?.bounds ?? selection?.bounds ?? null}
+        draft={region || framingComposite ? { ...draft, words } : draft}
         change={(next) => { if (!region || next.words === undefined) change(next); }}
-        operation={operation} reason={reason} models={models} model={model} outside={outside} run={run}
+        operation={operation} reason={reason} models={models} model={model} createModel={createModel} outside={outside} run={run}
         busy={busy || smartPending || coveragePending} prompt={prompt}
         chooseWhole={needsSelection ? () => patch(docKey, { requireSelection: false }) : null} />,
-        barDocked ? slots.results : slots.viewport)}
+        barMount)}
     </>, slots.viewport)}
     {showResults && createPortal(<ResultStrip
-      review={review} setReview={switchReview} reviewCount={reviewItems.length} count={group.length} index={currentIndex} item={item}
-      navigate={setIndex} busy={busy} preparing={state.preparing} waiting={!!state.waiting} stopping={state.stopping}
-      progress={state.progress} cancelled={state.cancelled} error={state.error} checking={checking}
-      readMore={review && cursor !== null ? () => { void loadReview(cursor); } : null} stop={stop}
+      count={group.length} index={currentIndex} item={item}
+      previewing={!!preview} togglePreview={() => choose(currentIndex, !preview)}
+      navigate={choose} busy={busy} preparing={state.preparing} waiting={!!state.waiting} stopping={state.stopping}
+      progress={state.progress} cancelled={state.cancelled} error={state.error} stop={stop}
       move={state.waiting?.ticket.task && state.progress?.type === "queued" ? () => {
         const id = read().waiting?.ticket.task;
         if (id) void art.taskMove(id, "top").catch(report);
       } : null}
       accept={selectedForAccept ? accept : null} discard={available ? discard : null}
       undoDiscard={discardUndo ? () => { discardUndo(); } : null} undoAccept={undoNow ? undoAccept : null}
-      toLibrary={item && !review && !discardUndo ? () => showInLibrary(item.id) : null}
+      toLibrary={item && !discardUndo ? () => showInLibrary(item.id) : null}
       retry={available ? () => retry(available.run, available) : null}
       retryLast={state.last ? () => retry(state.last) : null}
     />, slots.results)}

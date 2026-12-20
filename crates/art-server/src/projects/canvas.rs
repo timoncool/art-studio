@@ -245,23 +245,43 @@ impl Projects {
             },
             (None, None) => None,
         };
-        if let Some((pid, project)) = &target {
-            if let Some((id, head)) = source_document(project, work_id)? {
-                return Ok(version(pid, &id, &head, project.revision));
+        if let Some((pid, project)) = target {
+            if let Some((id, head)) = source_document(&project, work_id)? {
+                return Ok(version(&pid, &id, &head, project.revision));
             }
-        } else {
-            let mut entries = self.scan()?;
-            entries.sort_by(|left, right| entry_id(left).cmp(entry_id(right)));
-            for entry in entries {
-                if let Entry::Open(pid, project) = entry {
-                    if let Some((id, head)) = source_document(&project, work_id)? {
-                        return Ok(version(&pid, &id, &head, project.revision));
-                    }
+            let prepared = prepare_work(library, work_id)?;
+            return self.canvas_insert(Some((pid, project)), Some(work_id.to_owned()), &prepared);
+        }
+
+        // Keep discovery, insertion and publication under the same project lock.
+        // Legacy documents stay in place. Only a marked store accepts unrelated works.
+        let mut stores = Vec::new();
+        let mut entries = self.scan()?;
+        entries.sort_by(|left, right| entry_id(left).cmp(entry_id(right)));
+        for entry in entries {
+            if let Entry::Open(pid, project) = entry {
+                if let Some((id, head)) = source_document(&project, work_id)? {
+                    return Ok(version(&pid, &id, &head, project.revision));
+                }
+                if project.canvas_storage == Some(true) && project.is_canvas_storage() {
+                    stores.push((project.created_at, pid));
                 }
             }
         }
         let prepared = prepare_work(library, work_id)?;
-        self.canvas_insert(target, Some(work_id.to_owned()), prepared)
+        stores.sort_unstable();
+        for (_, pid) in stores.into_iter().rev() {
+            let project = self.load(&pid)?;
+            match self.canvas_insert(Some((pid, project)), Some(work_id.to_owned()), &prepared) {
+                // The budget check precedes publication. Never roll over on a
+                // revision conflict, damaged media or another I/O error.
+                Err(DocumentError::Limit(detail)) if matches!(detail.as_str(),
+                    "project canvas index" | "project canvas media count" | "project canvas media bytes"
+                ) => continue,
+                outcome => return outcome,
+            }
+        }
+        self.canvas_insert(None, Some(work_id.to_owned()), &prepared)
     }
 
     pub(crate) fn canvas_open_work_in_new_project(&self, library: &Library, work_id: &str) -> Result<CanvasVersion, DocumentError> {
@@ -270,7 +290,7 @@ impl Projects {
         library.get(work_id).map_err(ProjectError::Works)?;
         let prepared = prepare_work(library, work_id)?;
         // The work remains in the canvas links, but ordinary open must not resolve to this copy.
-        self.canvas_insert(None, None, prepared)
+        self.canvas_insert(None, None, &prepared)
     }
 
     pub(crate) fn canvas_open_ora(&self, pid: Option<&str>, bytes: &[u8]) -> Result<CanvasVersion, DocumentError> {
@@ -285,7 +305,7 @@ impl Projects {
         })?;
         let _guard = self.guard();
         let target = pid.map(|pid| self.load(pid).map(|project| (pid.to_owned(), project))).transpose()?;
-        self.canvas_insert(target, None, prepared)
+        self.canvas_insert(target, None, &prepared)
     }
 
     pub(crate) fn canvas_open_blank(
@@ -316,21 +336,23 @@ impl Projects {
         })?;
         let _guard = self.guard();
         let target = pid.map(|pid| self.load(pid).map(|project| (pid.to_owned(), project))).transpose()?;
-        self.canvas_insert(target, None, prepared)
+        self.canvas_insert(target, None, &prepared)
     }
 
     fn canvas_insert(
         &self,
         target: Option<(String, Project)>,
         source: Option<String>,
-        prepared: Prepared,
+        prepared: &Prepared,
     ) -> Result<CanvasVersion, DocumentError> {
+        // New standalone ORA, blank and forced-copy projects have no source.
+        let loose_work = source.is_some();
         let id = new_id();
         let stage = |dir: &Path, project: &mut Project| {
             if project.canvas.contains_key(&id) {
                 return Err(DocumentError::Storage(id.clone()));
             }
-            let history = CanvasHistory::new(source, &prepared, now());
+            let history = CanvasHistory::new(source, prepared, now());
             let head = history.head.clone();
             project.canvas.insert(id.clone(), history);
             check_canvas_budget(dir, project, &prepared.media_sizes())?;
@@ -342,11 +364,12 @@ impl Projects {
                 self.check_write_revision(&pid)?;
                 let dir = self.dir_of(&pid)?;
                 let head = stage(&dir, &mut project)?;
-                self.publish_canvas(&dir, &prepared, || self.write_revised(&pid, &mut project))?;
+                self.publish_canvas(&dir, prepared, || self.write_revised(&pid, &mut project))?;
                 Ok(version(&pid, &id, &head, project.revision))
             }
             None => {
                 let (shown, head) = self.create_locked(None, |dir, project| {
+                    project.canvas_storage = Some(loose_work);
                     let head = stage(dir, project)?;
                     prepared.publish(dir, &mut Vec::new())?;
                     Ok::<_, DocumentError>(head)

@@ -130,7 +130,7 @@ export async function lassoSelection(points: readonly Point[], width: number, he
   return measureMask(context, false, firstRow, pastLastRow);
 }
 
-export async function selectionMask(blob: Blob, width: number, height: number, invert = false): Promise<CanvasSelection | null> {
+async function readMask(blob: Blob, width: number, height: number) {
   const bitmap = await createImageBitmap(blob, { colorSpaceConversion: "none" });
   let context: CanvasRenderingContext2D;
   try {
@@ -142,7 +142,39 @@ export async function selectionMask(blob: Blob, width: number, height: number, i
   } finally {
     bitmap.close();
   }
-  return measureMask(context, invert);
+  return { context };
+}
+
+export async function selectionMask(blob: Blob, width: number, height: number, invert = false): Promise<CanvasSelection | null> {
+  return measureMask((await readMask(blob, width, height)).context, invert);
+}
+
+export type MaskStroke = { points: Point[]; size: number; subtract: boolean };
+
+/** Single taps paint a disk. Canvas clips segments crossing a document edge. */
+export function maskSegment(ctx: CanvasRenderingContext2D, start: Point, end: Point, size: number) {
+  ctx.beginPath();
+  if (start.x === end.x && start.y === end.y) {
+    ctx.arc(start.x, start.y, size / 2, 0, 2 * Math.PI);
+    ctx.fill();
+  } else {
+    ctx.lineCap = "round";
+    ctx.lineWidth = size;
+    ctx.moveTo(start.x, start.y);
+    ctx.lineTo(end.x, end.y);
+    ctx.stroke();
+  }
+}
+
+/** Operate on the original grayscale coverage, not the tinted display overlay. */
+export async function brushSelection(selection: CanvasSelection | null, { width, height }: ImageSize,
+  { points, size, subtract }: MaskStroke): Promise<CanvasSelection | null> {
+  if (!points.length || !points.every(finitePoint) || !Number.isFinite(size) || size <= 0 ||
+    (!selection && subtract)) return selection;
+  const ctx = selection ? (await readMask(selection.mask, width, height)).context : blackMask(width, height);
+  ctx.fillStyle = ctx.strokeStyle = subtract ? "#000000" : "#ffffff";
+  points.forEach((point, i) => maskSegment(ctx, points[i ? i - 1 : i], point, size));
+  return measureMask(ctx, false);
 }
 
 type Span = { left: number; right: number; component: Span | null };

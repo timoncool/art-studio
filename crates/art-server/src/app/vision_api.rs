@@ -128,6 +128,7 @@ pub(super) async fn status(State(state): State<AppState>) -> Response {
 fn device_status(state: &AppState, device: impl Serialize) -> Response {
     let mut body = json!(state.vision.status());
     body["device"] = json!(device);
+    body["device"]["models"] = json!(state.vision.selection_models());
     body["preview"] = body["points"].clone();
     Json(body).into_response()
 }
@@ -145,6 +146,36 @@ pub(super) async fn device(
         Ok(Ok(device)) => device_status(&state, device),
         Ok(Err(error)) => failed(error),
         Err(_) => failed(VisionError::failed("device settings task")),
+    }
+}
+
+// This endpoint transfers two PNGs, not a pair of library ids. Limit the body
+// before parsing and keep JSON/base64/PNG processing off the async executor.
+pub(super) async fn erase(State(state): State<AppState>, request: axum::extract::Request) -> Response {
+    use axum::http::header;
+    use crate::vision::erase::{erase_png, MAX_BODY_BYTES};
+
+    let json = request.headers().get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next()).is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"));
+    if !json {
+        return failed(VisionError::invalid("application/json"));
+    }
+    let Ok(body) = axum::body::to_bytes(request.into_body(), MAX_BODY_BYTES).await else {
+        return refuse(StatusCode::PAYLOAD_TOO_LARGE, "vision_invalid", t!("vision-body-too-large", limit = (MAX_BODY_BYTES / 1024).to_string()));
+    };
+    let Ok(permit) = state.vision.admission.clone().try_acquire_owned() else {
+        return failed(VisionError::busy());
+    };
+    let result = tokio::task::spawn_blocking(carry(move || {
+        let _permit = permit;
+        erase_png(&state.models_root, &state.vision_device, &body).map(|answer| {
+            ([(header::CACHE_CONTROL, "no-store")], Json(answer)).into_response()
+        })
+    })).await;
+    match result {
+        Ok(Ok(response)) => response,
+        Ok(Err(error)) => failed(error),
+        Err(_) => failed(VisionError::failed("MI-GAN worker")),
     }
 }
 

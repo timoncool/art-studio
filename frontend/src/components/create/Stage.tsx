@@ -1,10 +1,10 @@
 import BatchPreview from "./BatchPreview";
 import { thumbLayout } from "./thumbLayout";
-import LiveFrame from "./LiveFrame";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import LiveFrame, { type PreviewPainted } from "./LiveFrame";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { api, SELECTION_CHANGED } from "../../lib/api";
 import { useTranslation } from "react-i18next";
-import { Maximize, Star, ArchiveX, Undo2, Download, Check, Image as ImageIcon, ImagePlus, TriangleAlert } from "lucide-react";
+import { Maximize, Star, Download, Image as ImageIcon, ImagePlus, TriangleAlert } from "lucide-react";
 import { art, type MemoryExit, type Refusal, type Size } from "../../lib/art";
 import { MEMORY_CONSENT, readPrivacy, setConsent } from "../../lib/consents";
 import ConfirmDialog from "../ConfirmDialog";
@@ -16,6 +16,8 @@ import { exitTime, exitWords, whereWords } from "./memoryExits";
 import { againOf, runMemoryExit, type Again } from "./useMemoryExit";
 import ExtendFrame from "./ExtendFrame";
 import { replacementOf, useCreate, type TaskView, type UnitView } from "./createStore";
+import PictureTools from "./PictureTools";
+import { dragSnapshot, endSnapshotDrag } from "../assistant/imageDrag";
 import { contextOf, dragWork } from "./feedDrag";
 import { referencesReady, useFeed } from "./feedStore";
 import { loadingSpeed, progressLine, startOnStage } from "./launch";
@@ -185,11 +187,13 @@ function PreviewComparison({ jobId, frame, onClose }: { jobId: string; frame: nu
     live={{ onBase: (id) => choose(id, setBase), unavailable }} onOther={(id) => choose(id, setOther)} />;
 }
 
-function RunningPreview({ jobId, frame }: { jobId: string; frame: number }) {
+function RunningPreview({ jobId, frame, frozen, onPainted }: {
+  jobId: string; frame: number; frozen: boolean; onPainted: PreviewPainted;
+}) {
   const { t } = useTranslation();
   const [comparing, setComparing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const canCompare = frame > 1;
+  const canCompare = !frozen && frame > 1;
   useEffect(() => {
     const hero = trigger.current?.closest<HTMLElement>(".cr-hero");
     if (!hero || !canCompare || comparing) return;
@@ -202,10 +206,10 @@ function RunningPreview({ jobId, frame }: { jobId: string; frame: number }) {
   }, [canCompare, comparing]);
   return (
     <>
-      <LiveFrame className="cr-frame" jobId={jobId} frame={frame} />
+      <LiveFrame className="cr-frame" jobId={jobId} frame={frame} frozen={frozen} onPainted={onPainted} />
       {canCompare && <button ref={trigger} type="button" className="cr-chip cr-frame-compare absolute right-4 top-4" aria-haspopup="dialog" aria-expanded={comparing}
         tabIndex={comparing ? -1 : undefined} onClick={() => setComparing(true)}>{t("viewer.compare.steps")}</button>}
-      {comparing && <PreviewComparison jobId={jobId} frame={frame} onClose={() => {
+      {comparing && !frozen && <PreviewComparison jobId={jobId} frame={frame} onClose={() => {
         setComparing(false);
         trigger.current?.focus();
       }} />}
@@ -213,26 +217,7 @@ function RunningPreview({ jobId, frame }: { jobId: string; frame: number }) {
   );
 }
 
-function PictureTools({ id }: { id: string }) {
-  const { t } = useTranslation();
-  const marks = useCreate(s => s.marks[id]);
-  const mark = useCreate(s => s.mark);
-  const labels = { favorite: t("libraryReview.favorite"), disliked: t(marks?.disliked ? "libraryReview.restore" : "libraryReview.disliked"), kept: t("libraryReview.kept") };
-  return <div className="cr-hover-tools">
-    <button type="button" className="cr-icon" onClick={() => void useFeed.getState().saveWorks([id])}
-      title={t("create.cell.download")} aria-label={t("create.cell.download")}><Download size={17} /></button>
-    <div className="cr-ratings">
-      {(["disliked", "kept", "favorite"] as const).map(kind => {
-        const Icon = { favorite: Star, kept: Check, disliked: marks?.disliked ? Undo2 : ArchiveX }[kind];
-        return <button type="button" key={kind} className={`cr-icon ${kind === "favorite" ? "cr-like" : kind === "kept" ? "cr-keep" : "cr-dislike"}`}
-          title={labels[kind]} aria-label={labels[kind]} aria-pressed={!!marks?.[kind]}
-          onClick={() => void mark(id, kind)}><Icon size={17} /></button>;
-      })}
-    </div>
-  </div>;
-}
-
-function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView | null; previous: { work: string; size: Size } | null }) {
+function Hero({ task, unit, previous, covered }: { covered: boolean; task: TaskView | null; unit: UnitView | null; previous: { work: string; size: Size } | null }) {
   const { t, i18n } = useTranslation();
   const set = useCreate((s) => s.set);
   const enqueue = useCreate((s) => s.enqueue);
@@ -246,15 +231,32 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const following = useCreate((s) => s.followBatch === task?.id);
   // Following a GPU group shows its first result, not its last thumbnail.
   const previousGroup = activity && task?.units[activity.index - (activity.batchSize ?? 1)]?.work;
-  const backdrop = busy && activity?.status === "running"
+  // The uploaded composite includes text, paint and transforms absent from the
+  // gallery file. Use the accepted task's source, never the mutable editor.
+  const runningTask = replacement ?? task;
+  const input = busy && runningTask?.operation === "refine" ? runningTask.recipe?.source?.input : undefined;
+  const backdrop = !input && busy && activity?.status === "running"
     ? (replacement ? unit?.work : following ? previousGroup ?? task?.units.slice(0, activity.index).filter(u => u.work).at(-1)?.work : null)
     : null;
   const now = useNow(busy);
   const alternative = activity?.refusal.alternative;
   const again = activity?.status === "error" ? againOf(replacement ?? task, activity) : null;
-  const finished = unit?.status === "done" && activity?.status !== "running" ? unit.work : null;
+  const finished = unit?.status === "done" && activity?.status !== "running" && !input ? unit.work : null;
   const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const runningTask = replacement ?? task;
+  // Keep the already painted buffers, not the job stream or a copy of its RGB
+  // data, between a terminal event and the matching full-size image decode.
+  const [painted, setPainted] = useState<{ job: string; slots: Set<number> } | null>(null);
+  const onPainted = useCallback<PreviewPainted>((job, slot) => {
+    setPainted(old => old?.job === job && old.slots.has(slot) ? old :
+      { job, slots: new Set(old?.job === job ? old.slots : []).add(slot) });
+  }, []);
+  const hold = !!(painted && finished && !start && activity === unit && unit?.jobId === painted.job &&
+    painted.slots.has(unit.batchIndex ?? 0));
+  if (painted && !hold && (start || activity?.status !== "running" || activity.jobId !== painted.job)) setPainted(null);
+  const reveal = async (image: HTMLImageElement) => {
+    try { await image.decode?.(); } catch { if (!image.naturalWidth) return; }
+    if (image.isConnected) setPainted(old => old === painted ? null : old);
+  };
   const previewCapable = useCreate((s) => s.models.find((card) => card.id === runningTask?.model)?.caps?.preview === true);
   const [previewOff, setPreviewOff] = useState(false);
   useEffect(() => {
@@ -284,33 +286,45 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
     else useCreate.setState({ submitError: t("create.launch.notPicture") });
   };
   if (start) {
+    const read = async () => {
+      const response = await fetch(art.inputUrl(start.input));
+      if (!response.ok) throw new Error(t("create.launch.notPicture"));
+      return response.blob();
+    };
     return (
       <div className="cr-hero" onDragOver={over} onDrop={drop}>
-        <img key={start.input} className="cr-picture" src={art.inputUrl(start.input)} alt={t("create.launch.startPicture")} />
+        <img key={start.input} className="cr-picture" src={art.inputUrl(start.input)} draggable onDragEnd={endSnapshotDrag}
+          onDragStart={event => dragSnapshot(event, read)} alt={t("create.launch.startPicture")} />
       </div>
     );
   }
   return (
     <div className={unit ? "cr-hero" : "cr-hero cr-hero-empty"} onDragOver={over} onDrop={drop}>
       {!unit && <Empty />}
-      {activity && busy && !finished && (
+      {activity && ((busy && !finished) || hold) && (
         <>
+          {input && <img key={input} className="cr-preview-backdrop" fetchPriority="high"
+            src={art.inputUrl(input)} alt={t("create.launch.startPicture")} />}
           {backdrop && <img className="cr-preview-backdrop" src={art.fileUrl(backdrop)} alt="" />}
-          {!backdrop && activity.frame === 0 && <span className="cr-preview-pending" aria-hidden="true"><span>···</span></span>}
+          {!input && !backdrop && activity.frame === 0 && <span className="cr-preview-pending" aria-hidden="true"><span>···</span></span>}
           {activity.frame > 0 && activity.jobId && (activity.batchSize && activity.batchSize > 1 && runningTask
             ? <BatchPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} size={activity.batchSize}
+                onPainted={onPainted} finalIndex={hold ? activity.batchIndex ?? 0 : undefined}
                 onSelect={at => useCreate.getState().select(runningTask.id, activity.index - (activity.batchIndex ?? 0) + at)} />
-            : activity.status === "running" ? <RunningPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} />
+            : activity.status === "running" || hold ? <RunningPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame}
+                frozen={hold} onPainted={onPainted} />
             : <LiveFrame key={activity.jobId} className="cr-frame" jobId={activity.jobId} frame={activity.frame} />)}
         </>
       )}
       {finished && (
-        <button key={finished} type="button" className="cr-picture-open" title={t("viewer.open")} aria-label={t("viewer.open")} disabled={!!mode} onClick={() => set({ viewing: finished })} onContextMenu={(event) => contextOf(event, finished)}>
-          <img className="cr-picture" src={art.fileUrl(finished)} alt={task?.prompt ?? ""} draggable onDragStart={(event) => dragWork(event, finished)} />
-          <span className="cr-zoom-hint"><Maximize size={17} /></span>
+        <button key={finished} type="button" className="cr-picture-open" inert={covered} title={t("viewer.open")} aria-label={t("viewer.open")} disabled={!!mode && mode !== "refine"} onClick={() => set({ viewing: finished })} onContextMenu={(event) => contextOf(event, finished)}>
+          <img className="cr-picture" fetchPriority="high" src={art.fileUrl(finished)}
+            style={{ animation: "none", visibility: hold ? "hidden" : undefined }}
+            onLoad={hold ? event => { void reveal(event.currentTarget); } : undefined} alt={task?.prompt ?? ""} draggable onDragStart={(event) => dragWork(event, finished)} />
+          {!covered && <span className="cr-zoom-hint"><Maximize size={17} /></span>}
         </button>
       )}
-      {finished && !mode && <PictureTools id={finished} />}
+      {finished && !covered && !mode && <PictureTools id={finished} />}
       {finished && unit && mode === "extend" && <ExtendFrame source={original?.size ?? unit.size}
         src={original?.source.input ? art.inputUrl(original.source.input) : art.fileUrl(original?.source.work ?? finished)}
         preview={original?.sides ? { sides: original.sides, url: art.fileUrl(finished) } : undefined} />}
@@ -451,7 +465,7 @@ export default function Stage({ task, unit, overlay }: { task: TaskView | null; 
   return (
     <>
       <div className="cr-stage" style={room}>
-        <Hero task={task} unit={unit} previous={previous} />
+        <Hero covered={!!overlay} task={task} unit={unit} previous={previous} />
         {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} ratio={ratio} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
         {overlay}
       </div>

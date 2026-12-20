@@ -6,6 +6,18 @@ use super::{get, nothing, send, Tool};
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
+            name: "cloud_models",
+            description: "Local OpenRouter image model forms, including supported fields and display-only reasons. Does not contact the provider.",
+            schema: nothing,
+            call: |_| get("/cloud/models".into()),
+        },
+        Tool {
+            name: "cloud_models_refresh",
+            description: "Refresh the local OpenRouter image catalog, capabilities and pricing. Reads the provider catalog; no generation or purchase.",
+            schema: nothing,
+            call: |_| send(Method::POST, "/cloud/models/refresh".into(), json!({})),
+        },
+        Tool {
             name: "cloud_estimates",
             description: "Read local cloud catalog estimates for one text-to-image output at default settings. Decimal microUSD strings or null for unknown prices. No provider requests or consent.",
             schema: nothing,

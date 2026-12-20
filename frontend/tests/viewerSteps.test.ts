@@ -364,7 +364,8 @@ describe("comparing intermediate frames on Stage", () => {
     clickViewer("Zoom in");
     expect(viewer.querySelector(".lx-pct")?.textContent).toBe("120%");
     clickViewer("Compare two pictures");
-    expect(viewer.querySelectorAll(".lx-cmp select")).toHaveLength(1);
+    expect(viewer.querySelectorAll(".lx-pair-trigger")).toHaveLength(1);
+    expect(viewer.querySelector(".lx-cmp select")).toBeNull();
     expect([...viewer.querySelectorAll(".lx-cmp-frame img")].map((image) => image.getAttribute("src")))
       .toEqual([art.fileUrl(base.id), art.fileUrl(other.id)]);
     clickViewer("Close the comparison");
@@ -426,6 +427,11 @@ describe("comparing intermediate frames on Stage", () => {
     job = "next-job";
     readList = () => Response.json({ error: "no_preview", detail: job }, { status: 404 });
     await act(async () => { await useCreate.getState().enqueue({ model: plain.id }); });
+    // Enqueuing alone must leave the running comparison in place. Only
+    // explicitly following the new job should drop the outstanding request.
+    expect(useCreate.getState().activeTask).toBe("live-job");
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    act(() => useCreate.getState().select(job));
     await progress(1, [1]);
     expect(trigger()).toBeNull();
     await progress(2, [1, 2]);

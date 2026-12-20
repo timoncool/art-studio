@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, FolderDown, RefreshCw } from "lucide-react";
+import ComponentActions from "./ComponentActions";
+import { useGeneratorFiles } from "./hardwareComponents";
 import { api, SELECTION_CHANGED, slot, SetupError, type EngineSettings, type SetupComponent } from "../../lib/api";
 import { SETTINGS_CHANGED, useChanged } from "../../lib/mcpBridge";
 import { useSetupStatus } from "../../lib/useSetupStatus";
@@ -8,14 +9,13 @@ import { useDownloadErrorText, useGpuReasonText } from "../../lib/setupText";
 import { fmtBytes } from "../../lib/format";
 import GpuNotice from "../GpuNotice";
 import DownloadProgress from "../DownloadProgress";
-import RemoveComponent from "../RemoveComponent";
 import ModelsFolder from "../ModelsFolder";
 import DownloadConfirm from "../DownloadConfirm";
 import Hint from "../Hint";
 import VisionDevice from "./VisionDevice";
 import { takenFromLabel } from "../../lib/programs";
 
-// Models and components in settings: the list from /setup/status with download / resume buttons and progress.
+// Runtime and shared components only. Generator weights are managed from the model catalogue.
 
 export default function ModelsSection() {
   const { t } = useTranslation();
@@ -26,6 +26,9 @@ export default function ModelsSection() {
   const [asking, setAsking] = useState<string[] | null>(null);
   const loadSettings = () => api.engineSettings().then(setSettings).catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   const { status, error: statusErr, refresh: refreshStatus, adopt, downloading } = useSetupStatus(() => { void loadSettings(); });
+  const { ids: generators, retry } = useGeneratorFiles(status?.components);
+  const allowed = (id: string) => !!generators && !generators.has(id)
+    && !!status?.components.some((item) => item.id === id && item.delivery === "download");
   const prog = downloading ? status?.active ?? null : null;
   const partPct = (id: string) => {
     const p = prog?.parts.find((x) => x.id === id);
@@ -33,40 +36,26 @@ export default function ModelsSection() {
   };
   useEffect(() => { void loadSettings(); }, []);
   const setupErr = (e: unknown) => setErr(e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : e instanceof Error ? e.message : String(e));
-  const dl = (ids: string[]) => { if (!downloading) setAsking(ids); };
+  const dl = (ids: string[]) => { if (!downloading && ids.length && ids.every(allowed)) setAsking(ids); };
   const startDownload = async (ids: string[]) => {
     setAsking(null);
+    if (downloading || !ids.length || !ids.every(allowed)) return;
     setErr(null);
     try { await api.setupDownload(ids); await refreshStatus(); } catch (e) { setupErr(e); }
   };
-  const confirmDownload = () => asking && status
+  const confirmDownload = () => asking && status && asking.every(allowed)
     ? <DownloadConfirm ids={asking} status={status} onConfirm={() => startDownload(asking)} onCancel={() => setAsking(null)} />
     : null;
   const pause = () => { api.setupCancel().then(() => refreshStatus()).catch(setupErr); };
   useChanged(SETTINGS_CHANGED, () => { void loadSettings(); refreshStatus().catch(setupErr); });
   useChanged(SELECTION_CHANGED, () => { void loadSettings(); refreshStatus().catch(setupErr); });
-  const browseId = async (id: string) => {
-    if (prog) return;
-    try {
-      const r = await api.setupBrowse(id);
-      if (r.picked) adopt(r.status);
-      if (r.errors.length > 0) setErr(`${t("downloads.importErrors")} · ${r.errors.join("; ")}`);
-    } catch (e) { setupErr(e); }
-  };
-  const browseBtn = (id: string) => (
-    <button onClick={() => browseId(id)} disabled={!!prog} title={t("settings.browseFolder")}
-      className="shrink-0 inline-flex items-center justify-center min-h-6 min-w-6 px-1.5 py-1 rounded-md border border-[var(--color-border)] text-[var(--color-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-text)] disabled:opacity-40">
-      <FolderDown size={12} />
-    </button>
-  );
-
   if (!status) return <>
     <div className="mono text-[11px] text-[var(--color-muted)] break-words">{statusErr ?? "…"}</div>
     {statusErr != null && <VisionDevice />}
   </>;
 
   const rowView = (c: SetupComponent) => {
-    if (c.delivery === "external") return null;
+    if (c.delivery === "external" || !generators || generators.has(c.id)) return null;
     const pct = partPct(c.id);
     const active = pct != null;
     return (
@@ -83,16 +72,8 @@ export default function ModelsSection() {
             <div className="mono text-[10px] text-[var(--color-muted)] text-right mt-0.5">{Math.round(pct ?? 0)}%</div>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <RemoveComponent c={c} disabled={!!prog} onDone={(s) => { adopt(s); void loadSettings(); }} onError={setErr} />
-            {browseBtn(c.id)}
-            {c.fitsVram === false && !c.installed
-              ? <span className="text-[11px] text-[var(--color-warn)]">{t("setup.noVramShort")}</span>
-              : <button onClick={() => dl([c.id])} disabled={!!prog}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[12px] border border-[var(--color-border)] text-[var(--color-accent-2)] hover:border-[var(--color-accent)] disabled:opacity-40">
-                  {c.installed ? <RefreshCw size={12} /> : <Download size={12} />}{c.installed ? t("settings.redownload") : t("setup.downloadOne")}
-                </button>}
-          </div>
+          <ComponentActions component={c} busy={!!prog} onDownload={(id) => dl([id])}
+            onStatus={(next) => { adopt(next); void loadSettings(); }} onError={setErr} />
         )}
       </div>
     );
@@ -107,7 +88,7 @@ export default function ModelsSection() {
       {err && <div role="alert" className="mono text-[11px] text-[var(--color-warn)] break-words">{err}</div>}
       {confirmDownload()}
       <GpuNotice gpu={status.gpu} driverUrl={status.components.find((c) => c.delivery === "external")?.externalUrl} />
-      {prog && prog.status !== "completed" && <DownloadProgress job={prog} onPause={pause} onResume={(ids) => dl(ids)} />}
+      {prog && prog.ids.length > 0 && prog.ids.every(allowed) && prog.status !== "completed" && <DownloadProgress job={prog} onPause={pause} onResume={(ids) => dl(ids)} />}
       <ModelsFolder status={status} />
       {settings && (
         <div className="mb-3">
@@ -122,7 +103,15 @@ export default function ModelsSection() {
         </div>
       )}
       <VisionDevice />
-      <div className="space-y-1.5">{status.components.map(rowView)}</div>
+      {generators === null && (
+        <div role="alert" className="flex items-center gap-2 text-xs">
+          {t("prefs.hardware.failed")}
+          <button type="button" className="cr-chip" onClick={retry}>{t("shell.problem.retry")}</button>
+        </div>
+      )}
+      <div className="space-y-1.5" aria-busy={generators === undefined && status.components.length > 0}>
+        {status.components.map(rowView)}
+      </div>
     </div>
   );
 }

@@ -38,6 +38,7 @@ pub(super) enum Entry<P = Project> {
 }
 
 pub(super) struct ScannedProject {
+    pub(super) is_canvas_storage: bool,
     pub(super) name: String,
     pub(super) opened_at: u64,
     pub(super) revision: u64,
@@ -51,6 +52,7 @@ pub(super) struct ScannedProject {
 impl From<Project> for ScannedProject {
     fn from(project: Project) -> Self {
         Self {
+            is_canvas_storage: project.is_canvas_storage(),
             name: project.name,
             opened_at: project.opened_at,
             revision: project.revision,
@@ -95,6 +97,7 @@ pub(super) fn arrange(entries: Vec<Entry<ScannedProject>>, query: &ListQuery, to
                 group: group_of(project.pinned, project.opened_at, today_start),
                 running: running.get(&id).copied().unwrap_or(0),
                 boards: project.boards,
+                is_canvas_storage: project.is_canvas_storage,
                 id,
                 name: project.name,
                 created_at: project.created_at,
@@ -108,6 +111,7 @@ pub(super) fn arrange(entries: Vec<Entry<ScannedProject>>, query: &ListQuery, to
                 group: "earlier",
                 running: 0,
                 boards: 0,
+                is_canvas_storage: false,
                 name: id.clone(),
                 created_at: 0,
                 opened_at: 0,
@@ -246,7 +250,8 @@ mod tests {
         let mut broken_detail = None;
         for entry in entries {
             match entry {
-                Entry::Open(id, ScannedProject { name, opened_at, revision, author, created_at, changed_at, pinned: is_pinned, boards }) => {
+                Entry::Open(id, ScannedProject { name, opened_at, revision, author, created_at, changed_at, pinned: is_pinned, boards, is_canvas_storage }) => {
+                    assert!(!is_canvas_storage);
                     let expected = if id == pinned {
                         (taken_name.as_str(), today - DAY, true)
                     } else {

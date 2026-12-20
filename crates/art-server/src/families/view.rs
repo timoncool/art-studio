@@ -226,6 +226,8 @@ pub(crate) struct FamilyView {
     pub(crate) pick: Option<PickView>,
     /// The files an install of the model puts on disk, for the choice made.
     pub(crate) files: Vec<PartFile>,
+    /// Cost of this install without already present, separately downloadable accessories.
+    pub(crate) total_bytes: Option<u64>,
     pub(crate) files_total: usize,
     pub(crate) files_on_disk: usize,
     pub(crate) complete: bool,
@@ -436,7 +438,7 @@ fn slots(doc: &Doc, family: &Family, disk: &dyn Disk) -> Vec<SlotView> {
             slot: slot.slot.clone(),
             role: slot.role,
             label: words::role(slot.role),
-            required: slot.required,
+            required: sets::slot_required(family, slot),
             one_of: slot.one_of.clone(),
             default: slot.default,
             encoder: slot.encoder.clone(),
@@ -475,6 +477,8 @@ pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: 
     };
     let lacking = missing(&files);
     let variants = variants(doc, family, vram, disk, picked.as_ref());
+    let optional_files = sets::optional_files(doc, family, disk);
+    let total_bytes = (!files.is_empty()).then(|| bundle_bytes([(&files[..], &optional_files[..])]));
     FamilyView {
         memory_min_bytes: sets::least_card_bytes(doc, family),
         id: family.id.clone(),
@@ -498,13 +502,13 @@ pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: 
         },
         presets: family.presets.clone(),
         search_names: family.base.aliases.iter().chain(&family.base.civitai).chain(std::iter::once(&family.base.hf)).cloned().collect(),
-        optional_files: family.extras.iter().filter(|extra| !extra.default).filter_map(|extra| doc.file(&extra.file))
-            .map(|file| sets::part_file(file, None, false, disk)).collect(),
+        optional_files,
         lora_weight: family.defaults.lora_weight.unwrap_or(1.0),
         variants,
         selection: None,
         slots: slots(doc, family, disk),
         pick: picked.as_ref().map(|picked| PickView { quant: picked.chosen.variant.quant.clone(), reason: picked.reason, text: words::pick(picked.reason), fit: picked.fit, need: picked.need, offload: picked.offload }),
+        total_bytes,
         files_total: files.len(),
         files_on_disk: on_disk(&files),
         complete: !files.is_empty() && lacking.is_empty(),
@@ -513,6 +517,25 @@ pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: 
         blocking: blocking.into_iter().map(named).collect(),
         files,
     }
+}
+
+/// The runtime can use an installed vision tower even when it isn't included in a
+/// normal install. Filter per member *before* deduplication: another member of the
+/// same set (Fibo Edit) can include this same tower by default.
+fn bundle_bytes<'a>(members: impl IntoIterator<Item = (&'a [PartFile], &'a [PartFile])>) -> u64 {
+    let mut seen = HashSet::new();
+    let mut bytes = 0;
+    for (parts, optional) in members {
+        for part in parts {
+            if !part.required && optional.iter().any(|item| item.id == part.id) {
+                continue;
+            }
+            if seen.insert(&part.id) {
+                bytes += part.bytes;
+            }
+        }
+    }
+    bytes
 }
 
 fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>, runs: &dyn Runs) -> SetView {
@@ -543,7 +566,7 @@ fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>,
         recommended: recommended == Some(set.id.as_str()),
         fit: members.iter().filter_map(|family| family.pick.as_ref().map(|pick| pick.fit)).max_by_key(order),
         total_bytes: (!files.is_empty() && members.len() == set.families.len() && members.iter().all(|family| !family.files.is_empty()))
-            .then(|| files.iter().map(|file| file.bytes).sum()),
+            .then(|| bundle_bytes(members.iter().map(|member| (&member.files[..], &member.optional_files[..])))),
         files_total: files.len(),
         files_on_disk: on_disk(&files),
         complete: !files.is_empty() && lacking.is_empty(),

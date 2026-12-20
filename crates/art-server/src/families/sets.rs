@@ -343,6 +343,10 @@ fn variant_on_disk(doc: &Doc, variant: &Variant, disk: &dyn Disk) -> bool {
 /// The files a slot may be filled with for a choice: the one on disk when there is one (the largest of
 /// several), else every file of the slot when an install fetches it, else none.
 fn candidates(doc: &Doc, family: &Family, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
+    // The 4B projection cannot be passed alongside a native MiniMax-H3 32B encoder.
+    if ph3_connector_width(family, slot) == Some(5120) && !slot.required {
+        return Vec::new();
+    }
     let files = slot_choices(doc, family, slot, disk);
     if let Some(wanted) = disk.chosen_part(&family.id, &slot.slot) {
         return files.into_iter().filter(|file| file.selection_id.as_deref() == Some(wanted)).collect();
@@ -353,7 +357,7 @@ fn candidates(doc: &Doc, family: &Family, slot: &Slot, disk: &dyn Disk) -> Vec<P
     if let Some(installed) = best(false).or_else(|| best(true)) {
         return vec![installed.clone()];
     }
-    if !slot.required && !slot.default {
+    if !slot_required(family, slot) && !slot.default {
         return Vec::new();
     }
     if files.iter().any(|file| file.presence == Presence::Missing) {
@@ -382,6 +386,16 @@ fn rank(fit: Fit) -> u8 {
     }
 }
 
+/// New pins without an accepted Studio benchmark may be installed and selected explicitly,
+/// but must not silently replace the existing recommendation merely because they are larger.
+/// This is a client policy, not a change to the signed catalogue schema.
+fn awaiting_benchmark(variant: &Variant) -> bool {
+    matches!(variant.files.get("diffusion_model").map(String::as_str),
+        Some("image-ideogram46-dev-q5_k_m" | "image-ideogram46-dev-q6_k" | "image-ideogram46-dev-q8_0"
+            | "image-qwen-image-21-q6_k_xl" | "image-qwen-image-21-turbo-q6_k_xl"
+            | "image-minimax-h3-image-q5_k_s" | "image-minimax-h3-image-ud-q5_k_xl"))
+}
+
 /// The files of `family` for a card of `vram` bytes (0: no card). A quantization that is on disk is the
 /// choice, whatever the card: nothing is fetched to swap it; of several on disk, the one below. Else the
 /// largest that stays on the card whole, else the largest that fits when the encoder leaves first, else the
@@ -389,11 +403,14 @@ fn rank(fit: Fit) -> u8 {
 /// instead of choosing it. None when the family lists no files, or no such `quant`.
 pub(crate) fn pick<'a>(doc: &'a Doc, family: &'a Family, vram: u64, disk: &dyn Disk, quant: Option<&str>) -> Option<Pick<'a>> {
     let installed: Vec<&Variant> = family.variants.iter().filter(|variant| variant_on_disk(doc, variant, disk)).collect();
-    let variants: Vec<&Variant> = match quant {
+    let mut variants: Vec<&Variant> = match quant {
         Some(quant) => family.variants.iter().filter(|variant| variant.quant == quant).collect(),
         None if !installed.is_empty() => installed.clone(),
         None => family.variants.iter().collect(),
     };
+    if quant.is_none() && variants.iter().any(|variant| !awaiting_benchmark(variant)) {
+        variants.retain(|variant| !awaiting_benchmark(variant));
+    }
     let parts = combinations(doc, family, disk);
     let from = offload_from(doc, family);
     let judged = variants.iter().copied().flat_map(|variant| parts.iter().map(move |parts| Chosen { variant, parts: parts.clone() })).map(|chosen| {
@@ -495,10 +512,25 @@ pub(crate) fn part_file(file: &FileEntry, slot: Option<&str>, required: bool, di
     }
 }
 
+/// The engine schema allows either native 5120-wide MiniMax text features or projected
+/// Qwen3-VL features. A catalogue profile defines one encoder width (also used to match
+/// local alternatives). Its 4B encoder cannot generate without a projection.
+fn ph3_connector_width(family: &Family, slot: &Slot) -> Option<u64> {
+    if family.id != "p-h3-image" || slot.role != PartRole::Connector || slot.slot != "embeddings_connectors" || slot.one_of.is_some() {
+        return None;
+    }
+    let encoder = family.slots.iter().find(|s| s.slot == "llm")?.encoder.as_ref()?;
+    (encoder.kind == "qwen3vl").then_some(encoder.width)
+}
+
+pub(super) fn slot_required(family: &Family, slot: &Slot) -> bool {
+    slot.required || ph3_connector_width(family, slot) == Some(2560)
+}
+
 /// Catalogue alternatives remain visible even when their destination is occupied by an unknown file.
 pub(crate) fn slot_choices(doc: &Doc, family: &Family, slot: &Slot, disk: &dyn Disk) -> Vec<PartFile> {
     let mut files: Vec<_> = slot.files.iter().filter_map(|id| doc.file(id)).filter(|file| file.role == slot.role)
-        .map(|file| part_file(file, Some(&slot.slot), slot.required, disk)).collect();
+        .map(|file| part_file(file, Some(&slot.slot), slot_required(family, slot), disk)).collect();
     let local: Vec<_> = disk.local_encoders(slot).into_iter()
         .filter(|file| !files.iter().any(|known| known.file == file.file && runnable(slot, known))).collect();
     files.extend(local);
@@ -534,15 +566,26 @@ pub(crate) fn files_of(doc: &Doc, family: &Family, chosen: &Chosen<'_>, disk: &d
         Some(part_file(doc.file(id)?, Some(slot), required, disk))
     });
     let by_slot = chosen.parts.iter().map(|(_, file)| file.clone());
-    let extras = family.extras.iter().filter(|extra| extra.default || doc.file(&extra.file).is_some_and(|file| on_disk(file, disk))).filter_map(|extra| Some(part_file(doc.file(&extra.file)?, None, false, disk)));
+    let extras = family.extras.iter().filter(|extra| extra.default).filter_map(|extra| Some(part_file(doc.file(&extra.file)?, None, false, disk)));
     by_variant.chain(by_slot).chain(extras).collect()
+}
+
+/// Same family-scoped allow-list for the optional download buttons and the install endpoint.
+/// Installed projectors still participate in slot selection, but missing ones aren't base files.
+pub(crate) fn optional_files(doc: &Doc, family: &Family, disk: &dyn Disk) -> Vec<PartFile> {
+    let extras = family.extras.iter().filter(|extra| !extra.default)
+        .filter_map(|extra| Some(part_file(doc.file(&extra.file)?, None, false, disk)));
+    let projectors = family.slots.iter()
+        .filter(|slot| !slot.required && !slot.default && slot.role == PartRole::Projector)
+        .flat_map(|slot| slot.files.iter().filter_map(move |id| Some(part_file(doc.file(id)?, Some(&slot.slot), false, disk))));
+    extras.chain(projectors).collect()
 }
 
 /// The slots the model cannot run without and has no file for: a required one, and the first of a group of
 /// which one is needed and none is there.
 pub(crate) fn blocking(family: &Family, files: &[PartFile]) -> Vec<String> {
     let there = |slot: &Slot| files.iter().any(|file| file.slot.as_deref() == Some(&slot.slot) && runnable(slot, file));
-    let mut blocking: Vec<String> = family.slots.iter().filter(|slot| slot.required && !there(slot)).map(|slot| slot.slot.clone()).collect();
+    let mut blocking: Vec<String> = family.slots.iter().filter(|slot| slot_required(family, slot) && !there(slot)).map(|slot| slot.slot.clone()).collect();
     let mut groups: Vec<&str> = Vec::new();
     for slot in &family.slots {
         let Some(group) = slot.one_of.as_deref() else { continue };

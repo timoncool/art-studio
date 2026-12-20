@@ -7,11 +7,34 @@ import i18n from "../src/lib/i18n";
 import VoiceSettings from "../src/components/voice/VoiceSettings";
 import { useVoiceStore, voiceApi, type VoiceStatus } from "../src/lib/voiceApi";
 import { fmtBytes } from "../src/lib/format";
+import PromptVoice from "../src/components/voice/PromptVoice";
 import VoiceMicButton from "../src/components/create/VoiceMicButton";
 import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
 
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it("distinguishes the CPU detectors from Vision and checks both parts of the text tokenizer", async () => {
+  const files = { present: true };
+  let merges = false;
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.endsWith("/detector/settings")
+    ? { enabled: true }
+    : { provider: "cpu", models: { mobileclip2_s2: files, lumina: files, tokenizer: files, text: files, merges: { present: merges } } }));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    for (const ready of [false, true]) {
+      merges = ready;
+      await act(async () => root.render(<DetectorSettings key={String(ready)} />));
+      expect(host.textContent).toContain(i18n.t("detector.deviceCpu"));
+      expect(host.textContent).toContain(i18n.t("detector.statusModels", {
+        s2: "✓", lumina: "✓", text: ready ? "✓" : "—", nudenet: "—", nsfw: "—",
+      }));
+    }
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 it("keeps interrupted detector requests recoverable and does not leave the active preset in the extras", async () => {
   let offline = true;
@@ -376,5 +399,73 @@ it("does not resurrect a recording from a delayed poll or hide an action error",
     expect(useVoiceStore.getState().error?.code).toBe("voice_status_serialize");
   } finally {
     useVoiceStore.setState({ status: null, error: null });
+  }
+});
+
+it("keeps dictation on one field and appends to the latest draft even across slow recognition", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const receive = vi.fn();
+  const other = vi.fn();
+  let recording = false;
+  let resolve!: (response: Response) => void;
+  const transcript = new Promise<Response>(done => { resolve = done; });
+  const request = vi.fn(async (url: string) => {
+    if (url === "/voice/start") recording = true;
+    if (url === "/voice/stop") { recording = false; return transcript; }
+    return Response.json({ ...incompleteVoice, asr_installed: true, devices: ["USB"], recording });
+  });
+  vi.stubGlobal("fetch", request);
+  const initial = useVoiceStore.getState();
+  useVoiceStore.setState({ status: null, owner: null, transcribing: false });
+  const view = (draft: string) => <>
+    <PromptVoice fieldKey="chat1" label="Chat" value={draft} onChange={receive} />
+    <PromptVoice fieldKey="other" label="Style" value="Other" onChange={other} />
+  </>;
+  try {
+    await act(async () => root.render(view("A")));
+    expect(request).not.toHaveBeenCalled();
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label$="Chat"]')!.click());
+    const second = () => host.querySelector<HTMLButtonElement>('button[aria-label$="Style"]')!;
+    expect(second().disabled).toBe(true);
+    await act(async () => host.querySelector<HTMLButtonElement>(".cr-mic-stop")!.click());
+    await act(async () => root.render(view("Changed while waiting")));
+    expect(second().disabled).toBe(true);
+    await act(async () => { resolve(Response.json({ text: "  two words  ", seconds: 1 })); });
+    expect(receive).toHaveBeenCalledExactlyOnceWith("Changed while waiting two words");
+    expect(other).not.toHaveBeenCalled();
+    expect(second().disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    useVoiceStore.setState(initial);
+  }
+});
+
+it("cancels capture when switching to a different prompt instead of moving the microphone", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const receive = vi.fn();
+  let recording = false;
+  const request = vi.fn(async (url: string) => {
+    if (url === "/voice/start") recording = true;
+    if (url === "/voice/cancel") recording = false;
+    return Response.json({ ...incompleteVoice, asr_installed: true, devices: ["USB"], recording });
+  });
+  vi.stubGlobal("fetch", request);
+  const initial = useVoiceStore.getState();
+  useVoiceStore.setState({ status: null, owner: null, transcribing: false });
+  const view = (key: string) => <PromptVoice fieldKey={key} label="Chat" value="A" onChange={receive} />;
+  try {
+    await act(async () => root.render(view("chat1")));
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label$="Chat"]')!.click());
+    expect(recording).toBe(true);
+    await act(async () => root.render(view("chat2")));
+    expect(recording).toBe(false);
+    expect(request.mock.calls.map(call => call[0])).toContain("/voice/cancel");
+    expect(receive).not.toHaveBeenCalled();
+    expect(useVoiceStore.getState().owner).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    useVoiceStore.setState(initial);
   }
 });

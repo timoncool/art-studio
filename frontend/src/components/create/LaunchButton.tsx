@@ -71,7 +71,7 @@ const MENU_ACTIONS = { vary: "create-vary", upscale: "create-upscale" } as const
 const MENU_ICONS = { create: Sparkles, vary: Shuffle, refine: SlidersHorizontal, upscale: Maximize2, extend: Expand, four: Dices } satisfies Record<MenuEntry["id"], LucideIcon>;
 
 /** The menu beside the main button: what the button does, chosen by hand, and the quick launches of the picture on screen. */
-function ModeMenu({ off }: { off: boolean }) {
+function ModeMenu({ off, launch }: { off: boolean; launch: Launch }) {
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
   const hasPicture = useCreate((s) => { const { unit } = shownOf(s); return unit?.status === "done" && !!unit.work; });
@@ -94,7 +94,7 @@ function ModeMenu({ off }: { off: boolean }) {
     setOpen(false);
     if (id === "create") setMode(null);
     else if (id === "vary") openVariations();
-    else if (id === "refine") refineShown();
+    else if (id === "refine") (launch.chooseRefine ?? refineShown)();
     else if (id === "four") {
       const shown = shownWork();
       if (shown) void fourVariants(shown.work);
@@ -125,11 +125,14 @@ function ModeMenu({ off }: { off: boolean }) {
         type="button" className={`cr-caret${off ? " off" : ""}`} title={t("create.launch.modeMenu")} aria-label={t("create.launch.modeMenu")}
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
       >
+        {launch.promptOnly && <span className="cr-only-text">{t("canvas.neuralize.promptOnly")}</span>}
         <ChevronDown size={16} />
       </button>
       {open && (
         <div className="cr-menu" role="menu" aria-label={t("create.launch.modeMenu")}>
-          {menu.modes.map((entry) => item(entry, "menuitemradio"))}
+          {/* Refine already has its source picker in the form. Re-entering it
+              here would silently drop the prepared composite and typed prompt. */}
+          {menu.modes.filter(entry => mode !== "refine" || entry.id !== "refine").map((entry) => item(entry, "menuitemradio"))}
           <div className="cr-menu-sep" role="separator" />
           {menu.quick.map((entry) => item(entry, "menuitem"))}
         </div>
@@ -139,7 +142,20 @@ function ModeMenu({ off }: { off: boolean }) {
 }
 
 /** The main button: a click launches, Shift+click launches first in the queue, and a blocked button opens the list of reasons. */
-export function MainButton({ launch, formula }: { launch: Launch; formula?: { text: string; id: string } }) {
+type Estimate = ReturnType<typeof useLaunchEstimate>;
+
+function DurationHint({ current }: { current: Estimate }) {
+  const { t } = useTranslation();
+  const { mode, gridPlan, seconds, route } = current;
+  if (mode || !seconds || !Number.isFinite(seconds) || seconds <= 0) return null;
+  const planned = span(seconds);
+  if (!planned) return null;
+  const time = t(planned.key, planned.values ?? {});
+  const hint = !gridPlan && route.otherStart ? t("create.launch.otherStart", { time }) : undefined;
+  return <span className="cr-duration mono tabnum" title={hint} aria-label={hint}>{time}</span>;
+}
+
+export function MainButton({ launch, formula, estimate }: { launch: Launch; formula?: { text: string; id: string }; estimate?: Estimate }) {
   const { t } = useTranslation();
   const submitting = useCreate((s) => s.submitting || s.preparingCanvas);
   const refused = useCreate((s) => s.submitError !== null);
@@ -179,9 +195,10 @@ export function MainButton({ launch, formula }: { launch: Launch; formula?: { te
   );
   return (
     <span className="cr-split">
+      {estimate && !submitting && !confirmed && !off && <DurationHint current={estimate} />}
       {time && <span className="sr-only" role="timer">{time}</span>}
       {formula ? (
-        <Tip text={confirmed || submitting ? null : formula.text} className="cr-send-anchor inline-flex [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-1">
+        <Tip text={confirmed || submitting ? null : launch.promptOnly ? t("canvas.neuralize.promptOnly") : formula.text} className="cr-send-anchor inline-flex [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-1">
           {button}
           <span className="cr-send-receipt" role="status" aria-atomic="true">{message}</span>
         </Tip>
@@ -189,7 +206,7 @@ export function MainButton({ launch, formula }: { launch: Launch; formula?: { te
         {button}
         <span className="cr-send-receipt" role="status" aria-atomic="true">{message}</span>
       </span>}
-      <ModeMenu off={off} />
+      <ModeMenu off={off} launch={launch} />
     </span>
   );
 }
@@ -211,7 +228,7 @@ export function LaunchRouteLine({ current, busy, formulaId }: { current: ReturnT
   let estimate = null;
   if (planned) {
     const time = t(planned.key, planned.values ?? {});
-    estimate = !gridPlan && route.otherStart ? t("create.launch.otherStart", { time }) : time;
+    estimate = time;
   } else if (estimateState === "asking") {
     estimate = t(gridPlan ? "grid.plan.asking" : "firstRun.checking");
   } else if (estimateState !== "idle") {
@@ -219,14 +236,14 @@ export function LaunchRouteLine({ current, busy, formulaId }: { current: ReturnT
   }
   const showFormula = Boolean(gridPlan || mode || count > 1);
   return (
-    <div className="cr-route">
+    <div className="cr-route" data-compact={formulaId && !mode ? true : undefined}>
       {notice && <span className="cr-route-note">{t(notice.key, notice.values ?? {})}</span>}
       <span className="cr-grow" />
       {busy && <span className="cr-route-part">{t("create.launch.firstHint")}</span>}
       <span className="cr-route-part">{(ownsRecipe(mode, variation) ? pictureModel : route.model) ?? t("create.noModel")}</span>
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
       {!mode && estimate && <span className="cr-route-part mono" role="status">{estimate}</span>}
-      {!gridPlan && route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
+      {!formulaId && !gridPlan && route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
       <span id={formulaId} className={showFormula ? "cr-route-part" : "sr-only"}>{formula}</span>
     </div>
   );

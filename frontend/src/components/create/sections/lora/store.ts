@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { matchesProfile, recalledSpeed, speedOf, type Speed } from "./speed";
 import { art, type Asset, type ModelCard, type Recipe } from "../../../../lib/art";
 import { useFamilies } from "../../../models/familiesStore";
 import { useCreate } from "../../createStore";
@@ -15,6 +16,7 @@ export type Picker = { quick: boolean } | null;
 export type Phase = "idle" | "loading" | "ready" | "error";
 
 type State = {
+  speed: Speed | null;
   entries: Entry[];
   /** The installed LoRAs of every family; saved rows still need their assets after a model switch. */
   assets: Asset[];
@@ -57,6 +59,7 @@ const message = (problem: unknown) => (problem instanceof Error ? problem.messag
 const patch = (entries: Entry[], id: string, change: (entry: Entry) => Entry): Entry[] => entries.map((entry) => (entry.asset === id ? change(entry) : entry));
 
 export const useLora = create<State>((set, get) => ({
+  speed: null,
   entries: [], assets: [], phase: "idle", error: null, notice: null, recent: [], favorites: [], picker: null, modelKey: null, bootError: null,
   load: async () => {
     if (reading) {
@@ -110,6 +113,7 @@ export const useLora = create<State>((set, get) => ({
     }
   },
   add: (asset): Words | null => {
+    if (speedOf(asset.id)) return { key: "lora.speed.managed" };
     const { models, modelId } = useCreate.getState();
     const model = models.find((card) => card.id === modelId);
     if (model && stops(fitOf(model, asset.family))) {
@@ -153,12 +157,15 @@ export const useLora = create<State>((set, get) => ({
     const key = `${model.id}|${model.family}|${model.caps.lora}`;
     const keyBefore = get().modelKey;
     if (key === keyBefore && !force) return null;
-    set({ modelKey: key });
+    const previous = get().speed;
+    const reset = previous && !matchesProfile(model, previous);
+    set({ modelKey: key, speed: reset ? null : previous });
     const before = get().entries;
     const { entries, off, back } = reconcile(before, model);
-    if (off.length === 0 && back.length === 0) return null;
+    if (!reset && off.length === 0 && back.length === 0) return null;
     set({ entries });
     const lines: SwitchLine[] = [];
+    if (reset) lines.push({ key: "lora.speed.reset" });
     if (off.length > 0) lines.push({ key: "lora.notice.off", values: { names: off.map((entry) => entry.name).join(", ") } });
     if (back.length > 0) lines.push({ key: "lora.notice.back", values: { names: back.map((entry) => entry.name).join(", ") } });
     const changed = new Set([...off, ...back].map((entry) => entry.asset));
@@ -167,6 +174,7 @@ export const useLora = create<State>((set, get) => ({
       lines,
       undo: () => set((state) => ({
         modelKey: keyBefore,
+        speed: reset ? previous : state.speed,
         entries: state.entries.map((entry) => {
           const own = was.get(entry.asset);
           return own ? { ...entry, ...own } : entry;
@@ -195,10 +203,16 @@ export const useLora = create<State>((set, get) => ({
     const cached = get().assets;
     const known = installed?.length ? [...cached.filter((asset) => !installed.some((one) => one.id === asset.id)), ...installed] : cached;
     const asked = recipe.loras ? recipe.loras : [];
+    const speed = recalledSpeed(recipe);
+    // Imported recipes store the effective sampler, not the unmodified base.
+    if (speed && useCreate.getState().modelId === speed.model) {
+      useCreate.getState().setForm({ steps: "", guidance: "", sampler: "", scheduler: "" });
+    }
     set({
+      speed,
       assets: known,
       notice: null,
-      entries: asked.map((ref) => {
+      entries: asked.filter((ref) => ref.asset !== speed?.profile.asset).map((ref) => {
         const asset = known.find((one) => one.id === ref.asset);
         if (asset) return entryOf(asset, ref.weight);
         return { asset: ref.asset, name: ref.asset, family: null, base: null, triggers: [], weight: clampWeight(ref.weight === undefined ? DEFAULT_WEIGHT : ref.weight), enabled: true, autoOff: false };
@@ -208,5 +222,6 @@ export const useLora = create<State>((set, get) => ({
 }));
 
 useLora.subscribe((state, before) => {
-  if (state.entries !== before.entries || state.phase !== before.phase || state.bootError !== before.bootError) touchSections();
+  if (state.entries !== before.entries || state.phase !== before.phase || state.bootError !== before.bootError ||
+    state.speed !== before.speed || (state.speed && state.assets !== before.assets)) touchSections();
 });

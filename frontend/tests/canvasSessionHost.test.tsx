@@ -30,14 +30,16 @@ function mount() {
   return { container, root };
 }
 
-/** The place that shows the picture: five boxes, nothing of the editor's own. */
+/** The place that shows the picture: slot anchors, nothing of the editor's own. */
 function Place({ owner }: { owner?: "stage" | "viewer" }) {
-  const { anchors, viewportRef, railRef, optionsRef, panelRef, resultsRef } = useCanvasAnchors();
+  const { anchors, viewportRef, railRef, optionsRef, panelRef, historyRef, historyActionsRef, resultsRef } = useCanvasAnchors();
   return (
     <div className="place">
       <div className="place-rail" ref={railRef} />
       <div className="place-options" ref={optionsRef} />
       <div className="place-panel" ref={panelRef} />
+      <div className="place-history-actions" ref={historyActionsRef} />
+      <div className="place-history" ref={historyRef} />
       <div className="place-results" ref={resultsRef} />
       <div className="place-viewport" ref={viewportRef} />
       {anchors && <CanvasSession anchors={anchors as CanvasAnchors} owner={owner} />}
@@ -93,6 +95,32 @@ describe("canvas session in the place that shows the picture", () => {
       expect(place.container.querySelector(".place-viewport .cv-viewport")).not.toBeNull();
       expect(place.container.querySelector(".place-rail .cv-rail")).not.toBeNull();
       expect(place.container.querySelector(".place-panel .cv-inspector")).not.toBeNull();
+      expect(place.container.querySelector(".place-panel .cv-stack h2")).toBeNull();
+      const panel = place.container.querySelector<HTMLElement>(".place-panel")!;
+      const title = panel.querySelector<HTMLButtonElement>(".cv-layer-name")!;
+      expect(title.querySelector("img")?.getAttribute("draggable")).toBe("false");
+      expect(panel.querySelector(".cv-layer-rename")).toBeNull();
+      expect(panel.querySelector<HTMLInputElement>('.cv-opacity input[type="range"]')?.value).toBe("100");
+      await act(async () => { title.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true })); });
+      const editor = panel.querySelector<HTMLInputElement>(".cv-layer-rename")!;
+      expect(editor.value).toBe("Base");
+      await act(async () => {
+        editor.value = "Discarded";
+        editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(title.textContent).toBe("Base");
+      expect(document.activeElement).toBe(title);
+      await act(async () => { panel.querySelector<HTMLButtonElement>(".cv-rename-trigger")!.click(); });
+      await act(async () => {
+        const field = panel.querySelector<HTMLInputElement>(".cv-layer-rename")!;
+        field.value = "Layer A";
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      expect(title.textContent).toBe("Layer A");
+      expect(place.container.querySelector(".place-panel .cv-timeline")).toBeNull();
+      expect(place.container.querySelector(".place-history .cv-timeline")).not.toBeNull();
+      expect(place.container.querySelector(".place-history h2")).toBeNull();
+      expect(place.container.querySelector(".place-history-actions button")).not.toBeNull();
       expect(place.container.querySelector(".place-options .cv-options")).not.toBeNull();
       expect(place.container.querySelector(".place-panel .cv-done")).toBeNull();
       await act(async () => workspace.root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasSession))));

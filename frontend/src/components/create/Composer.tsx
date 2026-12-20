@@ -2,14 +2,13 @@ import { modelLabel } from "./modelLabel";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import QuickSettings from "./form/QuickSettings";
-import { ChevronDown, ChevronUp, Loader2, Sparkles, WandSparkles, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { assistantApi, useAssistantStore } from "../../lib/assistant";
 import { Tip } from "../Hint";
-import { EXTEND_ASPECTS, type Mode } from "./createLogic";
+import { EXTEND_ASPECTS, matchesPreset, type Mode } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
-import { useCanvas } from "../canvas/canvasStore";
-import { neuralizeCanvas } from "./neuralize";
+import "./composerBar.css";
 import { useFeed } from "./feedStore";
 import { LaunchRouteLine, MainButton, ProblemList } from "./LaunchButton";
 import { useLaunchEstimate } from "./launchEstimate";
@@ -74,14 +73,19 @@ function revealPrompt(scrollport: HTMLElement, field: HTMLTextAreaElement) {
 function ModeRow() {
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
-  const extendAspect = useCreate((s) => s.extendAspect);
+  const extendAspect = useCreate((s) => {
+    if (s.mode !== "extend") return null;
+    const source = s.gallerySource?.size ?? shownOf(s).unit?.size;
+    const grid = s.models.find((card) => card.id === s.modelId)?.size;
+    return source && grid && matchesPreset(source, s.sides, s.extendAspect, grid) ? s.extendAspect : null;
+  });
   const setMode = useCreate((s) => s.setMode);
   const setExtendAspect = useCreate((s) => s.setExtendAspect);
   const leave = <button type="button" className="cr-icon" title={t("create.leave")} aria-label={t("create.leave")} onClick={() => setMode(null)}><X size={16} /></button>;
   return (
     <div className={`cr-ctx${mode ? " on" : ""}`} inert={!mode}>
       {mode === "extend" && (
-        <div className="cr-cx">
+        <div className="cr-cx cr-cx-extend">
           <b>{t("create.operation.extend")}</b>
           <span className="cr-seg">
             {EXTEND_ASPECTS.map((value) => (
@@ -148,15 +152,23 @@ export default function Composer({ model, task, busy, canvasEditing }: {
   const [improving, setImproving] = useState(false);
   const editRevision = useRef(0);
   useLayoutEffect(() => () => { editRevision.current++; }, [prompt, modePrompt, mode, model?.id]);
-  const [neuralizing, setNeuralizing] = useState(false);
+  const [barWidth, setBarWidth] = useState(0);
+  useLayoutEffect(() => {
+    const row = launchRow.current;
+    if (!row) return;
+    const measure = () => { if (row.clientWidth > 0) setBarWidth(row.clientWidth); };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [mode]);
   const [expanded, setExpanded] = useState(false);
   const promptId = useId();
   const optionsId = useId();
   const compactEditor = canvasEditing && !mode;
   const toggleLabel = t(expanded ? "canvas.neuralize.collapsePrompt" : "canvas.neuralize.expandPrompt");
-  const sending = useCreate((s) => s.submitting || s.preparingCanvas);
-  const canvasKey = useCanvas((s) => ((canvasEditing !== false || neuralizing) && s.active && s.tabs[s.active] ? s.active : null));
-  const editingCanvas = useCanvas((s) => !!s.active && !!s.tabs[s.active]?.busy);
+
   const [improveError, setImproveError] = useState<string | null>(null);
   const upscaleButton = useRef<HTMLButtonElement>(null);
   const shown = useCreate((s) => {
@@ -194,6 +206,7 @@ export default function Composer({ model, task, busy, canvasEditing }: {
     if (body.current) revealPrompt(body.current, field);
   }, shake: () => setShaking(true) });
   const { listOpen } = launch;
+  const controlsWidth = launch.promptOnly && barWidth >= 480 ? barWidth - 90 : barWidth;
   const emptyPromptAt = launch.problems.findIndex((problem) => problem.id === "empty-prompt");
   const announced = listOpen ? launch.stops.find((problem) => problem.id === "empty-prompt") ?? launch.stops[0] : undefined;
   const showingUpscale = mode === "upscale" && shown !== null;
@@ -250,17 +263,13 @@ export default function Composer({ model, task, busy, canvasEditing }: {
         setMode(null);
         return;
       }
+      // Enter belongs to the focused control (including native button
+      // activation and textarea line breaks), never to an ambient edit mode.
+      if (event.key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey) return;
       const ahead = heard(event, "create-first");
       if (ahead || heard(event, "create-go") || heard(event, "prompt-create")) {
         event.preventDefault();
         if (!event.repeat) goRef.current({ ahead });
-        return;
-      }
-      if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
-      if (inMode && !onControl) {
-        event.preventDefault();
-        if (!event.repeat) goRef.current({ ahead: false });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -331,7 +340,7 @@ export default function Composer({ model, task, busy, canvasEditing }: {
           onFieldChange={setField}
           model={model}
           mode={!!mode}
-          showImprove={false} toolSlot={toolSlot}
+          showImprove={false} toolSlot={toolSlot} collapseTools={controlsWidth > 0 && controlsWidth < (panelOpen || controlsWidth < 640 ? 390 : 810)}
           value={activePrompt}
           placeholder={placeholder}
           onChange={(text) => set(mode ? { modePrompt: text } : { prompt: text })}
@@ -354,7 +363,7 @@ export default function Composer({ model, task, busy, canvasEditing }: {
         } }} />
       </div>
       <div className="sr-only" role="status">{announced && t(announced.words.key, announced.words.values ?? {})}</div>
-      <div ref={launchRow} className="cr-row cr-launch-row">
+      <div ref={launchRow} className="cr-row cr-launch-row cr-composer-bar">
         <div id={optionsId} className="cr-launch-options">
           <div className="cr-prompt-actions">
             <ReferenceButton />
@@ -376,25 +385,13 @@ export default function Composer({ model, task, busy, canvasEditing }: {
             }} />
             <div className="cr-tool-slot" ref={setToolSlot} />
           </div>
-          <QuickSettings model={model} hidden={panelOpen || !!mode} />
+          {launch.inpaintLabel
+            ? <span id={formulaId} className="min-w-0 truncate" title={launch.inpaintLabel}>{launch.inpaintLabel}</span>
+            : <QuickSettings model={model} hidden={panelOpen || !!mode} compact={controlsWidth > 0 && controlsWidth < 640} />}
         </div>
-        {canvasKey && (!mode || neuralizing) && (
-          <button type="button" className="cr-chip cr-neuralize" aria-busy={neuralizing} aria-disabled={sending || neuralizing || editingCanvas}
-            onKeyDown={event => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
-            title={t(editingCanvas ? "batching.canvasBusy" : "canvas.neuralize.tip")} onClick={(event) => {
-            if (sending || neuralizing || editingCanvas || event.detail > 1) return;
-            setNeuralizing(true);
-            void neuralizeCanvas(canvasKey).catch((error: unknown) => {
-              useCreate.setState({ submitError: error instanceof Error ? error.message : String(error) });
-            }).finally(() => setNeuralizing(false));
-          }}>
-            {neuralizing ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden /> : <Sparkles size={16} aria-hidden />}
-            <span>{t("canvas.neuralize.action")}</span>
-          </button>
-        )}
-        <MainButton launch={launch} formula={{ text: estimate.formula, id: formulaId }} />
+        <MainButton launch={launch} estimate={launch.inpaintLabel ? undefined : estimate} formula={{ text: launch.inpaintLabel ?? estimate.formula, id: formulaId }} />
       </div>
-      <LaunchRouteLine current={estimate} busy={busy} formulaId={formulaId} />
+      {!launch.inpaintLabel && <LaunchRouteLine current={estimate} busy={busy} formulaId={formulaId} />}
     </div>
   );
 }

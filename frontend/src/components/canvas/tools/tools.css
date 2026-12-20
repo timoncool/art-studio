@@ -19,7 +19,6 @@
   border-top: 1px solid var(--color-border);
 }
 
-.canvas-manual-rail button,
 .canvas-manual-colors button {
   display: grid;
   place-items: center;
@@ -30,18 +29,11 @@
   cursor: pointer;
 }
 
-.canvas-manual-rail button:hover,
 .canvas-manual-colors button:hover {
   background: var(--color-surface-2);
   color: var(--color-text);
 }
 
-.canvas-manual-rail button[aria-pressed="true"] {
-  background: color-mix(in oklab, var(--color-accent) 14%, transparent);
-  color: var(--color-accent);
-}
-
-.canvas-manual-rail button:focus-visible,
 .canvas-manual-options :is(button, input):focus-visible,
 .canvas-manual-swatch:has(input:focus-visible) {
   outline: 1px solid var(--color-accent);

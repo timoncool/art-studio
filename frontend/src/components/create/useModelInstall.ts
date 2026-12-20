@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, SetupError, type DownloadJob, type SetupStatus } from "../../lib/api";
 import { fmtBytes } from "../../lib/format";
 import { useDownloadErrorText } from "../../lib/setupText";
+import { notify } from "../../lib/notices";
 import { useSetupStatus } from "../../lib/useSetupStatus";
 import { jobOf, missingFor, percentOf, type InstallCard, type ModelNeed, type UnresolvedNeed } from "./modelDownload";
 
@@ -55,7 +56,9 @@ export function useModelInstall(onSettled: () => void): ModelInstall {
     setAsking(null);
     setError(null);
     try {
-      await api.setupDownload(ids);
+      const { download } = await api.setupDownload(ids);
+      const name = download.label || status?.components.find(c => ids.includes(c.id))?.name || t("models.bar.program");
+      notify(t("models.families.started", { name }), "success");
       await refresh();
     } catch (e) {
       fail(e);

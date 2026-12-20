@@ -57,6 +57,12 @@ afterEach(() => {
 });
 
 describe("saved Library search storage", () => {
+  it("persists an explicit literal preference separately from Auto and Meaning", () => {
+    const state = { ...DEFAULTS, words: "night", semantic: false };
+    put([{ id: "literal", name: "Literal", state }]);
+    expect(readLibrarySavedViews()).toEqual({ views: [{ id: "literal", name: "Literal", state }] });
+  });
+
   it("restores visual ranking with its own tags, rejecting stray random cursors", () => {
     const state = { ...DEFAULTS, sort: "visual_score", metricTag: "blue sky", promptTag: "night" };
     put([{ id: "visual", name: "Visual", state },
@@ -80,6 +86,9 @@ describe("saved Library search storage", () => {
     put([
       { id: "detector", name: "Detector", state },
       { id: "bad-bound", name: "Bad bound", state: { ...state, maxQuality: 101 } },
+      { id: "bad-range", name: "Bad range", state: { ...state, minQuality: 36 } },
+      { id: "bad-visual", name: "Bad AI range", state: { ...state, minVisualScore: 61, maxVisualScore: 60 } },
+      { id: "bad-technical", name: "Bad technical range", state: { ...state, minScore: -1 } },
       { id: "bad-level", name: "Bad level", state: { ...state, minDetectorLevel: 4 } },
       { id: "bad-category", name: "Bad category", state: { ...state, detectorCategory: "Blood!" } },
     ]);
@@ -87,6 +96,16 @@ describe("saved Library search storage", () => {
     expect(libraryQuery(state, null)).toMatchObject({
       max_quality: 35, min_detector_level: 2, detector_level: 3, detector_category: "blood",
     });
+  });
+
+  it("restores multiple colors with a shared distance and rejects malformed extra swatches", () => {
+    const color = { hex: "#ff0000", extra: ["#0000ff", "#ffff00"], distance: 12 };
+    const state = { ...DEFAULTS, color };
+    put([{ id: "combo", name: "Combo", state },
+      { id: "bad", name: "Invalid", state: { ...state, color: { ...color, extra: ["#fff"] } } },
+      { id: "too-many", name: "Invalid", state: { ...state, color: { ...color, extra: Array(16).fill("#ffffff") } } }]);
+    expect(readLibrarySavedViews()).toEqual({ views: [{ id: "combo", name: "Combo", state }] });
+    expect(libraryQuery(state, null)).toMatchObject({ color: "#ff0000,#0000ff,#ffff00", color_distance: 12 });
   });
 
   it("restores the color filter without a project and rejects invalid tolerances", () => {

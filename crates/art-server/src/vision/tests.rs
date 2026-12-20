@@ -760,7 +760,13 @@ fn the_live_edgetam_backend_selects_an_object() {
 
     let models = std::env::var_os("ART_VISION_TEST_MODELS").map(PathBuf::from).expect("ART_VISION_TEST_MODELS");
     let approved = vetted(&models).expect("EdgeTAM graphs");
-    let backend = approved.bind();
+    let backend = if std::env::var_os("ART_VISION_TEST_VULKAN").is_some() {
+        let root = models.parent().unwrap();
+        assert!(super::vulkan::available(root));
+        approved.bind_plan(std::sync::Arc::new(super::session::SessionPlan::vulkan(root)))
+    } else {
+        approved.bind()
+    };
     assert_eq!(backend.identity(), "edgetam-fp32v-int8d-1024");
 
     let mut data = vec![240_u8; 256 * 256 * 3];
@@ -851,7 +857,19 @@ fn sam3_vetted_requires_installed_graphs_and_exposes_text_only() {
     ] {
         std::fs::write(edge.join(name), bytes).unwrap();
     }
+    let incomplete = Vision::load_on(&models, false);
+    assert!(incomplete.selection_models().is_empty());
+    // Sparse test files model a complete installation without bypassing SHA checks at inference.
+    for graph in vetted(&models).unwrap().graphs.into_iter().chain(sam3::vetted(&models).unwrap().graphs) {
+        std::fs::File::create(&graph.path).unwrap().set_len(graph.byte_len).unwrap();
+        for data in graph.data {
+            std::fs::File::create(graph.path.parent().unwrap().join(data.name)).unwrap().set_len(data.byte_len).unwrap();
+        }
+    }
+    assert_eq!(Vision::load_on(&models, false).selection_models(), ["EdgeTAM"]);
+    std::fs::File::create(directory.join("tokenizer.json")).unwrap().set_len(3_642_073).unwrap();
     let combined = Vision::load_on(&models, false);
+    assert_eq!(combined.selection_models(), ["EdgeTAM", "SAM 3"]);
     assert_eq!(combined.status().backend, EngineMode::Onnx);
     assert_eq!(
         serde_json::to_value(combined.status()).unwrap(),
@@ -1026,7 +1044,13 @@ fn the_live_sam3_backend_selects_an_object_by_text() {
 
     let models = std::env::var_os("ART_VISION_TEST_MODELS").map(PathBuf::from).expect("ART_VISION_TEST_MODELS");
     let approved = sam3::vetted(&models).expect("SAM 3 graphs");
-    let backend = approved.bind();
+    let backend = if std::env::var_os("ART_VISION_TEST_VULKAN").is_some() {
+        let root = models.parent().unwrap();
+        assert!(super::vulkan::available(root));
+        approved.bind_plan(std::sync::Arc::new(super::session::SessionPlan::vulkan(root)))
+    } else {
+        approved.bind()
+    };
     assert_eq!(backend.identity(), "sam3-kitsumate-q4-1008");
 
     let (pixels, image_given) = if let Some(path) = std::env::var_os("ART_VISION_TEST_IMAGE") {
@@ -1147,6 +1171,14 @@ fn tiny_requires_cuda_and_a_complete_pair_of_graphs() {
     assert!(edge::vetted_on(root.path(), true).is_none());
     std::fs::write(dir.join("prompt_encoder_mask_decoder.onnx_data"), []).unwrap();
     assert!(edge::vetted_on(root.path(), false).is_none());
+    assert!(edge::vetted_on(root.path(), true).is_none(), "empty graph files are not installed models");
+    for (file, len) in [
+        ("vision_encoder.onnx", 354238), ("vision_encoder.onnx_data", 134084864),
+        ("prompt_encoder_mask_decoder.onnx", 213114), ("prompt_encoder_mask_decoder.onnx_data", 20958208),
+    ] {
+        std::fs::File::create(dir.join(file)).unwrap().set_len(len).unwrap();
+    }
+    assert_eq!(Vision::load_on(root.path(), true).selection_models(), ["SAM 2.1 Tiny"]);
     let chosen = edge::vetted_on(root.path(), true).unwrap();
     assert_eq!(chosen.graphs.len(), 2);
     assert!(chosen.graphs.iter().all(|g| g.path.starts_with(&dir) && g.data.len() == 1));

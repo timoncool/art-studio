@@ -443,6 +443,34 @@ fn backfill_recipe_search(conn: &Connection, works: &Path, rebuild_text: bool) -
     Ok(())
 }
 
+/// Upgrade only the derived tag JSON. Older clients still read image/prompt and
+/// drop the version marker when writing, so their changes are checked next time.
+fn migrate_studio_tags(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
+    let mut select = conn.prepare(
+        "SELECT id, file, metric_tags FROM works
+         WHERE metric_tags IS NOT NULL
+           AND (detector_categories IS NOT NULL OR detector_level IS NOT NULL OR quality_score IS NOT NULL
+                OR EXISTS (SELECT 1 FROM detector_vectors v WHERE v.work_id = works.id))
+           AND CASE WHEN json_valid(metric_tags) THEN json_type(metric_tags, '$.studio_tags') IS NULL ELSE 0 END"
+    ).map_err(failed)?;
+    let rows = select.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+    }).map_err(failed)?.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+    if rows.is_empty() { return Ok(()); }
+    let tx = conn.unchecked_transaction().map_err(failed)?;
+    for (id, file, original) in rows {
+        if !Path::new(&file).components().all(|c| matches!(c, Component::Normal(_))) { continue; }
+        let path = files::sidecar_of(&works.join(&file));
+        let Ok(work) = files::read_sidecar(&path) else { continue; };
+        if work.id != id || work.file != file { continue; }
+        let Ok(mut tags) = serde_json::from_str::<serde_json::Value>(&original) else { continue; };
+        work.migrate_studio_tags(&mut tags);
+        tx.execute("UPDATE works SET metric_tags = ?1 WHERE id = ?2 AND metric_tags = ?3",
+            params![tags.to_string(), id, original]).map_err(failed)?;
+    }
+    tx.commit().map_err(failed)
+}
+
 /// Opens the index of a data folder. A database of an older schema is copied beside itself before it is
 /// migrated; a missing one is built from the sidecars; one of a newer program is refused.
 pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError> {
@@ -479,6 +507,7 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
     )").map_err(failed)?;
     if existed {
         restore_returned(&conn, works)?;
+        migrate_studio_tags(&conn, works)?;
     }
     if !existed {
         let rebuilt = rescan(&conn, works)?;
@@ -705,8 +734,10 @@ pub(crate) struct Query {
     pub(crate) min_detector_level: Option<u8>,
     pub(crate) max_quality: Option<u8>,
     pub(crate) min_quality: Option<u8>,
-    pub(crate) max_score: Option<u8>,
+    pub(crate) max_technical_score: Option<u8>,
+    pub(crate) min_technical_score: Option<u8>,
     pub(crate) max_visual_score: Option<u8>,
+    pub(crate) min_visual_score: Option<u8>,
     pub(crate) since: Option<i64>,
     pub(crate) until: Option<i64>,
     pub(crate) seed: Option<u64>,
@@ -762,16 +793,31 @@ impl std::fmt::Debug for Query {
         if let Some(level) = self.min_detector_level { query.field("min_detector_level", &level); }
         if let Some(max) = self.max_quality { query.field("max_quality", &max); }
         if let Some(min) = self.min_quality { query.field("min_quality", &min); }
-        if let Some(max) = self.max_score { query.field("max_score", &max); }
+        if let Some(max) = self.max_technical_score { query.field("max_technical_score", &max); }
+        if let Some(min) = self.min_technical_score { query.field("min_technical_score", &min); }
         if let Some(max) = self.max_visual_score { query.field("max_visual_score", &max); }
+        if let Some(min) = self.min_visual_score { query.field("min_visual_score", &min); }
         query.finish()
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone)]
 pub(crate) struct ColorFilter {
-    pub(crate) rgb: [u8; 3],
+    pub(crate) rgb: Vec<[u8; 3]>,
     pub(crate) distance: u8,
+}
+
+// Keep existing single-color duplicate cursors valid (see Query::fmt).
+impl std::fmt::Debug for ColorFilter {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut filter = formatter.debug_struct("ColorFilter");
+        if let [only] = self.rgb.as_slice() {
+            filter.field("rgb", only);
+        } else {
+            filter.field("rgb", &self.rgb);
+        }
+        filter.field("distance", &self.distance).finish()
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -1046,6 +1092,8 @@ impl Query {
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Facets {
     pub(crate) total: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) semantic_ready: Option<bool>,
     pub(crate) model: Vec<Count<String>>,
     pub(crate) operation: Vec<Count<String>>,
     pub(crate) project: Vec<Count<Option<String>>>,
@@ -1143,8 +1191,10 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
         (None, "detector_level IS NOT NULL AND detector_level >= ?", query.min_detector_level.map(|level| Value::from(i64::from(level)))),
         (None, "quality_score IS NOT NULL AND quality_score <= ?", query.max_quality.map(|value| Value::from(i64::from(value)))),
         (None, "quality_score IS NOT NULL AND quality_score >= ?", query.min_quality.map(|value| Value::from(i64::from(value)))),
-        (None, "score IS NOT NULL AND score <= ?", query.max_score.map(|value| Value::from(i64::from(value)))),
+        (None, "score IS NOT NULL AND score <= ?", query.max_technical_score.map(|value| Value::from(i64::from(value)))),
+        (None, "score IS NOT NULL AND score >= ?", query.min_technical_score.map(|value| Value::from(i64::from(value)))),
         (None, "visual_score IS NOT NULL AND visual_score <= ?", query.max_visual_score.map(|value| Value::from(i64::from(value)))),
+        (None, "visual_score IS NOT NULL AND visual_score >= ?", query.min_visual_score.map(|value| Value::from(i64::from(value)))),
         (Some(Facet::Project), "project = ?", query.project.clone().map(Value::from)),
         (Some(Facet::Favorite), "favorite = ?", query.favorite.map(Value::from)),
         (Some(Facet::Disliked), "disliked = ?", query.disliked.map(Value::from)),
@@ -1188,16 +1238,21 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
             SizeFilter::Square => clauses.push("width = height"),
         }
     }
-    if let Some(ColorFilter { rgb: [red, green, blue], distance }) = query.color {
-        clauses.push(
+    // AND one correlated EXISTS per target: every color must occur in this work.
+    // Filtering here applies to counts, facets and cursors before LIMIT.
+    if let Some(ColorFilter { rgb, distance }) = &query.color {
+        // The serialized SQL also participates in the seeded pagination signature.
+        const MATCH_SWATCH: &str =
             "EXISTS (SELECT 1 FROM json_each(color_palette) AS swatch
              CROSS JOIN (SELECT ? AS red, ? AS green, ? AS blue) AS target
              WHERE ((swatch.value ->> 0) - red) * ((swatch.value ->> 0) - red)
                  + ((swatch.value ->> 1) - green) * ((swatch.value ->> 1) - green)
-                 + ((swatch.value ->> 2) - blue) * ((swatch.value ->> 2) - blue) <= ?)"
-        );
-        values.extend([red, green, blue].map(|channel| Value::from(i64::from(channel))));
-        values.push(i64::from(distance).pow(2).into());
+                 + ((swatch.value ->> 2) - blue) * ((swatch.value ->> 2) - blue) <= ?)";
+        for &[red, green, blue] in rgb {
+            clauses.push(MATCH_SWATCH);
+            values.extend([red, green, blue].map(|channel| Value::from(i64::from(channel))));
+            values.push(i64::from(*distance).pow(2).into());
+        }
     }
     let where_clause = if clauses.is_empty() { String::new() } else { format!(" WHERE {}", clauses.join(" AND ")) };
     Ok((where_clause, values))
@@ -1550,8 +1605,21 @@ pub(super) fn cached_facets(conn: &Connection, query: &Query, cache: &PaletteCac
         .map_err(failed)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(failed)?;
+    // A lexical miss may have visual matches. Test only this user's filtered
+    // scope; neither expose a count of other projects nor load an encoder here.
+    let semantic_ready = if total == 0 && query.text.as_deref().is_some_and(|text| text.chars().any(char::is_alphanumeric))
+        && query.expression.is_none() && query.prompt_exact.is_none()
+    {
+        let scope = Query { text: None, ..query.clone() };
+        let (predicate, values) = conditions(&scope, None, None)?;
+        let joiner = if predicate.is_empty() { " WHERE " } else { " AND " };
+        let sql = format!("SELECT EXISTS(SELECT 1 FROM works{predicate}{joiner}EXISTS (SELECT 1 FROM detector_vectors v WHERE v.work_id = works.id AND length(v.vector) = 2048))");
+        let indexed: bool = conn.query_row(&sql, params_from_iter(values), |row| row.get(0)).map_err(failed)?;
+        indexed.then_some(true)
+    } else { None };
     Ok(Facets {
         total,
+        semantic_ready,
         model: counts(conn, query, Facet::Model)?,
         operation: counts(conn, query, Facet::Operation)?,
         project: counts(conn, query, Facet::Project)?,
@@ -1828,10 +1896,24 @@ pub(super) fn prompt_similarity_candidates(
 }
 
 const SUMMARY_COLUMNS: &str =
-    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept, score, visual_score, detector_level, detector_categories, quality_score";
+    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept, score, visual_score, detector_level, detector_categories, quality_score, file";
+
+/// Managed paths are exactly folder/filename. Never expose an imported host
+/// path, even if a Windows index is read on Unix (or vice versa).
+fn summary_folder(file: &str) -> Option<String> {
+    let mut parts = file.split(['/', '\\']);
+    let (folder, name) = (parts.next()?, parts.next()?);
+    if parts.next().is_some() || [folder, name].iter().any(|part| {
+        matches!(part.trim(), "" | "." | "..") || part.contains(':') || part.chars().any(char::is_control)
+    }) {
+        return None;
+    }
+    Some(folder.to_owned())
+}
 
 fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
     Ok(Summary {
+        folder: summary_folder(&row.get::<_, String>(21)?),
         n: row.get(0)?,
         id: row.get(1)?,
         created_at: row.get::<_, i64>(2)? as u64,
@@ -2054,7 +2136,7 @@ mod tests {
                 ).unwrap();
                 conn.execute("INSERT INTO works_text(rowid, prompt) SELECT n, prompt FROM works", []).unwrap();
                 let mut query = Query {
-                    color: Some(ColorFilter { rgb: [255, 0, 0], distance: 0 }),
+                    color: Some(ColorFilter { rgb: vec![[255, 0, 0]], distance: 0 }),
                     project: Some("local".into()),
                     ..Query::default()
                 };
@@ -2507,6 +2589,27 @@ mod tests {
     }
 
     #[test]
+    fn summary_exposes_only_a_managed_folder_not_a_path() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = open(root.path(), &root.path().join("works")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed)
+             VALUES ('a', 500, 'Море/1234-slug.jph', 640, 480, 'sea', 'edit', 'alpha', 1);",
+        ).unwrap();
+        let query = Query { limit: 1, ..Default::default() };
+        let page = || serde_json::to_value(list(&conn, &query).unwrap().0).unwrap();
+        let first = page();
+        assert_eq!(first[0]["folder"], "Море");
+        assert!(first[0].get("file").is_none());
+        assert_eq!(summary_folder(r"2026-12-22\1234-test.png").as_deref(), Some("2026-12-22"));
+        for invalid in ["a.png", "/private/a.png", "/a.png", "C:/a.png", r"C:\a.png",
+            r"\\host\share\a.png", "../a.png", "./a.png", "folder/..", "dir/sub/a.png", "dir/"] {
+            conn.execute("UPDATE works SET file = ? WHERE id = 'a'", [invalid]).unwrap();
+            assert!(page()[0].get("folder").is_none(), "{invalid}");
+        }
+    }
+
+    #[test]
     fn indexed_page_cursors_serialize_and_survive_boundary_deletion() {
         let root = tempfile::tempdir().unwrap();
         let conn = open(root.path(), &root.path().join("works")).unwrap();
@@ -2604,6 +2707,25 @@ mod tests {
     }
 
     #[test]
+    fn automatic_semantic_readiness_requires_a_plain_miss_and_a_scoped_vector() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = open(root.path(), &root.path().join("works")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, project)
+                VALUES ('a', 100, 'a.png', 640, 480, 'cat', 'create', 'm', 1, 'one');
+             INSERT INTO works_text (rowid, prompt) SELECT n, prompt FROM works;",
+        ).unwrap();
+        let query = Query { limit: 60, text: Some("dog".into()), project: Some("one".into()), ..Default::default() };
+        let ready = |q: &Query| facets(&conn, q).unwrap().semantic_ready;
+        assert_eq!(ready(&query), None);
+        conn.execute_batch("INSERT INTO detector_vectors (work_id, vector) VALUES ('a', zeroblob(2048));").unwrap();
+        assert_eq!(ready(&query), Some(true));
+        assert_eq!(ready(&Query { project: Some("two".into()), ..query.clone() }), None);
+        assert_eq!(ready(&Query { text: Some("cat".into()), ..query.clone() }), None);
+        assert_eq!(ready(&Query { prompt_exact: Some("dog".into()), ..query }), None);
+    }
+
+    #[test]
     fn detector_score_filters_and_facets_ignore_their_own_filter() {
         let root = tempfile::tempdir().unwrap();
         let conn = open(root.path(), &root.path().join("works")).unwrap();
@@ -2616,9 +2738,12 @@ mod tests {
         let base = Query { limit: 60, ..Default::default() };
         let seeds = |query: &Query| list(&conn, query).unwrap().0.into_iter().map(|work| work.seed).collect::<Vec<_>>();
         assert_eq!(seeds(&Query { max_quality: Some(35), ..base.clone() }), vec![1]);
-        assert_eq!(seeds(&Query { max_score: Some(40), ..base.clone() }), vec![1]);
+        assert_eq!(seeds(&Query { max_technical_score: Some(40), ..base.clone() }), vec![1]);
         assert_eq!(seeds(&Query { max_visual_score: Some(40), ..base.clone() }), vec![1]);
         assert_eq!(seeds(&Query { min_quality: Some(60), ..base.clone() }), vec![3]);
+        assert_eq!(seeds(&Query { min_quality: Some(20), max_quality: Some(50), ..base.clone() }), vec![2, 1]);
+        assert_eq!(seeds(&Query { min_technical_score: Some(70), max_technical_score: Some(70), ..base.clone() }), vec![2]);
+        assert_eq!(seeds(&Query { min_visual_score: Some(80), max_visual_score: Some(80), ..base.clone() }), vec![2]);
         assert_eq!(seeds(&Query { min_detector_level: Some(2), ..base.clone() }), vec![3, 2]);
         let levels = facets(&conn, &Query { detector_category: Some("blood".into()), ..base.clone() }).unwrap();
         assert_eq!(levels.detector_levels.iter().map(|count| (count.value, count.count)).collect::<Vec<_>>(), [(0, 1), (2, 1), (3, 1)]);
@@ -2689,7 +2814,7 @@ mod tests {
                     ('c', 3, 'c.png', 64, 64, 'p', 'create', 'm', 3, '[[0,0,255]]'),
                     ('d', 4, 'd.png', 64, 64, 'p', 'create', 'm', 4, NULL);",
         ).unwrap();
-        let query = Query { limit: 60, color: Some(ColorFilter { rgb: [0, 0, 255], distance: 0 }), ..Default::default() };
+        let query = Query { limit: 60, color: Some(ColorFilter { rgb: vec![[0, 0, 255]], distance: 0 }), ..Default::default() };
         let palette = facets(&conn, &query).unwrap().palette;
         assert_eq!(palette.len(), 2);
         assert_eq!(palette[0].hex, "#ff0000");

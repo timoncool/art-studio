@@ -270,7 +270,9 @@ export function followLaunches(): () => void {
     }
   };
   const turn = (state: Watched) => {
-    if (!state.loop || pressing || state.submitting || state.mode) return;
+    if (!state.loop) return;
+    if (modelNow()?.place === "cloud") return state.setForm({ loop: false });
+    if (pressing || state.submitting || state.mode) return;
     const task = loopTask ? state.tasks.find((one) => one.id === loopTask) : undefined;
     if (!task) {
       const busy = state.tasks.some((one) => one.units.some((unit) => !ended(unit.status)));

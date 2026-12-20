@@ -61,7 +61,7 @@ Le guide fourni par le serveur se trouve dans [docs/mcp-skill.md](docs/mcp-skill
 - **Grilles de comparaison** — comparez prompts, modèles, intensités LoRA, graines et dimensions sur jusqu’à trois axes et enregistrez la grille en image.
 - **Modèles et catalogues** — 12 packs (19 familles) avec estimation VRAM et installation en un clic, plus navigation en direct sur Civitai, Hugging Face, CivArchive, ModelScope et OpenModelDB.
 - **Moteur et mises à jour indépendantes** — les builds signés de `stable-diffusion.cpp` (CUDA 13, CUDA 12, Vulkan, Metal, CPU multi-variantes) et le catalogue de modèles se mettent à jour indépendamment de l’application, avec maintien et retour arrière.
-- **Scénarios, cloud et MCP** — scénarios enregistrés, fournisseurs cloud optionnels et interface MCP complète (`/mcp`).
+- La bibliothèque est une section distincte. Gérez les moteurs dans Paramètres → Moteurs et ouvrez l’assistant depuis la barre supérieure. Entraînement, Scénarios, Extensions et Animations sont des pages d’annonce, pas des outils actifs.
 - **Six langues d’interface** — anglais, russe, chinois, espagnol, français et portugais.
 
 **En préparation :** modèles de vision/profondeur complets (actuellement fixture CPU de débogage), entraînement LoRA sur votre GPU et écosystème d’extensions.
@@ -194,3 +194,17 @@ Le réglage ne modifie pas les images existantes. Sélectionnez des images pour 
 ## Licence
 
 [MIT](LICENSE). Les modèles sont soumis à leurs propres licences, affichées dans l’application avant chaque téléchargement.
+
+## Exemples pratiques
+
+- Portrait : ouvrez le canevas, gommez le défaut puis utilisez le crayon près du lancement pour img2img.
+
+- Affiche : choisissez Ideogram, ouvrez les zones et placez les cadres du titre et de l’illustration.
+
+- Tri : filtrez par score et deux couleurs, ouvrez un résultat et comparez-le. Choisissez les dossiers dans Auto ou Ctrl+P.
+
+### Sans compte / Nouveaux usages
+
+La case des statistiques est cochée au premier démarrage. L’envoi ne commence qu’après confirmation de l’assistant. Un refus enregistré ou une interdiction d’environnement est respecté.
+
+**Exemple de retouche locale.** Sélectionnez une zone avec le pinceau de masque, réglez sa taille et la zone à redessiner, puis choisissez un modèle compatible installé. La gomme MI-GAN est distincte et nécessite son modèle.

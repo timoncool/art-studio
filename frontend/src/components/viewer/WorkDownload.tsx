@@ -1,3 +1,4 @@
+import { transferLink } from "../create/imageTransfer";
 import { formatNames } from "../../lib/workExport";
 import { defaultWorkFormat, exportUrl, rememberFormat, type WorkFormat } from "../../lib/workExport";
 import { useId, useLayoutEffect, useRef, useState } from "react";
@@ -95,6 +96,7 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
           </label>}
           <a
             className="rounded-md px-2.5 py-2 text-center text-sm hover:bg-surface-2"
+            onClick={event => transferLink(event, id)}
             href={exportUrl(art.fileUrl(id), format, withParams, quality)}
             download={format === "original" ? true : id + "." + format}
           >
@@ -104,9 +106,11 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
             <span>{t("prefs.preview.title")}</span>
             {(animation === "gif" ? ["gif"] : ["gif", "mp4", "webp"]).map(ext =>
               <a key={ext} className="rounded-md px-2 py-1 hover:bg-surface-2"
+                onClick={event => transferLink(event, id)}
                 href={art.progressUrl(id) + "." + ext} download={"steps-" + id + "." + ext}>{ext.toUpperCase()}</a>)}
           </div>}
           {task && gridTask === task && <a className="rounded-md px-2.5 py-2 text-center text-sm hover:bg-surface-2"
+            onClick={event => transferLink(event, id)}
             href={art.gridDownloadUrl(id)} download="batch.png">{t("media.grid")}</a>}
         </div>
       )}

@@ -105,7 +105,7 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "detector_settings_get",
-                description: "Library image detector settings: enabled flag (off by default), site filter, checks, preset and tag threshold scale. Only detection signals and labels, never moderation decisions.",
+                description: "Library image detector settings: enabled flag (off by default), checks, preset and tag threshold scale. Only detection signals and labels, never moderation decisions.",
                 schema: nothing,
                 call: |_| get("/detector/settings".into()),
             },
@@ -123,13 +123,12 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "detector_preset_create",
-                description: "Create a user detector preset under models/presets/user-*.json by copying a base preset (library, signed or user id) and applying title, site, checks, limits, tag_threshold_scale and label_sets overrides. label_sets are custom label facets scored by MobileCLIP2 text prompts, e.g. animals: sheep/dog/cat or colors: white/black/red. Answers {preset}.",
+                description: "Create a user detector preset under models/presets/user-*.json by copying a base preset (library, signed or user id) and applying title, checks, limits, tag_threshold_scale and label_sets overrides. label_sets are custom label facets scored by MobileCLIP2 text prompts, e.g. animals: sheep/dog/cat or colors: white/black/red. Answers {preset}.",
                 schema: || object(json!({
                     "title": { "type": "string", "description": "user preset title, up to 80 bytes" },
                     "base": { "type": "string", "description": "preset id to copy: library (default), a signed preset id or a user id" },
                     "id": { "type": "string", "description": "optional user- id, lowercase letters, digits, dots, dashes or underscores" },
                     "update": { "type": "boolean", "description": "update this existing user preset id in place, keeping .previous for rollback" },
-                    "site": { "type": ["string", "null"], "description": "label site filter or null" },
                     "checks": { "type": "object", "description": "booleans for levels, categories, tags, signals, embedding, boxes, quality" },
                     "limits": { "type": "object", "description": "max_tags and max_boxes, 0..1000" },
                     "tag_threshold_scale": { "type": "number", "description": "tag threshold scale in (0, 1]" },
@@ -173,13 +172,13 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "detector_settings_set",
-                description: "Change library image detector settings: enabled=true|false, site, preset (primary preset id), extra_presets (additional preset ids scanned alongside the primary one, each with its own label_sets and checks), tag_threshold_scale in (0,1] or null to clear, checks={levels,categories,tags,signals,embedding,boxes,quality}, limits={max_tags,max_boxes}.",
-                schema: || object(json!({ "enabled": { "type": ["boolean", "null"] }, "site": { "type": ["string", "null"] }, "preset": { "type": "string" }, "extra_presets": { "type": ["array", "null"], "description": "additional preset ids scanned alongside the primary preset; null clears" }, "tag_threshold_scale": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 1 }, "checks": { "type": "object" }, "limits": { "type": ["object", "null"], "description": "max_tags and max_boxes, 0..1000; null clears the override" } }), &[]),
+                description: "Change library image detector settings: enabled=true|false, preset (primary preset id), extra_presets (additional preset ids scanned alongside the primary one, each with its own label_sets and checks), tag_threshold_scale in (0,1] or null to clear, checks={levels,categories,tags,signals,embedding,boxes,quality}, limits={max_tags,max_boxes}.",
+                schema: || object(json!({ "enabled": { "type": ["boolean", "null"] }, "preset": { "type": "string" }, "extra_presets": { "type": ["array", "null"], "description": "additional preset ids scanned alongside the primary preset; null clears" }, "tag_threshold_scale": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 1 }, "checks": { "type": "object" }, "limits": { "type": ["object", "null"], "description": "max_tags and max_boxes, 0..1000; null clears the override" } }), &[]),
                 call: |args| post("/detector/settings".into(), args.clone()),
             },
             Tool {
                 name: "settings_set",
-                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>, stall_seconds=<30 to 86400: how long a running picture may say nothing before it is stopped as engine_stalled, 600 by default>, offline=on|off (the mode without the network: nothing is asked of any address, see network_status), download_limit_kbps=<kilobytes per second shared by all downloads, 0 for no limit>, families_url=default|<https address the catalogue of families is refreshed from, without a login, a query or a fragment: the address is shown and logged, so it must carry no key>; the memory rules (memory_status shows them): memory_mode=auto|ram|disk (auto keeps the whole model on the card or stops the launch with the ways out; ram (default) lets what the card does not hold lie in the computer's memory; disk also lets what the memory does not hold be read from the disk), vram_reserve_mb=<512 to 16384: memory left free on the card, 2048 by default>, vram_limit_mb=<0 for none, or 1024 to 1048576: the card counts as one of this size>, idle_unload_seconds=<0 for never, or 60 to 86400: an idle model leaves the memory after this, 600 by default>, pin_model=on|off (a pinned model is not unloaded for being idle), weights=quant|full (full takes the full weights of a model when they are on disk), quant.<family>=<quantization of that family>|auto (the quantization a model of the catalogue runs with once its files are on disk; auto lets the card choose). Keys and the proxy have tools of their own. Answers the settings after the change.",
+                description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, cloud_daily_limit_usd=<number, 0 for no limit>, stall_seconds=<30 to 86400: how long a running picture may say nothing before it is stopped as engine_stalled, 600 by default>, offline=on|off (the mode without the network: nothing is asked of any address, see network_status), download_limit_kbps=<kilobytes per second shared by all downloads, 0 for no limit>, families_url=default|<https address the catalogue of families is refreshed from, without a login, a query or a fragment: the address is shown and logged, so it must carry no key>; the memory rules (memory_status shows them): memory_mode=auto|ram|disk (auto keeps the whole model on the card or stops the launch with the ways out; ram (default) lets what the card does not hold lie in the computer's memory; disk also lets what the memory does not hold be read from the disk), vram_reserve_mb=<512 to 16384: memory left free on the card, 2048 by default>, vram_limit_mb=<0 for none, or 1024 to 1048576: the card counts as one of this size>, idle_unload_seconds=<0 for never, or 60 to 86400: an idle model leaves the memory after this, 600 by default>, pin_model=on|off (a pinned model is not unloaded for being idle), weights=quant|full (full takes the full weights of a model when they are on disk), quant.<family>=<quantization of that family>|auto (the quantization a model of the catalogue runs with once its files are on disk; auto lets the card choose). Use cloud_policy_set for the run mode and routes. Keys and the proxy have tools of their own. Answers the settings after the change.",
                 schema: || object(json!({ "key": { "type": "string" }, "value": { "type": "string" } }), &["key", "value"]),
                 call: |args| {
                     let key = text(args, "key")?;
@@ -311,6 +310,12 @@ pub(super) fn tools() -> &'static [Tool] {
                 description: "Built-in VLM assistant status: selected provider (local/agent/openrouter/external), installed llama-server runtimes, Qwen3.5-4B / LFM3-VL models, auto-detected shared Qwen encoders from models/image, running state and download progress.",
                 schema: nothing,
                 call: |_| get("/assistant/status".into()),
+            },
+            Tool {
+                name: "assistant_openrouter_models",
+                description: "Read the configured OpenRouter account's text chat models (id, name, context_length, vision, tools). Network required. Sends no messages and makes no changes.",
+                schema: nothing,
+                call: |_| get("/assistant/openrouter/models".into()),
             },
             Tool {
                 name: "assistant_settings_set",
@@ -470,6 +475,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "grid_image",
         "input_image",
         "cloud_estimates",
+        "cloud_quote",
         "vision_status",
         "vision_preview",
         "vision_erase",

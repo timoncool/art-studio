@@ -77,6 +77,15 @@ async fn cloud_stage_policy_is_explicit_persistent_and_shared_with_mcp() {
     assert_eq!(tool(&api, "cloud_policy_get", json!({})).await, local);
     assert!(!policy.exists());
 
+    let (_, settings) = request(&api, Method::GET, "/engine/settings", None).await;
+    assert_eq!(settings["selection"]["run_mode"], "local");
+    let (status, error) = request(&api, Method::POST, "/engine/select",
+        Some(json!({"key":"run_mode","value":"mixed"}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "cloud_policy_required");
+    assert_eq!(fs::read(&selection).unwrap().as_slice(), old_selection);
+    assert!(!policy.exists());
+
     let legacy = root.join("first-run.json");
     let mixed_local = json!({ "mode": "mixed", "stages": { "create": "local", "edit": "local", "upscale": "local" } });
     let completed_cloud = br#"{"passed":true,"how":"cloud"}"#;
@@ -91,6 +100,8 @@ async fn cloud_stage_policy_is_explicit_persistent_and_shared_with_mcp() {
         fs::write(&legacy, record).unwrap();
         assert_eq!(request(&api, Method::GET, "/cloud/policy", None).await, (StatusCode::OK, expected.clone()));
         assert_eq!(&tool(&api, "cloud_policy_get", json!({})).await, expected);
+        let (_, settings) = request(&api, Method::GET, "/engine/settings", None).await;
+        assert_eq!(settings["selection"]["run_mode"], expected["mode"]);
         assert!(!policy.exists());
         assert_eq!(fs::read(&legacy).unwrap().as_slice(), record);
     }
@@ -148,6 +159,8 @@ async fn cloud_stage_policy_is_explicit_persistent_and_shared_with_mcp() {
     assert_eq!(tool(&api, "cloud_policy_set", local.clone()).await, local);
     assert_eq!(request(&api, Method::GET, "/cloud/policy", None).await, (StatusCode::OK, local.clone()));
     assert_eq!(tool(&api, "cloud_policy_set", mixed.clone()).await, mixed);
+    let (_, settings) = request(&api, Method::GET, "/engine/settings", None).await;
+    assert_eq!(settings["selection"]["run_mode"], "mixed");
     assert_eq!(fs::read(&selection).unwrap().as_slice(), old_selection);
 
     let reopened = build_router(AppState::new(&root));

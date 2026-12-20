@@ -3,7 +3,7 @@ export const OPEN_SETTINGS_EVENT = "art:open-settings";
 export const OPEN_HELP_EVENT = "art:open-help";
 export const OPEN_KEYS_EVENT = "art:open-keys";
 
-export const SETTINGS_SECTIONS = ["models", "cloud", "network", "engines", "interface", "voice", "keys", "agent", "privacy", "quality", "about"] as const;
+export const SETTINGS_SECTIONS = ["models", "cloud", "network", "engines", "interface", "library", "detectors", "voice", "keys", "agent", "privacy", "quality", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The name and the hint of every section, as keys of the window's texts. */
@@ -13,6 +13,8 @@ export const SECTION_LABEL = {
   network: ["prefs.sections.network", "prefs.sections.networkHint"],
   engines: ["shell.sections.engines", "shell.sections.enginesHint"],
   interface: ["prefs.sections.interface", "prefs.sections.interfaceHint"],
+  library: ["prefs.sections.library", "prefs.sections.libraryHint"],
+  detectors: ["prefs.sections.detectors", "prefs.sections.detectorsHint"],
   voice: ["prefs.sections.voice", "prefs.sections.voiceHint"],
   keys: ["prefs.sections.keys", "prefs.sections.keysHint"],
   agent: ["prefs.sections.agent", "prefs.sections.agentHint"],
@@ -29,7 +31,20 @@ export function openSettings(target: string): void {
 
 // A target the settings window can open: a section of `available`, otherwise null (never silently the first section).
 export function parseSettingsTarget(target: string | null | undefined, available: readonly SettingsSection[]): SettingsTarget | null {
-  const [page, part] = (target ?? "").split(":");
+  let [page, part] = (target ?? "").split(":");
+  if (page === "interface" && (part === "detector" || part === "detectors")) {
+    page = "detectors";
+    part = "";
+  } else if (page === "interface" && ["library", "gallery", "storage", "storage_format", "metrics", "image_metrics", "semantic", "semantic_review", "preview", "save_preview_gif"].includes(part)) {
+    page = "library";
+    if (part === "library") part = "";
+  }
+  if (page === "library") {
+    if (part === "storage_format") part = "storage";
+    if (part === "image_metrics") part = "metrics";
+    if (part === "semantic_review") part = "semantic";
+    if (part === "save_preview_gif") part = "gif";
+  }
   const section = available.find((s) => s === page);
   return section ? { section, part: part || null } : null;
 }

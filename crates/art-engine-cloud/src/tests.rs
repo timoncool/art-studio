@@ -1970,3 +1970,105 @@ fn provider_response_keeps_wire_cost_and_sums_only_matching_rows() {
         assert_eq!(amount.and_then(spend::Decimal::microusd), None);
     }
 }
+
+fn openrouter_joined_fixture() -> CloudCatalog {
+    let general = json!({"data":[
+        {"id":"fixture/paint", "architecture":{"input_modalities":["text","image"],"output_modalities":["text","image"]},
+         "endpoints":["/api/v1/images","/api/v1/chat/completions"], "supported_parameters":["seed","temperature"],
+         "pricing":{"image_output":"0.0000031","other":[42]}},
+        {"id":"fixture/paint:batch","architecture":{"input_modalities":["text"],"output_modalities":["image"]},
+         "endpoints":["/api/v1/batches"]},
+        {"id":"fixture/chat","architecture":{"input_modalities":["text"],"output_modalities":["image","text"]},
+         "endpoints":["/api/v1/chat/completions"]},
+        {"id":"fixture/text","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]}},
+        {"id":"fixture/missing","architecture":{"input_modalities":["text"],"output_modalities":["image"]},
+         "endpoints":["/api/v1/images"]}
+    ]});
+    let specific = json!({"data":[
+        {"id":"fixture/paint","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
+         "supported_parameters":{"aspect_ratio":{"type":"enum","values":["1:1","2:1"]},
+         "resolution":{"type":"enum","values":["1K","2K"]},"n":{"type":"range","min":1,"max":3},
+         "input_references":{"type":"range","min":0,"max":1}}},
+        {"id":"fixture/chat","supported_parameters":{"seed":true}},
+        {"id":"fixture/not-selected","architecture":{"input_modalities":["text"],"output_modalities":["image"]},
+         "supported_parameters":{}}
+    ]});
+    CloudCatalog::from_openrouter_lists(&serde_json::to_vec(&general).unwrap(), &serde_json::to_vec(&specific).unwrap()).unwrap()
+}
+
+const OPENROUTER_RATES: &[u8] = br#"{"id":"fixture/paint","endpoints":[{"pricing":[
+    {"billable":"output_image","unit":"image","cost_usd":"0.01"},
+    {"billable":"input_reference","unit":"image","cost_usd":0.002}
+]}]}"#;
+
+#[test]
+fn openrouter_join_retains_display_only_models_and_rejects_stale_tariffs() {
+    let mut catalog = openrouter_joined_fixture();
+    assert_eq!(catalog.openrouter_forms().len(), 4);
+    assert_eq!(catalog.openrouter_price_ids(), vec!["fixture/paint"]);
+    assert!(catalog.form(OPENROUTER).unwrap().display_only_reason.is_some());
+    assert!(catalog.prepare_quote(&request(OPENROUTER)).is_err());
+    catalog.set_openrouter_prices("fixture/paint", OPENROUTER_RATES).unwrap();
+    let mut loaded = CloudCatalog::from_snapshot(&catalog.to_snapshot().unwrap()).unwrap();
+    let view = loaded.form(OPENROUTER).unwrap();
+    assert!(view.display_only_reason.is_none());
+    assert_eq!(view.openrouter_modalities.unwrap(), vec!["text", "image"]);
+    assert_eq!(view.operations, vec![Operation::Create, Operation::Edit]);
+    assert!(!view.fields.iter().any(|field| matches!(field.key.as_str(), "size" | "seed" | "temperature")));
+    assert_eq!(loaded.prepare_quote(&request(OPENROUTER)).unwrap().amount_microusd, 10_000);
+    assert!(loaded.set_openrouter_prices("fixture/paint", br#"{"id":"other","endpoints":[{}]}"#).is_err());
+    assert!(loaded.prepare_quote(&request(OPENROUTER)).is_err());
+    loaded.replace_openrouter(CloudCatalog::default());
+    assert!(loaded.openrouter_forms().is_empty());
+}
+
+#[test]
+fn openrouter_does_not_offer_plain_generation_for_required_references_or_svg() {
+    let catalog = CloudCatalog::from_openrouter_models(br#"{"data":[
+        {"id":"fixture/edit","architecture":{"input_modalities":["text","image"],"output_modalities":["image"]},
+         "supported_parameters":{"input_references":{"type":"range","min":1,"max":3}}},
+        {"id":"fixture/vector","architecture":{"input_modalities":["text"],"output_modalities":["image"]},
+         "supported_parameters":{"output_format":{"type":"enum","values":["svg"]}}},
+        {"id":"fixture/only-text","architecture":{"input_modalities":["text"],"output_modalities":["image"]},
+         "supported_parameters":{"input_references":{"type":"range","min":0,"max":3}}}
+    ]}"#).unwrap();
+    assert_eq!(catalog.form("cloud:openrouter:fixture/edit").unwrap().operations, vec![Operation::Edit]);
+    assert!(catalog.form("cloud:openrouter:fixture/vector").unwrap().operations.is_empty());
+    assert_eq!(catalog.form("cloud:openrouter:fixture/only-text").unwrap().operations, vec![Operation::Create]);
+}
+
+#[tokio::test]
+async fn openrouter_mock_images_uses_only_advertised_fields_and_keeps_actual_pixels() {
+    let fixture = Fixture::new(|seen| {
+        assert_eq!(seen.host(), "openrouter.ai");
+        assert_eq!(seen.method, "POST");
+        assert_eq!(seen.path, "/api/v1/images");
+        let mut body = seen.body.clone();
+        let refs = body.as_object_mut().unwrap().remove("input_references").unwrap();
+        assert_eq!(refs.as_array().unwrap().len(), 1);
+        assert_eq!(refs[0]["type"], "image_url");
+        assert!(refs[0]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+        assert_eq!(body, json!({"model":"fixture/paint", "prompt":PROMPT, "n":1, "aspect_ratio":"2:1", "resolution":"1K"}));
+        let data = base64::engine::general_purpose::STANDARD.encode(png(128, 64));
+        Reply::json("200 OK", json!({"data":[{"b64_json":data, "media_type":"image/png"}], "usage":{"cost":0.012}}))
+    });
+    let mut catalog = openrouter_joined_fixture();
+    catalog.set_openrouter_prices("fixture/paint", OPENROUTER_RATES).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = authorized(catalog, &fixture, fixture_ledger(dir.path(), 0));
+    engine.load(&set(OPENROUTER), &BUDGET).unwrap();
+    let mut req = request(OPENROUTER);
+    req.references.push(art_engine_api::Reference { image: Pixels::filled(8, 8, 3, 0), weight: 1.0 });
+    req.raw.insert("aspect_ratio".into(), json!("2:1"));
+    req.raw.insert("resolution".into(), json!("1K"));
+    assert_eq!(engine.prepare_quote(&req).unwrap().amount_microusd, 12_000);
+    for (key, value) in [("n", json!(3)), ("seed", json!(1)), ("aspect_ratio", json!("4:5")), ("model", json!("other"))] {
+        let mut invalid = req.clone();
+        invalid.raw.insert(key.into(), value);
+        assert!(engine.prepare_quote(&invalid).is_err());
+    }
+    assert_eq!(fixture.paid(), 0);
+    let output = engine.run(&req, &CancelFlag::new(), &mut Record::default()).unwrap();
+    assert_eq!((output.image.width, output.image.height), (128, 64));
+    assert_eq!(fixture.paid(), 1);
+}

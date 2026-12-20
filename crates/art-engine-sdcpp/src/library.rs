@@ -286,6 +286,14 @@ fn failure_detail(said: String, logged: Option<String>) -> String {
     }
 }
 
+type SetLogV3 = unsafe extern "C" fn(LogCb, *mut c_void, bool);
+
+unsafe fn register_log_v3(register: SetLogV3, backend: BackendId) {
+    // Vulkan can report device loss only in the log. Queuing it lets last_error()
+    // see a generic failure and the next run inherit the late diagnostic.
+    unsafe { register(on_log, std::ptr::null_mut(), backend != BackendId::Vulkan) };
+}
+
 pub(crate) fn forget_logged_error() {
     *LAST_LOGGED_ERROR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
 }
@@ -402,13 +410,12 @@ impl Library {
 
     pub(crate) fn install_log(&self, threaded_abi: bool) -> Result<(), EngineError> {
         if threaded_abi {
-            type SetLogV3 = unsafe extern "C" fn(LogCb, *mut c_void, bool);
             // SAFETY: only an approved sdcpp-c-3 revision takes this branch. The callback
             // and the null userdata remain valid for the lifetime of the engine.
             unsafe {
                 let register = self._engine.get::<SetLogV3>(b"sd_set_log_callback\0")
                     .map_err(|error| unavailable("engine_library_missing", error.to_string()))?;
-                register(on_log, std::ptr::null_mut(), true);
+                register_log_v3(*register, self.backend);
             }
         } else {
             unsafe { (self.api.sd_set_log_callback)(on_log, std::ptr::null_mut()) };
@@ -662,6 +669,29 @@ mod tests {
         assert!(matches!(require_upscale_progress(None),
             Err(EngineError::Unavailable { code, detail })
                 if code == "needs_engine_update" && detail.contains("sd_upscaler_set_progress_callback")));
+    }
+
+    #[test]
+    fn vulkan_device_loss_does_not_wait_for_the_c3_output_thread() {
+        // A stalled output thread delivers none of the queued messages before last_error().
+        unsafe extern "C" fn register(callback: LogCb, data: *mut c_void, queued: bool) {
+            if !queued {
+                callback(4, c"ggml: ggml_vulkan: device lost on Vulkan0".as_ptr(), data);
+                callback(4, c"scheduler cleanup failed: vk::Queue::submit: ErrorDeviceLost".as_ptr(), data);
+            }
+        }
+        let _guard = NATIVE_LOG_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let generic = "diffusion compute failed";
+        for (backend, expected) in [
+            (BackendId::Vulkan, "ggml: ggml_vulkan: device lost on Vulkan0"),
+            (BackendId::Cuda12, generic),
+            (BackendId::Cuda13, generic),
+        ] {
+            forget_logged_error();
+            unsafe { register_log_v3(register, backend) };
+            let logged = LAST_LOGGED_ERROR.lock().unwrap_or_else(|e| e.into_inner()).take();
+            assert_eq!(failure_detail(generic.into(), logged), expected, "{backend:?}");
+        }
     }
 
     #[test]

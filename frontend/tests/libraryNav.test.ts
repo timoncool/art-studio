@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as outputFolder from "../src/lib/outputFolder";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { showInLibrary, useLibraryNav } from "../src/components/library/libraryNav";
 import { useLibraryBatch, useLibrarySearch, useLibraryTrash } from "../src/components/library/librarySearch";
@@ -87,6 +88,24 @@ describe("showing a work in the Library", () => {
 });
 
 describe("viewing work through gallery updates", () => {
+  it("keeps the grouping action in the results row and counts prompt matches beyond the first page", async () => {
+    const pages = vi.spyOn(art, "works")
+      .mockResolvedValueOnce(searchPage([work("alpha", 2)], 2))
+      .mockResolvedValueOnce(searchPage([{ ...work("beta", 1), prompt: "alpha" }]));
+    await mount();
+    expect(host.querySelectorAll(".lb-head .lb-toolbar .lb-tab")).toHaveLength(4);
+    expect(host.querySelectorAll(".lb-head .lb-results-toolbar .lb-quick-chip")).toHaveLength(5);
+    const toggles = host.querySelectorAll<HTMLButtonElement>(".lb-stack-toggle");
+    expect(toggles).toHaveLength(1);
+    expect(toggles[0].closest(".lb-results-toolbar")).not.toBeNull();
+    await click(toggles[0]);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(pages).toHaveBeenCalledTimes(2);
+    expect(host.querySelector("[data-stack-representative]")?.getAttribute("aria-label")).toBe("Show stack (2)");
+    await click(toggles[0]);
+    expect(host.querySelectorAll(".lb-tile[data-work-id]")).toHaveLength(2);
+  });
+
   it("builds folders from the same filtered library and continues the same result pages", async () => {
     const pages = vi.spyOn(art, "works")
       .mockResolvedValueOnce(searchPage([work("alpha", 2)], 2))
@@ -95,13 +114,75 @@ describe("viewing work through gallery updates", () => {
     await click(action(en.library.folders.tab));
     expect(host.querySelectorAll(".lb-folder-card")).toHaveLength(1);
     expect(pages).toHaveBeenCalledTimes(1);
-    await click(action(en.create.search.showMore));
+    expect(host.textContent).toContain(en.library.folders.partial.replace("{{n}}", "1"));
+    await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(host.querySelectorAll(".lb-folder-card")).toHaveLength(2);
     await click(host.querySelectorAll<HTMLButtonElement>(".lb-folder-card")[1]);
     expect(document.activeElement).toBe(host.querySelector(".lb-folders-head button"));
     await click(host.querySelector<HTMLButtonElement>(".lb-folders-head button"));
     expect(document.activeElement).toBe(host.querySelectorAll(".lb-folder-card")[1]);
     expect(pages).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens named disk folders by default, loads remaining pages inside them, and preserves Works", async () => {
+    vi.spyOn(outputFolder, "getOutputFolder").mockReturnValue("Orbits");
+    const listing = vi.spyOn(art, "workFolders").mockResolvedValue({ folders: ["Orbits", "Empty"] });
+    const read = vi.spyOn(art, "works")
+      .mockResolvedValueOnce(searchPage([{ ...work("alpha", 4), folder: "Orbits" }], 4))
+      .mockResolvedValueOnce(searchPage([{ ...work("beta", 3), folder: "Other" }], 3))
+      .mockResolvedValueOnce(searchPage([{ ...work("gamma", 2), folder: "Orbits" }]));
+    await mount();
+    await click(action(en.library.folders.tab));
+    expect(action(en.library.folders.disk)?.getAttribute("aria-pressed")).toBe("true");
+    expect(listing).toHaveBeenCalledTimes(1);
+    await click(host.querySelector<HTMLButtonElement>('[data-folder="disk:Orbits"]'));
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(read).toHaveBeenCalledTimes(3);
+    const buttons = host.querySelectorAll<HTMLButtonElement>(".lb-folder-work");
+    expect(Array.from(buttons, button => button.getAttribute("aria-label"))).toEqual(["alpha", "gamma"]);
+    await click(buttons[1]);
+    expect(viewing()).toBe("gamma");
+    expect(host.querySelector("[data-items]")?.getAttribute("data-items")).toBe("alpha,gamma");
+    await click(action("Close"));
+    await click(action(en.library.folders.back));
+    await click(host.querySelector<HTMLButtonElement>('[data-folder="disk:Empty"]'));
+    expect(host.textContent).toContain(en.library.folders.emptyFolder);
+    await click(action(en.library.folders.back));
+    await click(action(en.library.folders.topics));
+    expect(host.querySelector('[data-folder^="disk:"]')).toBeNull();
+    await click(action(en.library.promptGroups.works));
+    expect(gallery()).toEqual(["alpha", "beta", "gamma"]);
+  });
+
+  it("does not expose disk inventory to a filtered search or keep fetching after leaving Folders", async () => {
+    const listing = vi.spyOn(art, "workFolders").mockResolvedValue({ folders: ["Private"] });
+    const read = vi.spyOn(art, "works").mockResolvedValue(searchPage([{ ...work("lake", 2), folder: "Lake" }], 2));
+    await mount();
+    await act(async () => useLibrarySearch.getState().setFilters({ models: ["test"] }));
+    await click(action(en.library.folders.tab));
+    await click(action(en.library.folders.disk));
+    expect(listing).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-folder="disk:Lake"]')).not.toBeNull();
+    await click(action(en.library.promptGroups.works));
+    await act(async () => vi.advanceTimersByTimeAsync(5));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops draining on errors and resumes the same cursor on explicit retry", async () => {
+    const read = vi.spyOn(art, "works")
+      .mockResolvedValueOnce(searchPage([work("alpha", 2)], 2))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(searchPage([work("beta", 1)]));
+    await mount();
+    await click(action(en.library.folders.tab));
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(host.querySelectorAll(".lb-folder-card")).toHaveLength(1);
+    await click(action(en.create.search.retry));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read.mock.calls[2][0]).toEqual(read.mock.calls[1][0]);
+    expect(host.querySelectorAll(".lb-folder-card")).toHaveLength(2);
   });
 
   it("keeps a picture from a later page open and loaded tiles available during a failed refresh", async () => {

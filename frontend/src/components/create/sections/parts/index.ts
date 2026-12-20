@@ -1,7 +1,7 @@
 import type { ModelCard, Recipe } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
 import { isNotInstalled } from "../../modelDownload";
-import { engineBytes, engineNeed, familyOf, stopsOf, wantedOf } from "../../../models/familiesLogic";
+import { engineBytes, engineNeed, familyOf, requiredCount, stopsOf } from "../../../models/familiesLogic";
 import { useFamilies } from "../../../models/familiesStore";
 import { openSection, touchSections, type Problem, type Section, type Words } from "../../sections";
 import Body from "./Body";
@@ -49,16 +49,18 @@ export const section: Section = {
   contribute: (recipe: Recipe) => recipe,
   summary: (model): Words | null => {
     if (model?.model_parts && model.place === "local") {
-      return model.model_parts.missing.length ? { key: "create.parts.diagnosisSummary" } : null;
+      const { missing } = model.model_parts;
+      if (!missing.length) return null;
+      return missing.some((part) => part.requirement !== "optional" || part.reason === "saved_choice_unavailable")
+        ? { key: "create.parts.diagnosisSummary" } : { key: "create.parts.diagnosisOptional" };
     }
     const family = familyOf(useFamilies.getState().overview, model?.family);
     if (!family) return null;
     if (family.files_total === 0) return null;
-    const wanted = wantedOf(family, null);
-    if (wanted.complete && family.blocking.length === 0) return { key: "create.parts.summaryDone", values: { count: wanted.total } };
-    const blocked = new Set(family.blocking.map((part) => part.slot));
-    const unusable = wanted.files.filter((file) => file.presence === "unrecognised" && file.slot && blocked.has(file.slot)).length;
-    return { key: "create.parts.summaryMissing", values: { done: wanted.done - unusable, count: wanted.total } };
+    const { done, total, complete } = requiredCount(family);
+    if (!total) return null;
+    if (complete) return { key: "create.parts.summaryDone", values: { count: total } };
+    return { key: "create.parts.summaryMissing", values: { done, count: total } };
   },
   changed: () => false,
   problems,

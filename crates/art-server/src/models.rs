@@ -30,6 +30,9 @@ pub(crate) struct Card {
     /// The downloads the model consists of, by their ids in the manifest of downloads.
     pub(crate) components: Vec<String>,
     pub(crate) caps: Capabilities,
+    /// Available single-pass inpainting method for the resolved files (not a download offer).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inpaint: Option<InpaintMethod>,
     pub(crate) defaults: Defaults,
     pub(crate) size: SizeRule,
     pub(crate) params: Vec<ParamSpec>,
@@ -39,6 +42,15 @@ pub(crate) struct Card {
 pub(crate) struct ModelParts {
     quant: String,
     missing: Vec<MissingPart>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reference_downloads: Vec<AccessoryDownload>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct AccessoryDownload {
+    name: String,
+    #[serde(flatten)]
+    download: PartDownload,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -217,6 +229,7 @@ fn card(id: &str, name: &str, manifest: &EngineManifest, family: &Family, unavai
         model_parts: None,
         components: components.iter().map(|component| component.to_string()).collect(),
         caps: family.caps.clone(),
+        inpaint: None,
         defaults: family.defaults.clone(),
         size: family.size.clone(),
         params: family.params.clone(),
@@ -261,7 +274,7 @@ struct ModelFiles<'a> {
 /// offers the family or it lists no files.
 fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, source: ModelFiles<'_>, chosen: Option<&str>) -> Option<(Card, Resolved)> {
     let ModelFiles { root, disk, vram, download_models_root } = source;
-    let entry = engines.entries().iter().find(|entry| entry.id == listed.engine)?;
+    let entry = engines.entry(&listed.engine)?;
     let manifest = entry.engine.describe();
     let family = manifest.family(&listed.id)?;
     let picked = listed.running(doc, vram, disk, chosen, engines.rules().weights == crate::engines::rules::Weights::Full)?;
@@ -299,9 +312,70 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, source: Mo
             let bytes = crate::app::exact_part_download_bytes(doc, root, models_root, vram, &listed.id, quant, &file.id)?;
             Some(PartDownload { family: listed.id.clone(), quant: quant.clone(), only: [file.id.clone()], bytes })
         };
-        card.model_parts = Some(ModelParts { quant: quant.clone(), missing: missing_parts(doc, listed, &files, &blocked, &explicitly_missing, offer) });
+        let reference_downloads = download_models_root.filter(|_| blocked.is_empty()).map(|models_root| {
+            reference_downloads(doc, listed, &files, root, models_root, quant)
+        }).unwrap_or_default();
+        card.model_parts = Some(ModelParts { quant: quant.clone(), missing: missing_parts(doc, listed, &files, &blocked, &explicitly_missing, offer), reference_downloads });
     }
     Some((card, resolved(&manifest, family, model, Some(quant.clone()))))
+}
+
+fn accessory_download(doc: &Doc, root: &Path, models_root: &Path, family: &str, quant: &str, id: &str, role: PartRole) -> Option<AccessoryDownload> {
+    let file = doc.file(id).filter(|file| file.role == role)?;
+    let bytes = crate::app::exact_part_download_bytes(doc, root, models_root, 0, family, quant, id)?;
+    Some(AccessoryDownload {
+        name: file.name.clone(),
+        download: PartDownload { family: family.into(), quant: quant.into(), only: [id.into()], bytes },
+    })
+}
+
+fn projector_for(encoder: &str) -> Option<&'static str> {
+    if encoder.starts_with("image-encoder-qwen3-vl-4b") {
+        Some(families::KREA_PROJECTOR)
+    } else if encoder.starts_with("image-encoder-qwen3-vl-8b-ablit-") {
+        Some("image-projector-qwen3-vl-8b-ablit")
+    } else if encoder.starts_with("image-encoder-qwen3-vl-8b-") {
+        Some("image-projector-qwen3-vl-8b")
+    } else {
+        None
+    }
+}
+
+/// A shared assistant encoder may be present without any diffusion weights. A single-file
+/// install never pulls in the rest of the associated image family.
+pub(crate) fn assistant_projector_download(root: &Path, models_root: &Path, encoder: &str) -> Option<AccessoryDownload> {
+    let doc = families::doc();
+    let id = projector_for(encoder)?;
+    let family = doc.families.iter().find(|family| {
+        family.slots.iter().any(|slot| slot.slot == "llm" && slot.files.iter().any(|file| file == encoder))
+            && (family.extras.iter().any(|extra| extra.file == id)
+                || family.slots.iter().any(|slot| slot.role == PartRole::Projector && slot.files.iter().any(|file| file == id)))
+    })?;
+    let quant = &family.variants.first()?.quant;
+    accessory_download(doc, root, models_root, &family.id, quant, id, PartRole::Projector)
+}
+
+/// Only offer the files for the selected, known encoder. A local/custom encoder can contain
+/// its own vision tower. Klein uses its projector for assistant vision, not for generation.
+fn reference_downloads(doc: &Doc, family: &families::Family, files: &[PartFile], root: &Path, models_root: &Path, quant: &str) -> Vec<AccessoryDownload> {
+    let krea = family.id == "krea2-turbo";
+    let projector = family.slots.iter().find(|slot| slot.role == PartRole::Projector && !slot.default && !slot.required);
+    if !krea && projector.is_none() {
+        return Vec::new();
+    }
+    let mut offers = Vec::new();
+    let encoder = files.iter().find(|part| part.slot.as_deref() == Some("llm") && part.presence == Presence::Installed);
+    if let Some(preferred) = encoder.and_then(|encoder| projector_for(&encoder.id)) {
+        if !files.iter().any(|part| part.role == PartRole::Projector) {
+            let id = projector.and_then(|slot| slot.files.iter().find(|file| file.as_str() == preferred).or_else(|| slot.files.first()))
+                .map_or(preferred, String::as_str);
+            offers.extend(accessory_download(doc, root, models_root, &family.id, quant, id, PartRole::Projector));
+        }
+    }
+    if krea {
+        offers.extend(accessory_download(doc, root, models_root, &family.id, quant, families::KREA_STYLE, PartRole::Lora));
+    }
+    offers
 }
 
 fn missing_parts(doc: &Doc, listed: &families::Family, files: &[PartFile], blocked: &[String], explicitly_missing: &[&str], offer: impl Fn(&PartFile) -> Option<PartDownload>) -> Vec<MissingPart> {
@@ -319,7 +393,7 @@ fn missing_parts(doc: &Doc, listed: &families::Family, files: &[PartFile], block
                 _ => return None,
             }
         };
-        let requirement = if slot.required {
+        let requirement = if slot.required || file.is_some_and(|part| part.required) {
             PartRequirement::Required
         } else if blocking && slot.one_of.is_some() {
             PartRequirement::OneOf
@@ -415,6 +489,39 @@ fn set_id(listed: &families::Family, files: &[PartFile], root: &Path, local: &[L
     }
 }
 
+/// Style references need the vision context as well as the request LoRA.
+/// Keep the ordinary model (and its context key) unchanged even when both
+/// optional downloads are installed. Identity Edit is a different adapter.
+pub(crate) fn with_reference_parts<'a>(model: &'a Model, root: &Path, has_refs: bool) -> std::borrow::Cow<'a, Model> {
+    reference_parts(model, root, has_refs, &families::Folder::new(root))
+}
+
+fn reference_parts<'a>(model: &'a Model, root: &Path, has_refs: bool, disk: &dyn families::Disk) -> std::borrow::Cow<'a, Model> {
+    if !has_refs || model.engine != "sdcpp" || model.set.family != "krea2-turbo" {
+        return std::borrow::Cow::Borrowed(model);
+    }
+    let doc = families::doc();
+    let Some(family) = doc.family(&model.set.family).filter(|family| family.engine == model.engine) else {
+        return std::borrow::Cow::Borrowed(model);
+    };
+    let mut result = std::borrow::Cow::Borrowed(model);
+    for (id, slot, role) in [
+        (families::KREA_PROJECTOR, "llm_vision", PartRole::Projector),
+        (families::KREA_STYLE, "krea_style_lora", PartRole::Lora),
+    ] {
+        if model.set.parts.iter().any(|part| part.slot == slot) || !family.extras.iter().any(|extra| extra.file == id) {
+            continue;
+        }
+        let Some(file) = doc.file(id).filter(|file| file.role == role && families::presence(file, disk) == Presence::Installed) else {
+            continue;
+        };
+        let set = &mut result.to_mut().set;
+        set.parts.push(ModelPart { slot: slot.into(), role: engine_role(role), path: root.join(&file.dest) });
+        set.id.push_str(&format!("@{slot}-{}", file.sha256));
+    }
+    result
+}
+
 fn all(engines: &Engines, offer_part_downloads: bool) -> Vec<(Card, Resolved)> {
     let (root, doc, vram) = (engines.root(), families::doc(), engines.card_for_choice());
     let models_root = crate::app::models_root(root);
@@ -428,24 +535,102 @@ fn all(engines: &Engines, offer_part_downloads: bool) -> Vec<(Card, Resolved)> {
         .collect()
 }
 
+/// A catalogue download is not a new family. Reuse the installed route and
+/// its exact encoders/VAE, replacing only a single compatible diffusion file.
+/// An unrecognised download remains visible in Assets, never as its base.
+pub(crate) fn include_checkpoints(root: &Path, rows: &mut Vec<(Card, Resolved)>, only: Option<&str>) {
+    use crate::assets::checkpoints;
+    let mut signatures = HashMap::new();
+    for entry in checkpoints::installed(root) {
+        if only.is_some_and(|id| id != entry.id) || rows.iter().any(|(card, _)| card.id == entry.id) {
+            continue;
+        }
+        let Some((base, route)) = rows.iter().find(|(card, _)| card.id == entry.family
+            && card.engine == art_engine_sdcpp::ENGINE_ID && card.place == Place::Local && card.unavailable.is_none()) else { continue };
+        let mut diffusion = route.model.set.parts.iter().filter(|part| part.role == Role::Diffusion);
+        let Some(original) = diffusion.next() else { continue };
+        if diffusion.next().is_some() { continue; }
+        let Some(expected) = *signatures.entry(original.path.clone()).or_insert_with(|| checkpoints::signature(&original.path)) else { continue };
+        if checkpoints::signature(&entry.path) != Some(expected) { continue; }
+        let mut card = base.clone();
+        card.id = entry.id;
+        card.name = entry.name;
+        if let Some(parts) = card.model_parts.as_mut() {
+            parts.quant.clone_from(&entry.format);
+        }
+        let mut derivative = route.clone();
+        derivative.quant = Some(entry.format);
+        let set = &mut derivative.model.set;
+        set.id = format!("{}@{}", card.id, set.id);
+        if let Some(part) = set.parts.iter_mut().find(|part| part.role == Role::Diffusion) {
+            part.path = entry.path;
+            rows.push((card, derivative));
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn checkpoint_fixture(root: &Path) -> Vec<(Card, Resolved)> {
+    let (mut card, mut route) = all(&Engines::bare(), false).into_iter().find(|(card, _)| card.id == "krea2-turbo").unwrap();
+    card.unavailable = None;
+    let base = root.join("example.safetensors");
+    std::fs::write(&base, crate::assets::tests::tiny_safetensors(serde_json::json!({}))).unwrap();
+    route.model.set.parts = vec![
+        ModelPart { role: Role::Diffusion, slot: "diffusion".into(), path: base },
+        ModelPart { role: Role::Vae, slot: "vae".into(), path: root.join("vae.safetensors") },
+    ];
+    vec![(card, route)]
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum InpaintMethod {
+    Dedicated,
+    Latent,
+    Software,
+}
+
+fn inpaint_method(card: &Card, set: &ModelSet) -> Option<InpaintMethod> {
+    if card.place != Place::Local || card.unavailable.is_some() {
+        return None;
+    }
+    if card.caps.mask == art_engine_api::MaskSupport::Native {
+        let vision = set.parts.iter().any(|part| part.slot == "llm_vision");
+        if card.engine == art_engine_sdcpp::ENGINE_ID && art_engine_sdcpp::model_specific_inpaint(&card.family, vision) {
+            return Some(InpaintMethod::Dedicated);
+        }
+        return Some(InpaintMethod::Latent);
+    }
+    (card.caps.refine || (card.caps.references > 0 && (card.caps.edit_by_words || card.caps.create)))
+        .then_some(InpaintMethod::Software)
+}
+
 pub(crate) fn cards(engines: &Engines) -> Vec<Card> {
-    all(engines, true).into_iter().map(|(card, _)| card).collect()
+    let mut rows = all(engines, true);
+    include_checkpoints(engines.root(), &mut rows, None);
+    rows.into_iter().map(|(mut card, resolved)| {
+        card.inpaint = inpaint_method(&card, &resolved.model.set);
+        card
+    }).collect()
 }
 
 #[derive(Serialize)]
 pub(crate) struct FileConsumer {
-    id: String,
+    pub(crate) id: String,
     name: String,
 }
 
 pub(crate) fn file_consumers(engines: &Engines) -> HashMap<PathBuf, Vec<FileConsumer>> {
     let mut consumers: HashMap<PathBuf, Vec<FileConsumer>> = HashMap::new();
-    for (card, resolved) in all(engines, false) {
+    let mut rows = all(engines, false);
+    include_checkpoints(engines.root(), &mut rows, None);
+    for (card, resolved) in rows {
         if resolved.place != Place::Local {
             continue;
         }
-        for part in resolved.model.set.parts {
-            let families = consumers.entry(part.path).or_default();
+        let with_extras = with_reference_parts(&resolved.model, engines.root(), true);
+        for part in &with_extras.set.parts {
+            let families = consumers.entry(part.path.clone()).or_default();
             if !families.iter().any(|family| family.id == card.family) {
                 families.push(FileConsumer { id: card.family.clone(), name: card.name.clone() });
             }
@@ -456,7 +641,11 @@ pub(crate) fn file_consumers(engines: &Engines) -> HashMap<PathBuf, Vec<FileCons
 
 /// The model a recipe names; `None` when there is no such model.
 pub(crate) fn resolve(engines: &Engines, id: &str) -> Option<Resolved> {
-    all(engines, false).into_iter().find(|(card, _)| card.id == id).map(|(_, resolved)| resolved)
+    let mut rows = all(engines, false);
+    if id.starts_with(crate::assets::checkpoints::PREFIX) {
+        include_checkpoints(engines.root(), &mut rows, Some(id));
+    }
+    rows.into_iter().find(|(card, _)| card.id == id).map(|(_, resolved)| resolved)
 }
 
 /// The largest quantization of the family that is smaller than the one in use and stays on this card whole;
@@ -733,7 +922,7 @@ mod tests {
         std::fs::write(&path, before).unwrap();
 
         let engines = Engines::new(root.path());
-        let entry = engines.entries().iter().find(|entry| entry.id == art_engine_mock::ENGINE_ID).unwrap();
+        let entry = engines.entry(art_engine_mock::ENGINE_ID).unwrap();
         let mut set = entry.own_sets[0].clone();
         set.parts.push(ModelPart { role: Role::TextEncoder, slot: "llm".into(), path: path.clone() });
         let part = PartFile {
@@ -961,6 +1150,93 @@ mod tests {
     }
 
     #[test]
+    fn inpaint_method_follows_resolved_files_and_never_automatically_offers_cloud() {
+        let engines = Engines::bare();
+        let root = tempfile::tempdir().unwrap();
+        let doc = families::doc();
+        let disk = Holding(doc.files.iter().map(|file| (file.dest.clone(), file.bytes)).collect());
+        for id in ["fibo2-dev", "fibo2-edit-turbo", "krea2-turbo", "p-h3-image", "minimax-h3-image"] {
+            let family = doc.family(id).unwrap();
+            let (mut card, resolved) = of_listed(doc, family, &engines, fixture_files(root.path(), &disk), None).unwrap();
+            let mut set = resolved.model.set;
+            card.unavailable = None; // mock an installed runtime, not a particular GPU
+            let expected = match id {
+                "krea2-turbo" => InpaintMethod::Latent,
+                "p-h3-image" | "minimax-h3-image" => InpaintMethod::Software,
+                _ => InpaintMethod::Dedicated,
+            };
+            assert_eq!(inpaint_method(&card, &set), Some(expected), "{id}");
+            if expected == InpaintMethod::Dedicated {
+                set.parts.retain(|part| part.slot != "llm_vision");
+                assert_eq!(inpaint_method(&card, &set), Some(InpaintMethod::Latent));
+            }
+            card.unavailable = Some(Unavailable { code: "not_installed".into(), detail: String::new() });
+            assert_eq!(inpaint_method(&card, &set), None);
+            card.unavailable = None;
+            card.place = Place::Cloud;
+            assert_eq!(inpaint_method(&card, &set), None);
+        }
+    }
+
+    #[test]
+    fn explicit_reference_offers_are_separate_from_ordinary_model_downloads() {
+        let root = tempfile::tempdir().unwrap();
+        let models_root = root.path().join("models");
+        let doc = families::doc();
+        let mut disk = Holding(HashMap::new());
+        let mut add = |id: &str| {
+            let file = doc.file(id).unwrap();
+            disk.0.insert(file.dest.clone(), file.bytes);
+        };
+        add("image-encoder-qwen3-vl-4b");
+        add("image-encoder-qwen3-vl-8b-ablit-q4_k_m");
+        let offered = |id: &str, disk: &Holding| {
+            let family = doc.family(id).unwrap();
+            let chosen = families::pick(doc, family, 0, disk, None).unwrap().chosen;
+            let files = families::files_of(doc, family, &chosen, disk);
+            reference_downloads(doc, family, &files, root.path(), &models_root, &chosen.variant.quant)
+                .into_iter().map(|o| o.download.only[0].clone()).collect::<Vec<_>>()
+        };
+        assert!(offered("flux3-klein", &disk).is_empty());
+        assert_eq!(offered("krea2-turbo", &disk), [families::KREA_PROJECTOR, families::KREA_STYLE]);
+        assert_eq!(offered("qwen-image-21-uncensored", &disk), ["image-projector-qwen3-vl-8b-ablit"]);
+        let projector = doc.file("image-projector-qwen3-vl-8b").unwrap();
+        disk.0.insert(projector.dest.clone(), projector.bytes);
+        assert!(offered("qwen-image-21-uncensored", &disk).is_empty(), "don't duplicate an installed compatible projector");
+        std::fs::create_dir_all(models_root.join("image")).unwrap();
+        for id in [families::KREA_PROJECTOR, families::KREA_STYLE] {
+            std::fs::write(root.path().join(&doc.file(id).unwrap().dest), b"occupied").unwrap();
+        }
+        assert!(offered("krea2-turbo", &disk).is_empty());
+    }
+
+    #[test]
+    fn krea_style_slots_are_request_scoped_and_do_not_use_identity_edit() {
+        let doc = families::doc();
+        let mut disk = Holding(doc.files.iter().map(|file| (file.dest.clone(), file.bytes)).collect());
+        let root = Path::new("fixture");
+        let base = Model::new("sdcpp".into(), ModelSet { family: "krea2-turbo".into(), id: "krea2-turbo@local".into(), parts: vec![] });
+        let plain = reference_parts(&base, root, false, &disk);
+        assert!(plain.set.parts.is_empty());
+        assert_eq!(plain.set.id, base.set.id);
+        let style = reference_parts(&base, root, true, &disk);
+        assert_ne!(style.set.id, plain.set.id);
+        assert_eq!(style.set.parts.iter().map(|p| p.slot.as_str()).collect::<Vec<_>>(), ["llm_vision", "krea_style_lora"]);
+        let lora = doc.file(families::KREA_STYLE).unwrap();
+        assert_eq!(style.set.parts[1].path, root.join(&lora.dest));
+        let repeated = reference_parts(&style, root, true, &disk);
+        assert_eq!(repeated.set.id, style.set.id);
+        assert_eq!(repeated.set.parts.len(), 2);
+        disk.0.insert(lora.dest.clone(), 1);
+        let partial = reference_parts(&base, root, true, &disk);
+        assert_eq!(partial.set.parts.len(), 1);
+        assert_eq!(partial.set.parts[0].slot, "llm_vision");
+        assert_ne!(partial.set.id, style.set.id);
+        disk.0.remove(&doc.file(families::KREA_PROJECTOR).unwrap().dest);
+        assert!(reference_parts(&base, root, true, &disk).set.parts.is_empty());
+    }
+
+    #[test]
     fn under_a_limit_the_smaller_quantization_is_offered_against_the_one_in_use() {
         const GIB: u64 = 1 << 30;
         let doc = families::doc();
@@ -1019,7 +1295,7 @@ mod tests {
         crate::engines::selection::set_selection(&models_root, "vram_limit_mb", &(limit >> 20).to_string()).unwrap();
         let engines = crate::engines::heavy_bench(limit + 4 * GIB, 48 * GIB, &models_root);
         assert_eq!((engines.card_for_choice(), engines.card_for_fit()), (48 * GIB, limit));
-        let entry = engines.entries().iter().find(|entry| entry.id == crate::engines::testing::HEAVY).unwrap();
+        let entry = engines.entry(crate::engines::testing::HEAVY).unwrap();
         let model = Model::new(entry.id.clone(), entry.own_sets[0].clone());
         let request = art_engine_api::Request::new(model.set.family.clone(), art_engine_api::Operation::Create, "a red kite", 1024, 1024, 4, 7);
 

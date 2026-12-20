@@ -190,7 +190,7 @@ export function marksToFlip(works: string[], marks: Record<string, Marks>, kind:
 
 export type MenuGroupId = "continue" | "use" | "repeat" | "other";
 export type MenuItemId =
-  | "editor" | "newProject" | "upscale" | "extend" | "reference" | "zones" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
+  | "editor" | "newProject" | "upscale" | "extend" | "reference" | "zones" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
   | "compare" | "gallery" | "open" | "copy" | "download" | "remove";
 export type MenuItem = { id: MenuItemId } & Availability;
 export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
@@ -209,7 +209,7 @@ export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; refere
         item("upscale", facts.canUpscale ? null : "create.modelCant"), item("extend", facts.canExtend ? null : "create.modelCant"),
       ],
     },
-    { id: "use", items: [item("reference", facts.referencesReady ? null : "create.feed.referencesMissing"), item("control", "create.feed.stage6"), item("template", "create.soon")] },
+    { id: "use", items: [item("reference", facts.referencesReady ? null : "create.feed.referencesMissing"), item("template", "create.soon")] },
     {
       id: "repeat",
       items: [

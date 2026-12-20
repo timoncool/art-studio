@@ -15,8 +15,15 @@ use crate::{
     MAX_CATALOG_JSON_BYTES, MAX_SIDE, VALIDATION_TASK_ID,
 };
 
+#[path = "openrouter_models.rs"]
+mod openrouter_models;
+
 #[derive(Clone, Debug, Serialize)]
 pub struct CloudForm {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub openrouter_modalities: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub openrouter_inputs: Option<Vec<String>>,
     pub family: String,
     pub provider: Provider,
     pub model: String,
@@ -26,6 +33,12 @@ pub struct CloudForm {
     pub fields: Vec<Field>,
     pub price: PriceRule,
     pub display_only_reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restriction: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rank: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rankings_as_of: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -181,9 +194,11 @@ impl SizeOperation {
 pub(crate) fn valid_model_id(provider: Provider, id: &str) -> bool {
     let extra = match provider {
         Provider::Runware => b"-_.:@".as_slice(),
-        Provider::Openrouter | Provider::Fal => b"-_./".as_slice(),
+        Provider::Openrouter => b"-_./".as_slice(),
+        Provider::Fal => b"-_./".as_slice(),
         Provider::Local => return false,
     };
+    let id = if provider == Provider::Openrouter { id.strip_suffix(":batch").unwrap_or(id) } else { id };
     !id.is_empty() && id.len() <= 256
         && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || extra.contains(&byte))
         && id.split('/').all(|part| !matches!(part, "" | "." | ".."))
@@ -223,7 +238,7 @@ impl CloudCatalog {
         estimates
     }
 
-    pub(crate) fn prepare_quote(&self, request: &Request) -> Result<ConfirmedRequestQuote, CloudError> {
+    pub fn prepare_quote(&self, request: &Request) -> Result<ConfirmedRequestQuote, CloudError> {
         let model = self.model(&request.family)?;
         model.validate(request).map_err(|_| CloudError::Invalid)?;
         let values = model.values(request)?;
@@ -256,6 +271,8 @@ impl CloudCatalog {
     pub fn form(&self, family: &str) -> Result<CloudForm, CloudError> {
         let model = self.model(family)?;
         Ok(CloudForm {
+            openrouter_modalities: model.or_modalities("outputs"),
+            openrouter_inputs: model.or_modalities("inputs"),
             family: family.to_string(),
             provider: model.provider(),
             model: model.id().to_string(),
@@ -264,23 +281,26 @@ impl CloudCatalog {
             operations: model.snapshot.operations.iter().copied().filter(|op| model.supports(*op)).collect(),
             fields: model.form().fields.iter().filter_map(public_field).collect(),
             price: public_price(&model.form().price),
-            display_only_reason: model.family.is_none().then(|| {
+            rank: model.form().source["or_meta"]["rank"].as_u64().filter(|p| (1..=50).contains(p)),
+            rankings_as_of: model.form().source["or_meta"]["rankings_as_of"].as_str().map(str::to_owned),
+            restriction: model.or_reason().map(|(code, _)| code),
+            display_only_reason: model.or_reason().map(|(_, text)| text).or_else(|| model.family.is_none().then(|| {
                 if model.geometry.is_none() {
                     "This model does not specify an exact image size Art Studio can request."
                 } else if model.output_counts.is_none()
                     || model.field(Binding::Count).is_some_and(|field| !field_accepts(field, &json!(1)))
                 {
                     "This model cannot be requested to return exactly one image."
-                } else if model.field(Binding::Seed).is_none() {
+                } else if !model.or_image_route() && model.field(Binding::Seed).is_none() {
                     "This model cannot accept Art Studio's required seed."
                 } else {
                     "This model's required settings do not match an Art Studio image operation."
                 }
-            }),
+            })),
         })
     }
 
-    pub(crate) fn families(&self) -> impl Iterator<Item = &Family> {
+    pub fn families(&self) -> impl Iterator<Item = &Family> {
         self.models.values().filter_map(|model| model.family.as_ref())
     }
 
@@ -312,7 +332,9 @@ impl CloudCatalog {
         let mut budget = ProjectionBudget(MAX_SCHEMA_WORK);
         let fal_validator = match (provider, &snapshot.schema) {
             (Provider::Openrouter, None) => {
-                snapshot.form.source = json!({"kind": "image"});
+                if snapshot.form.source["kind"] != "image" || !snapshot.form.source["or_meta"].is_object() {
+                    snapshot.form.source = json!({"kind": "image"});
+                }
                 snapshot.form.delivery = "sync".into();
                 None
             }
@@ -436,7 +458,6 @@ impl CloudCatalog {
             if !valid_model_id(provider, &entry.id) {
                 return Err(CloudError::Invalid);
             }
-            let error = |error| CloudError::provider(provider, &error);
             let mut exact_tariff = None;
             let (schema, description) = match provider {
                 Provider::Openrouter => (None, entry.description.clone()),
@@ -464,51 +485,7 @@ impl CloudCatalog {
             };
             let mut openrouter_uniform_price = false;
             let form = if provider == Provider::Openrouter {
-                let mut form = openrouter::form(&entry).map_err(error)?;
-                let count = &entry.source["parameters"]["n"];
-                if count.get("min").is_some() || count.get("max").is_some() {
-                    let bound = |key| count.get(key).map(|value| value.as_u64().ok_or(CloudError::Invalid)).transpose();
-                    let min = bound("min")?;
-                    let max = bound("max")?;
-                    if min.zip(max).is_some_and(|(min, max)| max < min) {
-                        return Err(CloudError::Invalid);
-                    }
-                    let kind = FieldKind::Integer { min: min.map(|min| min as f64), max: max.map(|max| max as f64) };
-                    let default = Some(json!(min.unwrap_or(1).max(1).min(max.unwrap_or(u64::MAX))));
-                    if let Some(field) = form.fields.iter_mut().find(|field| field.key == "n") {
-                        field.kind = kind;
-                        field.default = default;
-                    } else {
-                        form.fields.push(Field {
-                            key: "n".into(), label: "Images".into(), description: None, kind, default,
-                            required: false, advanced: false, role: Some(Role::Count),
-                        });
-                        vs_providers::schema_form::order_fields(&mut form.fields);
-                    }
-                }
-                if entry.source.pointer("/parameters/size/type").and_then(Value::as_str) == Some("boolean")
-                    && !form.fields.iter().any(|field| field.key == "size")
-                {
-                    // The catalogue flag advertises support, not the type of the request value.
-                    form.fields.push(Field {
-                        key: "size".into(), label: "Size".into(), description: None,
-                        kind: FieldKind::Text { max_length: None }, default: None,
-                        required: false, advanced: false, role: Some(Role::Size),
-                    });
-                }
-                if let Some(field) = form.fields.iter_mut().find(|field| field.key == "input_references") {
-                    if let FieldKind::Media { min, max, .. } = &mut field.kind {
-                        let declared = &entry.source["parameters"]["input_references"];
-                        let limit = |key| declared.get(key).map(|value| {
-                            value.as_u64().and_then(|value| u32::try_from(value).ok()).ok_or(CloudError::Invalid)
-                        }).transpose();
-                        *min = limit("min")?.unwrap_or(0);
-                        *max = limit("max")?.ok_or(CloudError::Invalid)?;
-                        if *min > *max {
-                            return Err(CloudError::Invalid);
-                        }
-                    }
-                }
+                let mut form = openrouter_models::image_form(&entry)?;
                 (form.price, openrouter_uniform_price, exact_tariff) = openrouter_prices(http, &entry.id).await?;
                 form
             } else {
@@ -909,6 +886,13 @@ async fn openrouter_prices(http: &Http, id: &str) -> Result<(PriceRule, bool, Op
     let (body, tariff) = catalog_document(http, provider, &url, None, |bytes| {
         verified_openrouter_tariff(bytes, 0)
     }).await?;
+    openrouter_price_rows(id, &body, tariff)
+}
+
+fn openrouter_price_rows(
+    id: &str, body: &Value, tariff: Option<OpenrouterTariff>,
+) -> Result<(PriceRule, bool, Option<ExactTariff>), CloudError> {
+    let provider = Provider::Openrouter;
     let exact_tariff = tariff.map(|rate| ExactTariff::new(
         provider, id, rate.usd_per_output, rate.usd_per_input,
     ));
@@ -922,7 +906,7 @@ async fn openrouter_prices(http: &Http, id: &str) -> Result<(PriceRule, bool, Op
                 (Some("input_image" | "input_reference"), Some("image")) => Some("image_input"),
                 _ => None,
             };
-            match (unit, row["cost_usd"].as_f64().filter(|amount| amount.is_finite() && *amount >= 0.0)) {
+            match (unit, row["cost_usd"].as_f64().or_else(|| row["cost_usd"].as_str()?.parse().ok()).filter(|amount| amount.is_finite() && *amount >= 0.0)) {
                 (Some(unit), Some(amount)) => rule.rates.push(Rate {
                     amount, unit: unit.into(), label: row["variant"].as_str().map(str::to_owned),
                 }),
@@ -1892,6 +1876,10 @@ impl Model {
         {
             return Some(SizeMapping::Fields);
         }
+        if self.or_image_route() && !self.form().fields.iter().any(|f| f.key == "size") {
+            // Width/height here describe the studio canvas, not a provider size parameter.
+            return Some(SizeMapping::OpenrouterDimensions);
+        }
         self.form().fields.iter().find_map(|field| {
             if !matches!((self.provider(), field.key.as_str()),
                 (Provider::Openrouter | Provider::Runware, "size") | (Provider::Fal, "image_size")) {
@@ -2071,7 +2059,9 @@ impl Model {
     fn make_family(&self, id: String) -> Option<Family> {
         let geometry = self.geometry.as_ref()?;
         self.output_counts.as_ref()?;
-        self.field(Binding::Seed)?;
+        if !self.or_image_route() {
+            self.field(Binding::Seed)?;
+        }
         if self.field(Binding::Count).is_some_and(|field| !field_accepts(field, &json!(1))) {
             return None;
         }
@@ -2089,6 +2079,9 @@ impl Model {
             return None;
         }
         let references = reference.and_then(|field| match field.kind {
+            // For /images the same input_references cap is shared by the edit
+            // source and other references. Create has no source to subtract.
+            FieldKind::Media { max, .. } if self.or_image_route() && create => Some(max.min(4) as u8),
             FieldKind::Media { max, .. } => Some(max.min(4).saturating_sub(u32::from(edit && openrouter_source)) as u8),
             _ => None,
         }).unwrap_or(0);
@@ -2142,7 +2135,7 @@ impl Model {
             },
             defaults: Defaults { width, height, steps, guidance, ..Defaults::default() },
             size: SizeRule { min_side, max_side, multiple: 1, max_pixels },
-            params: Vec::new(),
+            params: self.or_params(),
         })
     }
 
@@ -2218,7 +2211,7 @@ impl Model {
 
     pub(crate) fn validate(&self, request: &Request) -> Result<(), EngineError> {
         let family = self.family.as_ref().ok_or(CloudError::Invalid)?;
-        if !request.raw.is_empty() {
+        if !self.or_raw_valid(&request.raw) {
             return Err(CloudError::Invalid.into());
         }
         match art_engine_api::validate(family, request) {
@@ -2279,11 +2272,17 @@ impl Model {
         let geometry = self.geometry.as_ref().ok_or(CloudError::Invalid)?;
         let [w, h] = self.size_fields(geometry);
         let mut values = self.output_counts.clone().ok_or(CloudError::Invalid)?;
+        if !self.or_raw_valid(&request.raw) {
+            return Err(CloudError::Invalid);
+        }
+        values.extend(request.raw.clone());
         match geometry {
             SizeMapping::Fixed(size) if *size != requested => return Err(CloudError::Invalid),
             SizeMapping::Fixed(_) => (),
             SizeMapping::OpenrouterDimensions => {
-                values.insert(w.into(), json!(format!("{}x{}", requested[0], requested[1])));
+                if !self.or_provider_dimensions(request) {
+                    values.insert(w.into(), json!(format!("{}x{}", requested[0], requested[1])));
+                }
             }
             SizeMapping::Fields => {
                 values.insert(w.into(), json!(requested[0]));

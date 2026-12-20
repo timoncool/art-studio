@@ -13,8 +13,9 @@ import { useFeed } from "./feedStore";
 let latestOpen = 0;
 
 // Fetch the whole run even when the current page or search only contains one of its pictures.
-export async function openGalleryWork(work: WorkSummary, fullscreen = false) {
-  const request = ++latestOpen;
+export async function openGalleryWork(work: WorkSummary, fullscreen: boolean | "preview" = false) {
+  // A quick look is independent of any ongoing click-to-restore operation.
+  const request = fullscreen === "preview" ? latestOpen : ++latestOpen;
   const project = currentProjectVersion();
   if (useFeed.getState().hidden.includes(work.id)) return;
   const form = useCreate.getState();
@@ -29,7 +30,7 @@ export async function openGalleryWork(work: WorkSummary, fullscreen = false) {
     useCreate.setState({ tasks, lineage: { ...form.lineage, ...lineageOf([work]) } });
     form.knowMarks([work], nextWorkMarkGeneration());
   }
-  const previewOnly = fullscreen && (!!form.mode || !!form.start || !!useCanvas.getState().active ||
+  const previewOnly = fullscreen && (fullscreen === "preview" || !!form.mode || !!form.start || !!useCanvas.getState().active ||
     useCanvas.getState().opening || !!useGrids.getState().shown);
   if (!previewOnly) form.select(selected.id, selected.units.find(unit => unit.work === work.id)!.index, !fullscreen);
   if (fullscreen) form.set({ viewing: work.id, viewingCompare: false });

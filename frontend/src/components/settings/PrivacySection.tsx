@@ -75,13 +75,18 @@ export default function PrivacySection() {
           ? <p className="text-[var(--color-warn)]">{t("hub.byEnv")}</p>
           : (
             <label className="flex items-center gap-2.5 cursor-pointer">
-              <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={Boolean(tel?.enabled && tel.acknowledged)} disabled={!tel || busy}
+              <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={Boolean(tel?.enabled)} disabled={!tel || busy}
                 onChange={(e) => run(() => setTelemetry(e.target.checked, true))} />
               <span>{t("hub.checkbox")}</span>
               <Hint text={t("frame.tips.telemetry")} />
             </label>
           )}
         <div className="flex flex-wrap gap-2">
+          {tel?.enabled && !tel.acknowledged && !tel.disabledByEnv && (
+            <button type="button" className={btn} disabled={busy} onClick={() => run(() => setTelemetry(true, true))}>
+              {t("hub.confirmStatistics")}
+            </button>
+          )}
           <button type="button" className={btn} onClick={() => setPreview(true)}>{t("hub.what")}</button>
           <button type="button" className={btn} onClick={() => window.open("https://timoncool.github.io/art-studio/stats.html", "_blank", "noreferrer")}>{t("hub.stats")}</button>
           {tel?.install && <button type="button" className={btn} disabled={busy} onClick={() => run(resetInstall)}>{t("hub.reset")}</button>}

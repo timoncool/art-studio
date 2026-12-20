@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsFor, dragSide, extended, mainLabel, sameAsTask, sidesFor } from "../src/components/create/createLogic";
+import { actionsFor, anchoredFrame, matchesPreset, dragSide, extended, mainLabel, sameAsTask, sidesFor } from "../src/components/create/createLogic";
 
 const grid = { multiple: 16, max_side: 4096 };
 const square = { width: 1024, height: 1024 };
@@ -84,5 +84,43 @@ describe("actionsFor", () => {
     expect(actionsFor("error", false, null)).toEqual([]);
     expect(actionsFor("cancelled", false, null)).toEqual([]);
     expect(actionsFor("done", false, null)).toEqual([]);
+  });
+});
+
+describe("extension frame", () => {
+  const limited = { ...grid, max_pixels: 1280 * 1280 };
+  it("applies the pixel limit to both dimensions and the opposite margin", () => {
+    expect(extended(square, sidesFor(square, "all", limited))).toEqual({ width: 1280, height: 1280 });
+    expect(extended(square, sidesFor(square, "16:9", limited))).toEqual({ width: 1600, height: 1024 });
+    const sides = { left: 64, right: 16, top: 256, bottom: 0 };
+    expect(dragSide(sides, "right", Infinity, square, limited).right).toBe(192);
+    expect(dragSide(sides, "bottom", Infinity, square, limited).bottom).toBe(192);
+    for (const side of ["left", "right", "top", "bottom"] as const) {
+      expect(dragSide(sides, side, -Infinity, square, limited)[side]).toBe(0);
+    }
+  });
+
+  it("clears the selected aspect for a custom frame, even after shifting a margin to the other side", () => {
+    const preset = sidesFor(square, "16:9", grid);
+    expect(matchesPreset(square, preset, "16:9", grid)).toBe(true);
+    expect(matchesPreset(square, { ...preset, left: 0, right: 800 }, "16:9", grid)).toBe(false);
+    expect(matchesPreset(square, { ...preset, top: 16 }, "16:9", grid)).toBe(false);
+  });
+
+  it("keeps the far edge fixed in a narrow viewport, zooming out beyond the gutter", () => {
+    const box = new DOMRect(60, 70, 160, 160);
+    const area = new DOMRect(20, 30, 240, 240);
+    for (const side of ["left", "right", "top", "bottom"] as const) {
+      for (const n of [128, 168, 800]) {
+        const across = side === "left" || side === "right";
+        const size = across ? { width: n, height: 160 } : { width: 160, height: n };
+        const frame = anchoredFrame({ box, area, side, scale: 1 }, size);
+        const center = parseFloat(across ? frame.left : frame.top) * 2.4;
+        const length = parseFloat(frame.width) * 2.4 * (across ? 1 : n / 160);
+        expect(length).toBeCloseTo(Math.min(n, 180));
+        if (side === "left" || side === "top") expect(center + length / 2).toBeCloseTo(200);
+        else expect(center - length / 2).toBeCloseTo(40);
+      }
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { mockPageBoundaries } from "./mockPageBoundaries";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,6 +12,7 @@ import { useCreate } from "../src/components/create/createStore";
 import { useFeed } from "../src/components/create/feedStore";
 import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
 import { fromWorks, shownOf } from "../src/components/create/taskViews";
+import { storeGalleryPreferences } from "../src/components/library/galleryPreferences";
 import GenerationGallery from "../src/components/create/GenerationGallery";
 import { useGalleryPeek } from "../src/components/create/GalleryPeek";
 import { openGalleryWork } from "../src/components/create/openGalleryWork";
@@ -42,6 +44,46 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("conceals 18+ quick tiles and their hover cards but keeps ordinary previews", async () => {
+  const key = "art-studio:galleryPreferences";
+  const savedPreference = localStorage.getItem(key);
+  const preferences = { blurMature: false, aspect: "square", size: 192 } as const;
+  const works = [{ ...picture(2), detector_level: 2 }, { ...picture(1), detector_level: 0 }];
+  vi.spyOn(art, "works").mockResolvedValue({ works, next: null,
+    facets: { total: 2, model: [], operation: [], project: [], favorite: [], disliked: [] } });
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    storeGalleryPreferences(preferences);
+    await act(async () => root.render(<GenerationGallery projectId={null} tasks={[]} />));
+    const [adult, ordinary] = host.querySelectorAll<HTMLButtonElement>(".cr-tile-image");
+    const hover = (tile: HTMLButtonElement) => act(() => {
+      tile.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    });
+    hover(adult);
+    expect(document.querySelector(".gallery-peek")).not.toBeNull();
+    act(() => storeGalleryPreferences({ ...preferences, blurMature: true }));
+    expect(adult.dataset.blurred).toBe("true");
+    expect(adult.getAttribute("draggable")).toBe("false");
+    const drag = new Event("dragstart", { bubbles: true, cancelable: true });
+    act(() => { adult.dispatchEvent(drag); });
+    expect(drag.defaultPrevented).toBe(true);
+    expect(adult.hasAttribute("aria-keyshortcuts")).toBe(false);
+    expect(document.querySelector(".gallery-peek")).toBeNull();
+    hover(adult);
+    expect(document.querySelector(".gallery-peek")).toBeNull();
+    expect(ordinary.dataset.blurred).toBeUndefined();
+    hover(ordinary);
+    expect(document.querySelector(".gallery-peek")).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    if (savedPreference === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, savedPreference);
+  }
+});
+
 it("restores density and navigates between rows, the last tile and the search field", async () => {
   const key = "art-studio:quick-gallery-columns";
   localStorage.setItem(key, "2");
@@ -68,12 +110,12 @@ it("restores density and navigates between rows, the last tile and the search fi
     expect(document.activeElement).toBe(host.querySelector("input"));
     press("ArrowDown");
     expect(document.activeElement).toBe(tiles[0]);
-    const tip = document.body.querySelector("[role=tooltip]");
+    const tip = document.body.querySelector(".gallery-peek[role=group]");
     expect(tip).not.toBeNull();
     expect(tiles[0].getAttribute("aria-describedby")).toBe(tip?.id);
     press("ContextMenu");
     expect(useFeed.getState().context?.work).toBe("w4");
-    expect(document.body.querySelector("[role=tooltip]")).toBeNull();
+    expect(document.body.querySelector(".gallery-peek[role=group]")).toBeNull();
   } finally {
     act(() => root.unmount());
     host.remove();
@@ -192,6 +234,22 @@ it("pins immediately and ignores old work details and late responses after typin
   release(recorded(2));
   await late;
   expect(useCreate.getState().prompt).toBe("keep this");
+});
+
+it.each([192, undefined])("restores the single-edge context %s and never borrows it from a later edit", async depth => {
+  const extend = { left: 0, right: 0, top: 240, bottom: 0 };
+  const source = { work: "w9" };
+  const result = recorded(2, { operation: "extend", prompt: "blue sky", source, extend, extend_context: depth });
+  vi.spyOn(art, "work").mockResolvedValueOnce(result).mockResolvedValueOnce(recorded(9));
+  vi.spyOn(art, "works").mockResolvedValue({ works: [picture(2)], next: null });
+  const send = vi.spyOn(art, "create").mockRejectedValue(new Error("record only"));
+  useCreate.setState({ models: [card], loaded: true, extendContext: 96 });
+  await openGalleryWork(picture(2));
+  expect(useCreate.getState()).toMatchObject({ mode: "extend", sides: extend, extendContext: depth ?? 384 });
+  await useCreate.getState().press();
+  expect(send.mock.calls[0][0]).toMatchObject({
+    operation: "extend", source, extend, extend_context: depth ?? 384, width: 640, height: 720, prompt: "blue sky", seed: 2,
+  });
 });
 
 it.each(["extend", "refine"] as const)("shows the result but repeats %s against its original source", async operation => {
@@ -386,6 +444,8 @@ it("uses the quick tile's metadata and reversible marks even when the old feed h
     press("Escape");
     expect(document.activeElement).toBe(tile);
     expect(menu.isConnected).toBe(false);
+    expect(menu.textContent).not.toContain(i18n.t("studioTools.discussAssistant"));
+    expect(useCreate.getState().prompt).toBe("new draft");
     for (const key of ["seed", "size", "promptOnly"] as const) {
       const item = action(i18n.t(`create.feed.menu.${key}`));
       act(() => item.click());
@@ -457,6 +517,116 @@ it("keeps the preview above or below a tile on narrow screens and removes it whe
     expect(Number.parseFloat(tip.style.top)).toBeGreaterThan(190);
     act(() => root.render(<List visible={false} />));
     expect(tip.isConnected).toBe(false);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("loads the next quick gallery page once and discards obsolete project callbacks", async () => {
+  const latest = mockPageBoundaries();
+  const facets = { total: 2, model: [], operation: [], project: [], favorite: [], disliked: [] };
+  const read = vi.spyOn(art, "works")
+    .mockResolvedValueOnce({ works: [picture(9)], next: 9, facets })
+    .mockResolvedValueOnce({ works: [picture(8)], next: 8, facets })
+    .mockResolvedValueOnce({ works: [picture(7)], next: null });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<GenerationGallery projectId="first" tasks={[]} />));
+    const first = latest();
+    expect(first.root).toBe(host.querySelector(".cr-gallery-scroll"));
+    await act(async () => root.render(<GenerationGallery projectId="second" tasks={[]} />));
+    const second = latest();
+    await act(async () => { first.notify(); second.notify(); second.notify(); });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read.mock.calls[2][0]).toMatchObject({ project: "second", before: 8 });
+    expect(host.querySelectorAll(".cr-tile")).toHaveLength(2);
+    expect(host.querySelector("[data-page-boundary]")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps quick previews interactive across the gap and copies the exact full prompt; scrolling the gallery dismisses it", async () => {
+  const longPrompt = "  mountain lake\n" + "blue sky   ".repeat(180) + "\n  ";
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const old = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const view = vi.fn();
+  function Cards() {
+    const { events, preview } = useGalleryPeek(false, view);
+    return <><button {...events({ ...picture(1), prompt: longPrompt })} /><button {...events(picture(2))} />{preview}</>;
+  }
+  const pointer = (target: Element, event: string) => act(() => {
+    target.dispatchEvent(new PointerEvent(event, { bubbles: true, pointerType: "mouse" }));
+  });
+  vi.useFakeTimers();
+  try {
+    act(() => root.render(<Cards />));
+    const [first, second] = host.querySelectorAll("button");
+    pointer(first, "pointerover");
+    const card = document.querySelector<HTMLElement>(".gallery-peek")!;
+    vi.spyOn(first, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 80, 80));
+    vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(102, 10, 320, 405));
+    pointer(first, "pointerout");
+    act(() => {
+      second.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse", clientX: 98, clientY: 50 }));
+    });
+    act(() => { vi.advanceTimersByTime(210); });
+    expect(card.querySelector("p")?.textContent).toBe(longPrompt);
+    pointer(second, "pointerout");
+    pointer(card, "pointerover");
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(card.isConnected).toBe(true);
+    const text = card.querySelector("p")!;
+    expect(text.textContent).toBe(longPrompt);
+    act(() => { text.dispatchEvent(new Event("scroll")); });
+    expect(card.isConnected).toBe(true);
+    await act(async () => card.querySelector<HTMLButtonElement>(".gallery-peek-prompt button")!.click());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(longPrompt);
+    expect(view).not.toHaveBeenCalled();
+    pointer(card, "pointerout");
+    pointer(second, "pointerover");
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(document.querySelector(".gallery-peek p")?.textContent).toBe(picture(2).prompt);
+    act(() => { host.dispatchEvent(new Event("scroll")); });
+    expect(document.querySelector(".gallery-peek")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    vi.useRealTimers();
+    host.remove();
+    if (old) Object.defineProperty(navigator, "clipboard", old);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("F2 enters the interactive card, Escape returns to its tile and preview never selects a different active canvas", async () => {
+  const shown = { ...picture(28), task: "another" };
+  vi.spyOn(art, "works").mockResolvedValue({ works: [shown], next: null,
+    facets: { total: 1, model: [], operation: [], project: [], favorite: [], disliked: [] } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const key = (name: string) => act(() => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  });
+  try {
+    await act(async () => root.render(<GenerationGallery projectId={null} tasks={[]} />));
+    const tile = host.querySelector<HTMLButtonElement>(".cr-tile-image")!;
+    act(() => tile.focus());
+    key("F2");
+    expect(document.activeElement).toBe(document.querySelector(".gallery-peek p"));
+    key("Escape");
+    expect(document.activeElement).toBe(tile);
+    expect(document.querySelector(".gallery-peek")).toBeNull();
+    key("F2");
+    await act(async () => document.querySelector<HTMLButtonElement>(".gallery-peek footer button")!.click());
+    expect(useCreate.getState()).toMatchObject({ viewing: shown.id, prompt: "new draft", activeTask: "run", activeUnit: 0 });
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("w2");
+    expect(document.querySelector(".gallery-peek")).toBeNull();
   } finally {
     act(() => root.unmount());
     host.remove();

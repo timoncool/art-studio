@@ -196,10 +196,10 @@ describe("menuFor", () => {
   it("keeps the groups in order: Continue, Use as, Repeat, the rest", () => {
     expect(menuFor({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true }).map((group) => group.id)).toEqual(["continue", "use", "repeat", "other"]);
   });
-  it("has no separate canvas entry and dims the control item with the stage that brings it", () => {
+  it("omits the old control and canvas actions without removing references", () => {
     const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true });
     expect(items.edit).toBeUndefined();
-    expect(items.control).toEqual({ id: "control", enabled: false, reason: "create.feed.stage6" });
+    expect(items.control).toBeUndefined();
     expect(items.upscale.enabled).toBe(true);
     expect(items.reference.enabled).toBe(true);
     expect(items.size).toEqual({ id: "size", enabled: true, reason: null });

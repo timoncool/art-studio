@@ -160,7 +160,7 @@ describe("viewer comparison Escape", () => {
     const { onClose } = await mount();
     const compare = viewer().querySelector<HTMLButtonElement>(`button[aria-label="${en.viewer.compare.toggle}"]`)!;
     await click(compare);
-    const picker = viewer().querySelector<HTMLSelectElement>(".lx-cmp select")!;
+    const picker = viewer().querySelector<HTMLButtonElement>(".lx-pair-trigger")!;
     picker.focus();
     expect(document.activeElement).toBe(picker);
 

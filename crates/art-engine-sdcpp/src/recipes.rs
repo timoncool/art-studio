@@ -1,6 +1,6 @@
 //! The model families the engine runs, as its own recipes describe them.
 //!
-//! A recipe is a JSON file of stable-diffusion.cpp (`examples/server/recipes`, MIT), copied here unchanged:
+//! A recipe is a JSON file of stable-diffusion.cpp (`examples/server/recipes`, MIT), with optional adapter slots:
 //! which files a family needs, its defaults and what it can do. A family is offered only after it was run
 //! through this adapter on a real card: [`CHECKED`] names those and what was seen working.
 
@@ -85,7 +85,7 @@ pub(crate) const CHECKED: &[Checked] = &[
         mask: true,
         lora: true,
         size_multiple: Some(16),
-        references: 0,
+        references: 2,
         edit_by_words: false,
         reference_args: None,
         hires: true,
@@ -133,6 +133,8 @@ impl Recipe {
             "t5xxl" => "t5xxl_path",
             "llm" => "llm_path",
             "llm_vision" => "llm_vision_path",
+            // A per-image option, never a context path (see krea::effective_loras).
+            crate::krea::STYLE => "loras",
             "embeddings_connectors" => "embeddings_connectors_path",
             "vae" => "vae_path",
             "tae" | "taesd" => "taesd_path",
@@ -366,7 +368,7 @@ mod tests {
             assert!(!caps.exact_colour, "{id}");
             assert_eq!(keys(id), ["hires_scale", "hires_denoise", "hires_steps", "cache_mode", "cache_threshold"]);
         }
-        assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (0, false));
+        assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (2, false));
         assert_eq!((family("flux3-klein").caps.references, family("flux3-klein").caps.edit_by_words), (4, true));
     }
 

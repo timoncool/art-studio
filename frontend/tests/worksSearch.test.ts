@@ -24,8 +24,13 @@ const page = (works: IndexedWork[], next: number | null = null, counts?: WorksFa
   json({ works, next, facets: counts } satisfies WorksPage);
 const request = (index: number) => {
   const [input, init] = fetchMock.mock.calls[index];
-  return { url: new URL(input, "http://localhost"), headers: new Headers(init.headers) };
+  return { url: new URL(input, "http://localhost"), headers: new Headers(init?.headers) };
 };
+// load() starts both catalogue reads before the page of works. Neither may
+// consume the deferred response whose order the marks tests control.
+const localCatalogue = () => fetchMock
+  .mockResolvedValueOnce(json({ models: [] }))
+  .mockResolvedValueOnce(json({ stages: { create: "local", edit: "local", upscale: "local" } }));
 const pendingPage = () => {
   let finish!: (response: Response) => void;
   fetchMock.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
@@ -704,16 +709,18 @@ it.each(["load", "search"] as const)("rejects an older %s mark snapshot even whe
   useCreate.setState({ marks: {} });
   knowMarks([original]);
   try {
-    if (older === "load") fetchMock.mockResolvedValueOnce(json({ models: [] }));
+    if (older === "load") localCatalogue();
     const finishOlder = pendingPage();
     const olderRead = older === "load" ? load() : store.getState().search();
 
-    if (older === "search") fetchMock.mockResolvedValueOnce(json({ models: [] }));
+    if (older === "search") localCatalogue();
     fetchMock.mockResolvedValueOnce(page([original], null, facets(1)));
     await (older === "search" ? load() : store.getState().search());
     finishOlder(page([stale, unrelated], null, facets(2)));
     await olderRead;
 
+    expect(useCreate.getState().loadError).toBeNull();
+    expect(request(older === "load" ? 1 : 2).url.pathname).toBe("/cloud/policy");
     expect(useCreate.getState().marks).toEqual({
       [original.id]: { favorite: false, disliked: false },
       [unrelated.id]: { favorite: false, disliked: false },
@@ -742,14 +749,15 @@ it("learns refresh head and tail marks with the generation of each page request"
     const finishHead = pendingPage();
     store.getState().reread();
     await vi.advanceTimersByTimeAsync(500);
-    fetchMock.mockResolvedValueOnce(json({ models: [] }))
-      .mockResolvedValueOnce(page([{ ...head, ...liked }, tail]));
+    localCatalogue().mockResolvedValueOnce(page([{ ...head, ...liked }, tail]));
     await load();
+    expect(useCreate.getState().loadError).toBeNull();
+    expect(request(3).url.pathname).toBe("/cloud/policy");
 
     const finishTail = pendingPage();
     finishHead(page([newest, head], 4, facets(4)));
     await vi.advanceTimersByTimeAsync(0);
-    expect(request(4).url.searchParams.get("before")).toBe("4");
+    expect(request(5).url.searchParams.get("before")).toBe("4");
     expect(onPage).not.toHaveBeenCalled();
     expect(useCreate.getState().marks[tail.id]).toEqual({ favorite: false, disliked: false });
 
@@ -764,7 +772,7 @@ it("learns refresh head and tail marks with the generation of each page request"
 
     fetchMock.mockResolvedValueOnce(json({ favorite: false, disliked: false }));
     await mark(tail.id, "favorite");
-    expect(fetchMock.mock.calls[5][1].body).toBe('{"favorite":false}');
+    expect(fetchMock.mock.calls[6][1].body).toBe('{"favorite":false}');
   } finally {
     useCreate.setState(previous);
   }

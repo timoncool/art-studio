@@ -7,9 +7,16 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Changed
 
+- **Random prompts.** Edit `prompts/examples.txt` in the studio data folder, one UTF-8 prompt per line. Rolls read the latest file, without restarting the studio.
+- **Spot removal.** MI-GAN restores the brushed area on a new layer, indicates the first load and keeps pixels outside the brush intact. Undo restores the original stack.
+- **One inspector.** Switch between generation and editing on the right, or detach individual sections. The toolbox has one handle to move or dock it.
+- **One send button.** The pencil picks the current composite without submitting it. The prompt bar keeps its arrow on the same row as the controls.
+- **Live preview.** An open quick editor no longer covers incoming frames while a job is running.
+- **Detector refresh.** A replaced graph or changed preset invalidates stale reports before they reach the library.
+
 - **Model defaults.** The catalogue and its quantization choices show the active generation profile, including the correct steps and guidance for Qwen Omni.
 - **Editing a selection.** The prompt stays below the canvas by default. Undock it to place it over the image, or dock it again without losing keyboard focus.
-- **Selection controls.** Choose Auto, CUDA or CPU. Hover previews stay out of the library; click to select, adjust the outline, recolour it or resize it from a corner.
+- **Selection controls.** Choose Auto, CUDA, CPU or optional Vulkan for supported image encoders. Hover previews stay out of the library; click to select, adjust the outline, recolour it or resize it from a corner.
 - **Spot healing.** Repair small defects from nearby texture on a separate layer with one-step undo.
 - **Local masked edits** preserve thin strokes on refine models and use a marked crop with adjustable result opacity on reference-only generators.
 - **Library shortcuts.** Filter by model or tag from a picture, and pick a popular colour without opening the manual colour picker.

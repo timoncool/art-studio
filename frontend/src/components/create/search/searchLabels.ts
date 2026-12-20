@@ -25,6 +25,8 @@ export function searchChipLabel(t: TFunction, chip: SearchChip, modelName: (id: 
     case "minDetectorLevel": return t("library.quickActions.matureChip");
     case "maxQuality": return t("detector.quality") + " ≤ " + value;
     case "minQuality": return t("detector.quality") + " ≥ " + value;
+    case "minScore": return t("libraryReview.score") + " ≥ " + value;
+    case "minVisualScore": return t("semanticReview.score") + " ≥ " + value;
     case "maxScore": return t("libraryReview.score") + " ≤ " + value;
     case "maxVisualScore": return t("semanticReview.score") + " ≤ " + value;
     case "model": return modelName(value);

@@ -43,7 +43,7 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     assert_eq!(family("ideogram4")["compat"]["state"], "works");
     assert_eq!(family("krea2-raw")["compat"]["reason"], "no_set");
     let klein = family("flux3-klein");
-    assert_eq!((klein["files_on_disk"].as_u64(), klein["files_total"].as_u64(), klein["complete"].as_bool()), (Some(0), Some(5), Some(false)));
+    assert_eq!((klein["files_on_disk"].as_u64(), klein["files_total"].as_u64(), klein["complete"].as_bool()), (Some(0), Some(4), Some(false)));
     assert_eq!(klein["blocking"].as_array().unwrap().len(), 3, "the model, its encoder and a decoder: {}", klein["blocking"]);
     assert!(klein["pick"]["text"].as_str().is_some_and(|words| !words.is_empty() && !words.starts_with("families-")));
     assert_eq!(catalogue["sets"].as_array().unwrap().len(), 13);
@@ -642,6 +642,38 @@ fn exact_part_download_proof_requires_a_missing_destination_and_online_install()
     set_selection(&models_root, "offline", "off").unwrap();
     assert_eq!(proof(), Some(original.len() as u64));
     assert!(!dest.exists());
+}
+
+#[test]
+fn only_explicit_same_family_installs_include_loras_and_reference_projectors() {
+    use super::{wanted_install_files, Target};
+    use crate::families::{self, PartRole};
+    let root = tempfile::tempdir().unwrap();
+    let doc = families::doc();
+    let files = |id: &str, ids: Option<&[String]>| wanted_install_files(doc, Target::Family(id), None, root.path(), 24 << 30, &|_| None, ids);
+    for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
+        let base = files(&family.id, None).ok().unwrap();
+        assert!(!base.iter().any(|file| file.role == PartRole::Lora), "{}", family.id);
+        assert_eq!(base.iter().any(|file| file.role == PartRole::Projector), family.id == "fibo2-edit-turbo", "{}", family.id);
+    }
+    for (id, pin, bytes) in [
+        ("krea2-turbo", "image-lora-krea2-identity-edit", 914_159_744),
+        ("krea2-turbo", families::KREA_STYLE, 457_111_760),
+        ("krea2-turbo", families::KREA_PROJECTOR, 836_180_576),
+        ("flux3-klein", families::KREA_PROJECTOR, 836_180_576),
+        ("fibo2-dev", families::KREA_PROJECTOR, 836_180_576),
+        ("p-h3-image", families::KREA_PROJECTOR, 836_180_576),
+        ("qwen-image-21", "image-projector-qwen3-vl-8b", 1_159_029_824),
+        ("qwen-image-21-turbo", "image-projector-qwen3-vl-8b", 1_159_029_824),
+        ("qwen-image-21-uncensored", "image-projector-qwen3-vl-8b-ablit", 1_159_030_272),
+    ] {
+        let only = [pin.to_string()];
+        let explicit = files(id, Some(&only)).ok().unwrap();
+        let plan = families::plan(&explicit, Some(&only), false);
+        assert_eq!(plan.ids, only, "{id}");
+        assert_eq!(plan.bytes, bytes, "{id}");
+    }
+    assert!(files("flux3-klein", Some(&["image-lora-krea2-identity-edit".into()])).is_err());
 }
 
 #[test]

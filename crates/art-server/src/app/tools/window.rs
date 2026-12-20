@@ -251,7 +251,13 @@ pub(crate) async fn track(request: Request<Body>, next: Next) -> Response {
     };
     // read before the handler: a save that lands while it loads makes the header older than the body, never newer
     let read_at = pid.as_deref().map(revision);
-    let context = RequestContext::new(actor.clone(), expected);
+    let mut context = RequestContext::new(actor.clone(), expected);
+    if let Some(header) = request.headers().get("x-art-output-folder") {
+        let Some(folder) = header.to_str().ok().and_then(crate::library::OutputFolder::parse) else {
+            return (StatusCode::BAD_REQUEST, Json(json!({"error":"invalid_output_folder"}))).into_response();
+        };
+        context.folder = folder;
+    }
     let outcome = context.outcome();
     let mut response = context.run(next.run(request)).await;
     if outcome.conflicted() {
@@ -365,8 +371,8 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "ui_open_settings",
-            description: "Open the settings window at a section: models (default), cloud, network (the proxy), interface, agent (this connection), privacy, about.",
-            schema: || object(json!({ "section": { "type": "string", "enum": ["models", "cloud", "network", "interface", "agent", "privacy", "about"] } }), &[]),
+            description: "Open the settings window at a section: models (default), cloud, network (the proxy), interface, library, detectors, agent (this connection), privacy, about.",
+            schema: || object(json!({ "section": { "type": "string", "enum": ["models", "cloud", "network", "interface", "library", "detectors", "agent", "privacy", "about"] } }), &[]),
             call: |args| window("open_settings", args, 15),
         },
         Tool {

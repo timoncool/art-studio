@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { discussWork, leaveDiscussion, sendAssistantChat, useAssistantStore } from "../src/lib/assistant";
 import { canMountAction, type InstalledPlugin } from "../src/components/plugins/client";
+import ru from "../src/locales/ru.json";
 
 afterEach(() => {
   leaveDiscussion();
@@ -84,6 +85,26 @@ it("requires the exact approved declarative plugin and grants", () => {
   for (const update of [{ enabled: false }, { blocked: true }, { sha256: "b".repeat(64) },
     { approved_permissions: null }, { approved_permissions: { ...plugin.manifest.permissions, gpu: true } }]) {
     expect(canMountAction({ ...plugin, ...update }, plugin)).toBe(false);
+  }
+});
+
+it("sends a writing shortcut without tools and offers an editable retry for context errors", async () => {
+  const previous = useAssistantStore.getState();
+  const api = vi.fn().mockResolvedValueOnce(new Response('data: {"type":"error","code":"assistant_context_limit","message":"raw provider error"}\n\n'));
+  vi.stubGlobal("fetch", (url: string, ...args: unknown[]) => url === "/assistant/status"
+    ? Promise.resolve(Response.json({})) : api(url, ...args));
+  try {
+    useAssistantStore.setState({ draft: "", entries: [], discussion: null, attachedImage: null, attachedWorkId: null });
+    const prompt = ru.assistant.suggestions.improve;
+    await sendAssistantChat(prompt, "ru", true);
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(api.mock.calls[0][1].body)).toMatchObject({ text_only: true, messages: [{ role: "user", content: prompt }] });
+    const result = useAssistantStore.getState();
+    expect(result.draft).toBe(prompt);
+    expect(result.entries.at(-1)).toMatchObject({ error: ru.assistant.contextLimit, incomplete: true });
+    expect(result.busy).toBe(false);
+  } finally {
+    useAssistantStore.setState(previous);
   }
 });
 

@@ -1,3 +1,4 @@
+import { mockPageBoundaries } from "./mockPageBoundaries";
 import { createInstance } from "i18next";
 import { act, createElement, StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -436,26 +437,79 @@ describe("work search mounted in Library", () => {
     expect(tiles().map((tile) => tile.dataset.workId)).toEqual([first.id]);
   });
 
-  it("never applies a semantic query as literal text in grouped or duplicate cleanup views", async () => {
+  const searchMode = () => host.querySelector<HTMLSelectElement>(".lb-match-mode")!;
+  const chooseMode = (mode: string) => act(async () => {
+    searchMode().value = mode;
+    searchMode().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const indexedMiss = () => ({ ...page([]), facets: { ...page([]).facets!, semantic_ready: true } });
+
+  it("keeps both grouped views available, querying them literally and remembering the Works preference", async () => {
     const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
     const duplicates = vi.spyOn(art, "workDuplicates").mockResolvedValue({ groups: [], next_cursor: null });
-    const groups = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ prompts: [] }));
+    const groups = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ prompts: [] }));
     await mount();
-    await click(action(en.library.semantic.toggle));
+    expect(searchMode().value).toBe("auto");
+    await chooseMode("meaning");
+    expect(read).toHaveBeenCalledTimes(1);
+    for (const label of [en.library.promptGroups.prompts, en.library.duplicates.heading]) {
+      expect(action(label)?.disabled).toBe(false);
+    }
     typeWords("winter");
     await keys(input(), "Enter");
     expect(read.mock.calls.at(-1)?.[0]).toMatchObject({ semantic: 1, q: "winter" });
-    for (const label of [en.library.promptGroups.prompts, en.library.duplicates.heading]) {
-      expect(action(label)?.disabled).toBe(true);
-      await click(action(label));
-    }
-    expect(groups).not.toHaveBeenCalled();
-    expect(duplicates).not.toHaveBeenCalled();
-    await click(action(en.library.semantic.toggle));
+    await click(action(en.library.promptGroups.prompts));
+    expect(searchMode().value).toBe("literal");
+    expect(groups).toHaveBeenCalled();
+    expect(String(groups.mock.calls[0][0])).toContain("q=winter");
+    expect(String(groups.mock.calls[0][0])).not.toContain("semantic");
     await click(action(en.library.duplicates.heading));
-    expect(duplicates).toHaveBeenCalled();
-    await click(action(en.library.semantic.toggle));
+    expect(duplicates.mock.calls.at(-1)?.[0]).toMatchObject({ q: "winter" });
+    expect(duplicates.mock.calls.at(-1)?.[0]).not.toHaveProperty("semantic");
+    await click(action(en.library.promptGroups.works));
+    expect(searchMode().value).toBe("meaning");
     expect(action(en.library.promptGroups.works)?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("tries indexed meaning only after a plain miss; counts ranked hits and honours literal opt-out", async () => {
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([])).mockResolvedValueOnce(indexedMiss())
+      .mockResolvedValueOnce({ ...page([work("one", 1), work("two", 4)]), facets: { ...page([]).facets!, total: 490 } })
+      .mockResolvedValue(indexedMiss());
+    await mount();
+    typeWords("winter");
+    await keys(input(), "Enter");
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read.mock.calls[1][0]).not.toHaveProperty("semantic");
+    expect(read.mock.calls[2][0]).toMatchObject({ semantic: 1, q: "winter" });
+    expect(tiles().map(tile => tile.dataset.workId)).toEqual(["one", "two"]);
+    expect(host.textContent).toContain(en.library.semantic.matches.replace("{{formatted}}", "2"));
+    await chooseMode("literal");
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(read.mock.calls[3][0]).not.toHaveProperty("semantic");
+    expect(tiles()).toHaveLength(0);
+  });
+
+  it("keeps text matches, expressions and explicit prompt filters out of automatic ranking", async () => {
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce(page([work("lexical", 5)])).mockResolvedValue(indexedMiss());
+    await mount();
+    for (const state of [{ words: "tree" }, { words: '"tree"' }, { words: "tree", promptExact: "winter tree" }]) {
+      await act(async () => useLibrarySearch.getState().applyState({ ...DEFAULTS, ...state }));
+    }
+    expect(read).toHaveBeenCalledTimes(4);
+    for (const [query] of read.mock.calls) expect(query).not.toHaveProperty("semantic");
+  });
+
+  it("retains an empty text result and its filters if local inference disappears", async () => {
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce({ ...indexedMiss(), next_cursor: null }).mockRejectedValueOnce(new Error("unavailable"));
+    await mount();
+    await act(async () => useLibrarySearch.getState().applyState({ ...DEFAULTS, words: "sun", sort: "quality", models: ["test"] }));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read.mock.calls[1][0]).toMatchObject({ sort: "quality" });
+    expect(read.mock.calls[2][0]).not.toHaveProperty("sort");
+    expect(read.mock.calls[2][0]).toMatchObject({ q: "sun", semantic: 1, model: ["test"] });
+    expect(useLibrarySearch.getState()).toMatchObject({ state: { sort: "quality" }, found: [], facets: { total: 0 }, error: null });
   });
 
   it("does not fetch prompt groups for a known invalid Library query", async () => {
@@ -1131,4 +1185,67 @@ describe("work search mounted in Library", () => {
     expect(read).toHaveBeenLastCalledWith({ q, limit: 60, before: first.n }, false);
     expect(createSearch.getState().found.map(({ id }) => id)).toEqual([first.id, older.id]);
   });
+});
+
+it("prefetches once at the gallery boundary, retries errors and keeps keyboard focus and scroll position", async () => {
+  const latest = mockPageBoundaries();
+  const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([work("start", 5)], 5))
+    .mockResolvedValueOnce({ works: [work("older", 4)], next: 4 })
+    .mockRejectedValueOnce(new ArtError("index_failed", "", {}, {}, 500))
+    .mockResolvedValueOnce({ works: [work("last", 3)], next: null });
+  await mount();
+  const screen = host.querySelector<HTMLDivElement>(".lb-screen")!;
+  expect(action(en.create.search.showMore)?.dataset.autoPage).toBe("true");
+  input().focus();
+  screen.scrollTop = 182;
+  const first = latest();
+  expect(first.root).toBe(screen);
+  await act(async () => first.notify(false));
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => { first.notify(); first.notify(); });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[1][0]).toMatchObject({ before: 5 });
+  expect(screen.scrollTop).toBe(182);
+  expect(document.activeElement).toBe(input());
+  const second = latest();
+  await act(async () => { first.notify(); second.notify(); });
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(host.querySelector("[data-page-boundary]")).toBeNull();
+  await click(action(en.create.search.retry));
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(read.mock.calls[3][0]).toMatchObject({ before: 4 });
+  expect(tiles().map(t => t.dataset.workId)).toEqual(["start", "older", "last"]);
+});
+
+it("drops a queued end-of-list callback after the library filter changes", async () => {
+  const latest = mockPageBoundaries();
+  const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([work("original", 5)], 5))
+    .mockResolvedValueOnce(page([work("new", 5)], 5))
+    .mockResolvedValueOnce({ works: [work("new2", 2)], next: null });
+  await mount();
+  const first = latest();
+  typeWords("new");
+  await keys(input(), "Enter");
+  await act(async () => first.notify());
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => latest().notify());
+  expect(read.mock.calls[2][0]).toMatchObject({ q: "new", before: 5 });
+  expect(tiles().map(t => t.dataset.workId)).toEqual(["new", "new2"]);
+});
+
+it("returns to the top of the library without motion when reduced motion is requested", async () => {
+  vi.spyOn(art, "works").mockResolvedValue(page([work("start", 5)]));
+  await mount();
+  const screen = host.querySelector<HTMLDivElement>(".lb-screen")!;
+  const button = () => screen.querySelector<HTMLButtonElement>(`button[aria-label="${en.library.backToTop}"]`);
+  expect(button()).toBeNull();
+  const scroll = vi.fn();
+  screen.scrollTo = scroll;
+  vi.stubGlobal("matchMedia", (media: string) => ({ matches: media.includes("reduced-motion") }));
+  act(() => { screen.scrollTop = 1600; screen.dispatchEvent(new Event("scroll")); });
+  await click(button()!);
+  expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: "instant" });
+  expect(document.activeElement).toBe(screen);
+  act(() => { screen.scrollTop = 0; screen.dispatchEvent(new Event("scroll")); });
+  expect(button()).toBeNull();
 });

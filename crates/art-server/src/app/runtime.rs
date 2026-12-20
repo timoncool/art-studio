@@ -94,7 +94,7 @@ pub fn set_ort_dylib_env(repo_root: &Path) {
         return;
     }
     ORT_PATH_OURS.store(true, std::sync::atomic::Ordering::Relaxed);
-    let candidates = dub_core::runtime::ort_candidates(&repo_root.join("models"));
+    let candidates = dub_core::runtime::ort_candidates(&models_root(repo_root));
     let cuda = hw::gpu_report().cuda13_ok;
     if let Some(build) = pick_ort(&candidates, cuda) {
         std::env::set_var("ORT_DYLIB_PATH", build);
@@ -128,7 +128,7 @@ pub(crate) fn point_ort(repo_root: &Path) {
     if !ORT_PATH_OURS.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    if let Some(build) = pick_ort(&dub_core::runtime::ort_candidates(&repo_root.join("models")), hw::gpu_report().cuda13_ok) {
+    if let Some(build) = pick_ort(&dub_core::runtime::ort_candidates(&models_root(repo_root)), hw::gpu_report().cuda13_ok) {
         std::env::set_var("ORT_DYLIB_PATH", build);
     }
 }

@@ -297,7 +297,16 @@ fn asset_answer(
     let name = asset.file.rsplit('/').next().unwrap_or(&asset.file);
     let used_by = consumers.get(&state.assets.file(asset)).map_or(&[][..], Vec::as_slice);
     let mut answer = json!(asset);
-    answer["compat"] = json!(crate::families::file_compat(crate::families::doc(), name, asset.kind, asset.family.as_deref(), runs));
+    let doc = crate::families::doc();
+    // Only the exact installed path matched to a live route is usable; the
+    // website's family tag by itself does not make a file runnable.
+    let matched = asset.family.as_deref().filter(|family| {
+        asset.kind == Kind::Checkpoint && asset.verified && used_by.iter().any(|consumer| consumer.id == *family)
+    }).and_then(|family| doc.family(family));
+    answer["compat"] = json!(match matched {
+        Some(family) => crate::families::family_compat(family, runs),
+        None => crate::families::file_compat(doc, name, asset.kind, asset.family.as_deref(), runs),
+    });
     answer["used_by"] = json!(used_by);
     answer["read_only"] = json!(Assets::is_component_id(&asset.id));
     answer

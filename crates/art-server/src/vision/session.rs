@@ -3,7 +3,7 @@ use std::{
     fs::File,
     io::{ErrorKind, Read},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicU8, Ordering}},
 };
 
 use ort::{session::Session, value::{DynTensor, Tensor}};
@@ -28,9 +28,7 @@ impl VettedGraphs {
                 return Err(VisionError::failed("graph role"));
             }
             validate_inputs(&inputs)?;
-            let session = plan.acquire(|sessions, cuda| {
-                sessions.acquire(graph, |bytes, graph| open(bytes, graph, cuda))
-            })?;
+            let session = plan.acquire_ort(graph)?;
             run_outputs(&session, inputs, outputs)
         }))
     }
@@ -45,6 +43,8 @@ pub(super) struct SessionPlan {
     cpu: Sessions<Session>,
     gpu: Mutex<Option<Arc<Sessions<Session>>>>,
     automatic: bool,
+    assignments: AtomicU8,
+    vulkan_root: Option<PathBuf>,
 }
 
 impl SessionPlan {
@@ -53,6 +53,47 @@ impl SessionPlan {
             cpu: Sessions::default(),
             gpu: Mutex::new(cuda.then(Arc::default)),
             automatic,
+            assignments: AtomicU8::new(0),
+            vulkan_root: None,
+        }
+    }
+
+    pub(super) fn vulkan(root: &Path) -> Self {
+        Self { vulkan_root: Some(root.to_owned()), ..Self::new(false, false) }
+    }
+
+    pub(super) fn uses_vulkan(&self) -> bool {
+        self.vulkan_root.is_some()
+    }
+
+    pub(super) fn acquire_ort(&self, graph: &Graph) -> Result<Arc<Mutex<Session>>, VisionError> {
+        // A plan is immutable except for Auto dropping CUDA. The hybrid plan has a
+        // private table: an encoder error must not fall through to another provider.
+        self.acquire(|sessions, cuda| sessions.acquire(graph, |bytes, approved| {
+            if let Some(root) = &self.vulkan_root {
+                if super::vulkan::encoder(approved.role, approved.revision) {
+                    return super::vulkan::open(root, approved, bytes);
+                }
+            }
+            let session = open(bytes, approved, cuda)?;
+            if cuda && approved.role != "migan_erase" {
+                let providers = assigned_providers(&session).unwrap_or(UNKNOWN);
+                self.assignments.fetch_or(providers, Ordering::Relaxed);
+            }
+            Ok(session)
+        }))
+    }
+
+    pub(super) fn cuda_assignment(&self) -> Option<&'static str> {
+        // Union of assigned providers across initialized graphs, not GPU utilization.
+        // A full Auto fallback discards that set along with the cached CUDA sessions.
+        if !self.uses_cuda() { return None; }
+        match self.assignments.load(Ordering::Relaxed) {
+            0 => None,
+            CPU => Some("cpu"),
+            CUDA => Some("cuda"),
+            bits if bits & (CPU | CUDA) == (CPU | CUDA) => Some("mixed"),
+            _ => Some("unknown"),
         }
     }
 
@@ -78,9 +119,58 @@ impl SessionPlan {
     }
 }
 
+const CPU: u8 = 1;
+const CUDA: u8 = 2;
+const UNKNOWN: u8 = 4;
+
+// ORT 1.24+ exposes graph assignments through its C API, not the Rust Session
+// wrapper. Query once at session construction, never while a graph is running.
+fn assigned_providers(session: &Session) -> Option<u8> {
+    use ort::AsPointer;
+    use std::{ffi::CStr, ptr};
+
+    let api = ort::api();
+    let mut groups = ptr::null();
+    let mut count = 0;
+    // SAFETY: ORT owns the array, its subgraphs, and NUL-terminated EP names
+    // until session destruction. We only read these while borrowing the live
+    // session, convert each returned status exactly once, and retain no pointers.
+    unsafe {
+        ort::Error::result_from_status((api.Session_GetEpGraphAssignmentInfo)(
+            session.ptr(), &mut groups, &mut count,
+        )).ok()?;
+        if count == 0 || groups.is_null() { return None; }
+        let mut bits = 0;
+        for &group in std::slice::from_raw_parts(groups, count) {
+            if group.is_null() { return None; }
+            let mut name = ptr::null();
+            ort::Error::result_from_status((api.EpAssignedSubgraph_GetEpName)(group, &mut name)).ok()?;
+            if name.is_null() { return None; }
+            bits |= match CStr::from_ptr(name).to_bytes() {
+                b"CPUExecutionProvider" => CPU,
+                b"CUDAExecutionProvider" => CUDA,
+                _ => UNKNOWN,
+            };
+        }
+        Some(bits)
+    }
+}
+
 #[cfg(test)]
 mod plan_tests {
     use super::*;
+
+    #[test]
+    fn assignments_distinguish_cpu_only_mixed_and_discarded_cuda_plans() {
+        let plan = SessionPlan::new(true, true);
+        assert_eq!(plan.cuda_assignment(), None);
+        plan.assignments.store(CPU, Ordering::Relaxed);
+        assert_eq!(plan.cuda_assignment(), Some("cpu"));
+        plan.assignments.fetch_or(CUDA, Ordering::Relaxed);
+        assert_eq!(plan.cuda_assignment(), Some("mixed"));
+        plan.acquire(|_, cuda| if cuda { Err(VisionError::failed(CUDA_GRAPH)) } else { Ok(()) }).unwrap();
+        assert_eq!(plan.cuda_assignment(), None);
+    }
 
     #[test]
     fn auto_retries_only_cuda_initialization_and_releases_sessions() {
@@ -270,6 +360,10 @@ fn open_with_runtime(bytes: &[u8], graph: &Graph, runtime: Option<&Path>, cuda: 
             tracing::error!(cuda, "Vision provider initialization failed: {err}");
             VisionError::failed(if cuda { CUDA_PROVIDER } else { "ONNX CPU provider" })
         })?;
+    if cuda {
+        builder = builder.with_config_entry("session.record_ep_graph_assignment_info", "1")
+            .unwrap_or_else(|error| error.recover());
+    }
     let session = if graph.data.is_empty() {
         builder.commit_from_memory(bytes)
     } else {

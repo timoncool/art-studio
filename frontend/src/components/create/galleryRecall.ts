@@ -1,6 +1,7 @@
 import { art, type Recipe, type Size } from "../../lib/art";
 import { isAdvancedUpscaleRecipe, restoreUpscaleRecipe } from "../upscale/upscaleState";
 import { useCreate } from "./createStore";
+import { readGenerationModels } from "./generationModels";
 import { useFeed } from "./feedStore";
 import { recordedRecipe } from "./form/settings";
 import { formChanged } from "./form/localDraft";
@@ -47,9 +48,9 @@ export async function restoreGalleryDraft(id: string, selected: () => boolean, s
     if (operation === "extend" && !saved.extend) return fail("queue.noForm");
     const model = restore ? restore.draft.model : saved.model;
     if (model && !useCreate.getState().models.length && !useCreate.getState().loaded) {
-      const models = await art.models();
+      const catalogue = await readGenerationModels();
       if (!current()) return;
-      if (!useCreate.getState().models.length) useCreate.setState({ models });
+      if (!useCreate.getState().models.length && !useCreate.getState().loaded) useCreate.setState(catalogue);
     }
     const card = useCreate.getState().models.find(m => m.id === model);
     if ((!card || card.unavailable) && (!restore || model)) return fail("queue.noModel", model || work.origin.model);
@@ -110,7 +111,7 @@ export async function restoreGalleryDraft(id: string, selected: () => boolean, s
       gallerySource: original, upscaleRestore: restore, loopbackCount: loops,
       start: operation === "refine" && source?.input && original ? { input: source.input, size: original.size } : null,
       ...(operation === "refine" ? { strength: (source?.strength ?? REFINE.initial / 100) * 100 } : {}),
-      ...(operation === "extend" && saved.extend ? { sides: saved.extend } : {}),
+      ...(operation === "extend" && saved.extend ? { sides: saved.extend, extendContext: saved.extend_context ?? 384 } : {}),
       ...(operation === "upscale" ? { factor: saved.upscale?.factor === 4 ? 4 as const : 2 as const } : {}),
       submitError: null, submitRefusal: {}, submitRefusalModel: null,
     });

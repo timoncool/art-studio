@@ -18,6 +18,12 @@ thread_local! {
     static EVENT_COUNT: Cell<usize> = const { Cell::new(0) };
     static FOREIGN_COUNTS: Cell<Option<(usize, usize, usize)>> = const { Cell::new(None) };
     static RUNS: Cell<u32> = const { Cell::new(0) };
+    static VISION: Cell<bool> = const { Cell::new(false) };
+    static REFS: Cell<usize> = const { Cell::new(0) };
+    static INIT_IMAGE: Cell<bool> = const { Cell::new(false) };
+    static MASK_IMAGE: Cell<bool> = const { Cell::new(false) };
+    static LORAS: Cell<Option<(usize, f32)>> = const { Cell::new(None) };
+    static APPLY_STYLE: Cell<bool> = const { Cell::new(false) };
 }
 static RGB: [u8; 3 * 1024 * 1024] = [127; 3 * 1024 * 1024];
 
@@ -51,6 +57,9 @@ fn emit(stage: &CStr, completed: i64, total: i64) {
 // exactly the first completed tile; no sleep, timeout or GPU timing race.
 unsafe extern "C" fn generate(_: *mut Ctx, _: *const Opt, out: *mut *mut Outcome) -> c_int {
     RUNS.set(RUNS.get() + 1);
+    if APPLY_STYLE.get() && LORAS.get().is_some() {
+        note_lora_count("(4 / 4) LoRA tensors have been applied, lora_file_path = krea.rs");
+    }
     COMPLETED.set(0);
     emit(c"sampling", 8, 8);
     emit(c"vae_decode", 0, 0);
@@ -82,7 +91,7 @@ unsafe extern "C" fn generate(_: *mut Ctx, _: *const Opt, out: *mut *mut Outcome
 }
 
 unsafe extern "C" fn sd_get_last_error() -> *const c_char { c"diffusion compute failed".as_ptr() }
-unsafe extern "C" fn sd_tensor_create(_: i32, _: usize, _: *const i64, _: *const c_void, _: usize) -> *mut Tensor { ptr::null_mut() }
+unsafe extern "C" fn sd_tensor_create(_: i32, _: usize, _: *const i64, _: *const c_void, _: usize) -> *mut Tensor { ptr::dangling_mut() }
 unsafe extern "C" fn sd_tensor_free(_: *mut Tensor) {}
 unsafe extern "C" fn sd_tensor_type(_: *const Tensor) -> i32 { TENSOR_U8 }
 unsafe extern "C" fn sd_tensor_rank(_: *const Tensor) -> usize { 3 }
@@ -90,16 +99,48 @@ unsafe extern "C" fn sd_tensor_dim(_: *const Tensor, axis: usize) -> i64 { match
 unsafe extern "C" fn sd_tensor_byte_size(_: *const Tensor) -> usize { RGB.len() }
 unsafe extern "C" fn sd_tensor_data(_: *const Tensor) -> *const c_void { RGB.as_ptr().cast() }
 unsafe extern "C" fn sd_ctx_opt_create() -> *mut Opt { ptr::dangling_mut() }
-unsafe extern "C" fn sd_img_gen_opt_create() -> *mut Opt { ptr::dangling_mut() }
+unsafe extern "C" fn sd_img_gen_opt_create() -> *mut Opt {
+    REFS.set(0);
+    INIT_IMAGE.set(false);
+    MASK_IMAGE.set(false);
+    LORAS.set(None);
+    ptr::dangling_mut()
+}
 unsafe extern "C" fn sd_opt_free(_: *mut Opt) {}
 unsafe extern "C" fn sd_opt_set_bool(_: *mut Opt, _: *const c_char, _: bool) -> c_int { STATUS_OK }
 unsafe extern "C" fn sd_opt_set_int(_: *mut Opt, _: *const c_char, _: i64) -> c_int { STATUS_OK }
 unsafe extern "C" fn sd_opt_set_float(_: *mut Opt, _: *const c_char, _: f64) -> c_int { STATUS_OK }
-unsafe extern "C" fn sd_opt_set_string(_: *mut Opt, _: *const c_char, _: *const c_char) -> c_int { STATUS_OK }
-unsafe extern "C" fn sd_opt_set_tensor(_: *mut Opt, _: *const c_char, _: *const Tensor) -> c_int { STATUS_OK }
-unsafe extern "C" fn sd_opt_set_tensors(_: *mut Opt, _: *const c_char, _: *const *const Tensor, _: usize) -> c_int { STATUS_OK }
+unsafe extern "C" fn sd_opt_set_string(_: *mut Opt, key: *const c_char, _: *const c_char) -> c_int {
+    // SAFETY: Options::string keeps both C strings alive until this call returns.
+    match unsafe { CStr::from_ptr(key) }.to_bytes() {
+        b"llm_vision_path" => VISION.set(true),
+        b"loras" | b"krea_style_lora" => return STATUS_UNSUPPORTED,
+        _ => {}
+    }
+    STATUS_OK
+}
+unsafe extern "C" fn sd_opt_set_tensor(_: *mut Opt, key: *const c_char, _: *const Tensor) -> c_int {
+    // SAFETY: Options::picture supplies a live CString during the call.
+    match unsafe { CStr::from_ptr(key) }.to_bytes() {
+        b"init_image" => INIT_IMAGE.set(true),
+        b"mask_image" => MASK_IMAGE.set(true),
+        _ => {}
+    }
+    STATUS_OK
+}
+unsafe extern "C" fn sd_opt_set_tensors(_: *mut Opt, key: *const c_char, _: *const *const Tensor, n: usize) -> c_int {
+    // SAFETY: the option key is a live CString for this call.
+    if unsafe { CStr::from_ptr(key) } == c"ref_images" { REFS.set(n); }
+    STATUS_OK
+}
 unsafe extern "C" fn sd_opt_set_floats(_: *mut Opt, _: *const c_char, _: *const f32, _: usize) -> c_int { STATUS_OK }
-unsafe extern "C" fn sd_opt_set_loras(_: *mut Opt, _: *const c_char, _: *const LoraRef, _: usize) -> c_int { STATUS_OK }
+unsafe extern "C" fn sd_opt_set_loras(_: *mut Opt, key: *const c_char, values: *const LoraRef, n: usize) -> c_int {
+    // SAFETY: Options::loras supplies a live key and n initialized references.
+    if n > 0 && unsafe { CStr::from_ptr(key) } == c"loras" {
+        LORAS.set(Some((n, unsafe { (*values).multiplier })));
+    }
+    STATUS_OK
+}
 unsafe extern "C" fn sd_ctx_create(_: *const Opt, out: *mut *mut Ctx) -> c_int { unsafe { *out = ptr::dangling_mut() }; STATUS_OK }
 unsafe extern "C" fn sd_ctx_free(_: *mut Ctx) { FREED.set(FREED.get() + 1) }
 unsafe extern "C" fn sd_cancel_generation(_: *mut Ctx, mode: c_int) { CANCELLED.set(mode == CANCEL_ALL) }
@@ -281,5 +322,117 @@ fn native_device_loss_poison_survives_cleanup_and_abort_and_requires_reload() {
         assert!(LISTENER.get().is_none());
         engine.unload();
         assert_eq!(FREED.get(), 2);
+    }
+}
+
+#[test]
+fn krea_style_references_reach_native_options_and_require_applied_tensors() {
+    let _guard = NATIVE_LOG_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    VISION.set(false);
+    APPLY_STYLE.set(false);
+    let (engine, mut model, budget) = engine(false);
+    let mut style = request();
+    let reference = art_engine_api::Reference { image: Pixels::filled(256, 256, 3, 77), weight: 1.0 };
+    style.references = vec![reference.clone(), reference];
+    let render = |input: &Request| engine.run(input, &CancelFlag::new(), &mut Capture::default());
+    assert!(matches!(render(&style), Err(EngineError::BadRequest { field, .. }) if field == "references"));
+    assert_eq!(RUNS.get(), 0);
+    assert!(!VISION.get());
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    model.id.push_str("-references");
+    let path = root.join("src/krea.rs");
+    model.parts.push(ModelPart { role: Role::TextEncoder, slot: "llm_vision".into(), path: root.join("Cargo.toml") });
+    model.parts.push(ModelPart { role: Role::Lora, slot: crate::krea::STYLE.into(), path: path.clone() });
+    engine.load(&model, &budget).unwrap();
+    assert!(VISION.get());
+    assert!(matches!(render(&style), Err(EngineError::LoraNotApplied { .. })));
+    assert_eq!(REFS.get(), 2);
+    assert_eq!(LORAS.get(), Some((1, 1.0)));
+    APPLY_STYLE.set(true);
+    style.loras.push(art_engine_api::Lora { path, weight: 0.5 });
+    let output = render(&style).unwrap();
+    assert_eq!(output.settings["references"], 2);
+    assert_eq!(output.settings["loras"][0]["tensors_applied"], 4);
+    assert_eq!(LORAS.get(), Some((1, 0.5)));
+    let plain = render(&request()).unwrap();
+    assert_eq!(REFS.get(), 0);
+    assert_eq!(LORAS.get(), None);
+    assert!(!plain.settings.contains_key("loras"));
+    APPLY_STYLE.set(false);
+}
+
+#[test]
+fn krea_refine_uses_native_discrete_tail_only_for_the_turbo_profile() {
+    let _guard = NATIVE_LOG_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    let (engine, _, _) = engine(false);
+    let mut refine = request();
+    refine.operation = Operation::Refine;
+    refine.sampler = Some("euler".into());
+    for (strength, scheduler, steps, scheduled, kept) in [
+        (0.25, None, 8, 8, 2),
+        (0.33, Some("discrete"), 8, 8, 3),
+        (0.95, None, 8, 8, 7),
+        (0.25, Some("simple"), 8, 32, 8),
+        (0.25, None, 12, 48, 12),
+    ] {
+        refine.scheduler = scheduler.map(str::to_owned);
+        refine.steps = steps;
+        refine.source = Some(art_engine_api::Source { image: Pixels::filled(1024, 1024, 3, 77), strength });
+        let output = engine.run(&refine, &CancelFlag::new(), &mut Capture::default()).unwrap();
+        assert_eq!(output.settings["scheduled_steps"], scheduled);
+        assert_eq!(output.settings["steps"], kept);
+        assert!(!output.settings.contains_key("sigmas"));
+        let passed = output.settings["engine_strength"].as_f64().unwrap();
+        assert_eq!((passed * f64::from(scheduled)).floor() as i32 + 1, kept);
+    }
+}
+
+#[test]
+fn fibo_fill_uses_a_masked_reference_only_with_vision_and_keeps_the_latent_fallback() {
+    use art_engine_api::{Mask, Source};
+    let _guard = NATIVE_LOG_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    let catalogue: serde_json::Value = serde_json::from_str(include_str!("../../../distribution/components-src/models.json")).unwrap();
+    for id in ["fibo2-dev", "fibo2-edit-turbo"] {
+        let row = catalogue["families"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
+        let recipe = crate::CatalogueRecipe {
+            spec: row["recipe"]["spec"].clone(),
+            verified: serde_json::from_value(row["recipe"]["verified"].clone()).unwrap(),
+        };
+        let (engine, mut model, budget) = engine(false);
+        let engine = engine.recipes(Arc::new(move || vec![recipe.clone()]));
+        model.id = id.into();
+        model.family = id.into();
+        let mut fill = Request::new(id, Operation::Fill, "a lake", 1024, 1024, 4, 42);
+        fill.source = Some(Source { image: Pixels::filled(1024, 1024, 3, 11), strength: 1.0 });
+        let mut selection = Pixels::filled(1024, 1024, 1, 0);
+        selection.data[..4].copy_from_slice(&[0, 127, 128, 255]);
+        fill.mask = Some(Mask { image: selection });
+        let render = |r: &Request| engine.run(r, &CancelFlag::new(), &mut Capture::default()).unwrap();
+
+        let latent = engine.plan(&model, &fill, &budget).unwrap();
+        engine.load(&model, &budget).unwrap();
+        let output = render(&fill);
+        assert_eq!(output.settings["mask_mode"], "latent");
+        assert_eq!((REFS.get(), INIT_IMAGE.get(), MASK_IMAGE.get()), (0, true, true));
+
+        model.id.push_str("-vision");
+        model.parts.push(ModelPart {
+            role: Role::Other, slot: "llm_vision".into(), path: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+        });
+        let vision = engine.plan(&model, &fill, &budget).unwrap();
+        assert!(vision.ram_bytes >= latent.ram_bytes + crate::REFERENCE_BASE_BYTES + 1024 * 1024 * crate::REFERENCE_BYTES_PER_PIXEL);
+        engine.load(&model, &budget).unwrap();
+        let output = render(&fill);
+        assert_eq!((REFS.get(), INIT_IMAGE.get(), MASK_IMAGE.get()), (1, false, false));
+        assert_eq!(output.settings["mask_mode"], "fibo_masked_reference");
+        assert_eq!(&output.image.data[..6], &[11; 6]);
+        assert_eq!(&output.image.data[6..12], &[127; 6]);
+
+        fill.source.as_mut().unwrap().strength = 0.5;
+        render(&fill);
+        assert_eq!((REFS.get(), INIT_IMAGE.get(), MASK_IMAGE.get()), (1, true, false));
+        fill.mask.as_mut().unwrap().image.data.fill(64);
+        assert_eq!(render(&fill).settings["mask_mode"], "latent");
+        assert_eq!((REFS.get(), INIT_IMAGE.get(), MASK_IMAGE.get()), (0, true, true));
     }
 }

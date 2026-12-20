@@ -5,7 +5,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import LibraryFolders from "../src/components/library/LibraryFolders";
 import en from "../src/locales/en.json";
-import { buildFolders } from "../src/components/library/foldersLogic";
+import { diskFolders, buildFolders } from "../src/components/library/foldersLogic";
 import type { WorkSummary } from "../src/lib/art";
 
 const work = (id: string, created_at: number, prompt: string): WorkSummary => ({
@@ -14,6 +14,16 @@ const work = (id: string, created_at: number, prompt: string): WorkSummary => ({
 });
 
 describe("buildFolders", () => {
+  it("uses the real directory over dates, deduplicates repeated pages and includes empty disk folders", () => {
+    const a = { ...work("first", 800000, "lake"), folder: "Пейзажи" };
+    const b = { ...work("second", 10000, "garden"), folder: "Пейзажи" };
+    const c = { ...work("third", 10000, "garden"), folder: "2026-11-11" };
+    const folders = diskFolders([a, b, c, a, work("legacy", 10000, "lake")], "Root", ["Пейзажи", "Empty"]);
+    expect(folders.map(item => [item.name, item.covers])).toEqual([
+      ["Пейзажи", ["first", "second"]], ["2026-11-11", ["third"]], ["Root", ["legacy"]], ["Empty", []],
+    ]);
+  });
+
   it("keeps variations of one concept in one folder and starts a new folder on a concept change", () => {
     const day = Math.floor(new Date(2026, 11, 19, 12, 0, 0).getTime() / 1000);
     const folders = buildFolders([

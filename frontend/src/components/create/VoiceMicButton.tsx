@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, Download, Loader2, Mic, X } from "lucide-react";
 import { fmtBytes } from "../../lib/format";
@@ -23,7 +23,34 @@ function loadSavedDevice(): string {
 }
 
 /** Voice prompt dictation button: records via native cpal microphone and transcribes locally with TinyASR. */
-export default function VoiceMicButton({ onText }: { onText: (text: string) => void }) {
+type VoiceMicProps = {
+  onText: (text: string) => void;
+  compact?: boolean;
+  label?: string;
+  disabled?: boolean;
+};
+
+export default function VoiceMicButton({ onText, compact = false, label, disabled }: VoiceMicProps) {
+  const id = useId();
+  const owner = useVoiceStore(s => s.owner);
+  const owns = owner === id;
+  const receive = useRef(onText);
+  const mounted = useRef(false);
+  const [used, setUsed] = useState(false);
+  useLayoutEffect(() => { receive.current = onText; }, [onText]);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const state = useVoiceStore.getState();
+      if (state.owner !== id) return;
+      // Never move speech to another target when a dialog or conversation closes.
+      if (state.status?.recording && !state.transcribing) {
+        void voiceApi.cancel().catch(state.setError).finally(() => void state.refresh());
+      }
+      useVoiceStore.setState({ owner: null });
+    };
+  }, [id]);
   const { t } = useTranslation();
   const status = useVoiceStore((s) => s.status);
   const transcribing = useVoiceStore((s) => s.transcribing);
@@ -39,15 +66,22 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
   const rootRef = useRef<HTMLSpanElement | null>(null);
   const pollRef = useRef<number | null>(null);
 
-  const recording = status?.recording ?? false;
+  const recording = Boolean(status?.recording && (owns || (!owner && !compact)));
+  const other = !owns && (owner !== null || Boolean(compact && status?.recording));
   const installing = status?.installing ?? false;
   const devices = status?.devices ?? [];
   const activeDevice = devices.includes(device) ? device : (devices[0] ?? "");
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  // Inline prompts share status with the main composer; a closed field does not poll.
+  useEffect(() => { if (!compact) void refresh(); }, [compact, refresh]);
+  useEffect(() => {
+    if (owns && !busy && !transcribing && status?.recording === false) {
+      useVoiceStore.setState({ owner: null });
+    }
+  }, [owns, busy, transcribing, status?.recording]);
 
   useEffect(() => {
-    if (!recording && !installing) {
+    if ((!recording || transcribing) && !(installing && (downloadOpen || !compact))) {
       if (pollRef.current) {
         window.clearInterval(pollRef.current);
         pollRef.current = null;
@@ -64,7 +98,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
         pollRef.current = null;
       }
     };
-  }, [recording, installing, refresh]);
+  }, [recording, installing, refresh, downloadOpen, compact, transcribing]);
 
   const chooseDevice = (next: string) => {
     setDevice(next);
@@ -76,6 +110,10 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
   };
 
   const handleClick = async () => {
+    const current = useVoiceStore.getState();
+    if (current.transcribing || (current.owner && current.owner !== id) || (!recording && disabled)) return;
+    setUsed(true);
+    useVoiceStore.setState({ owner: id });
     setError(null);
     const project = currentProjectVersion();
     if (recording) {
@@ -83,10 +121,11 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
       setTranscribing(true);
       try {
         const res = await voiceApi.stop();
+        if (!mounted.current || useVoiceStore.getState().owner !== id) return;
         if (origin !== currentProjectVersion()) {
           setError(new VoiceError("project_changed", ""));
         } else if (res.text.trim()) {
-          onText(res.text.trim());
+          receive.current(res.text.trim());
         }
       } catch (e) {
         setError(e);
@@ -98,7 +137,10 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     }
 
     const cur = await refresh();
-    if (!cur || project !== currentProjectVersion()) return;
+    if (!cur || !mounted.current || cur.recording || project !== currentProjectVersion()) {
+      if (useVoiceStore.getState().owner === id) useVoiceStore.setState({ owner: null });
+      return;
+    }
     if (!cur.asr_installed) {
       if (cur.download && !cur.download.error) {
         setDownloadOpen(true);
@@ -111,9 +153,15 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
       setError(new VoiceError("no_mic", ""));
       return;
     }
-    const picked = cur.devices.includes(device) ? device : cur.devices[0];
+    const preferred = loadSavedDevice();
+    const picked = cur.devices.includes(preferred) ? preferred : cur.devices[0];
     try {
       await voiceApi.start(picked);
+      if (!mounted.current || project !== currentProjectVersion()) {
+        await voiceApi.cancel();
+        await refresh();
+        return;
+      }
       useVoiceStore.setState({ recordingProject: project });
       await refresh();
     } catch (e) {
@@ -191,12 +239,13 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
   const modelSuffix = status?.asr_model
     ? ` (${status.asr_model}${status.shared_from ? ` · ${status.shared_from}` : ""})`
     : "";
-  const dictateTip = transcribing ? t("voice.transcribing") : `${t("voice.dictateHint")}${modelSuffix}`;
+  const actionName = label ? t("voice.dictate") + " · " + label : t("voice.dictate");
+  const dictateTip = transcribing ? t("voice.transcribing") : label ? actionName + modelSuffix : t("voice.dictateHint") + modelSuffix;
   const download = status?.download ?? null;
   const fits = !status || status.free_bytes == null || status.download_bytes <= status.free_bytes;
 
   return (
-    <span ref={rootRef} className="relative inline-flex items-center gap-1">
+    <span ref={rootRef} className="relative inline-flex shrink-0 items-center gap-1" data-voice-inline={compact || undefined}>
       {recording && !transcribing ? (
         <span className="cr-mic-live" role="group" aria-label={t("voice.stopHint")}>
           <Tip text={t("voice.stopHint")}>
@@ -212,7 +261,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
                   <i key={index} style={{ transform: `scaleY(${Math.max(0.18, Math.min(1, levelPct / 100 * weight * 1.5))})` }} />
                 ))}
               </span>
-              <span className="mono tabnum">{clock(status?.seconds ?? 0)}</span>
+              {!compact && <span className="mono tabnum">{clock(status?.seconds ?? 0)}</span>}
             </button>
           </Tip>
           <Tip text={t("voice.cancel")}>
@@ -233,14 +282,14 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
             <button
               type="button"
               className="cr-icon"
-              disabled={busy || transcribing}
+              disabled={busy || transcribing || other || disabled}
               onClick={() => void run(handleClick)}
-              aria-label={t("voice.dictate")}
+              aria-label={actionName}
             >
-              {transcribing ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+              {(transcribing && owns) || busy ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
             </button>
           </Tip>
-          {devices.length > 1 && (
+          {!compact && devices.length > 1 && (
             <label className="cr-icon relative focus-within:outline-2 focus-within:outline-[var(--color-accent)]" title={activeDevice}>
               <ChevronDown size={14} aria-hidden="true" />
               <select className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -348,8 +397,8 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
         />
       )}
 
-      {!downloadOpen && error && (
-        <span role="alert" style={{ fontSize: 11, color: "var(--color-bad)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      {!downloadOpen && used && error && (
+        <span role="alert" title={voiceProblemText(t, error)} className={compact ? "absolute bottom-full right-0 z-40 rounded-md bg-[var(--color-overlay)] px-2 py-1 shadow-lg" : undefined} style={{ fontSize: 11, color: "var(--color-bad)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {voiceProblemText(t, error)}
         </span>
       )}

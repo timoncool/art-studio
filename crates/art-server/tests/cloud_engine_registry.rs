@@ -50,27 +50,29 @@ async fn call(
 async fn local_snapshot_registers_remote_catalog_and_offline_plan() {
     const ROOT_ENV: &str = "ART_TEST_CLOUD_ENGINE_REGISTRY_ROOT";
     let Some(root) = std::env::var_os(ROOT_ENV) else {
-        let fixture = tempfile::tempdir().unwrap();
-        let output = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "local_snapshot_registers_remote_catalog_and_offline_plan",
-            ])
-            .env(ROOT_ENV, fixture.path())
-            .env("ART_STUDIO_MODELS_ROOT", fixture.path().join("models"))
-            .env("ART_STUDIO_SECRETS_DIR", fixture.path().join("secrets"))
-            .env("TIMONCOOL_SHARED_DIR", fixture.path().join("shared"))
-            .env("STUDIO_TELEMETRY", "0")
-            .env_remove("OPENROUTER_API_KEY")
-            .env_remove("STUDIO_HUB_URL")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        for configured in [false, true] {
+            let fixture = tempfile::tempdir().unwrap();
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "local_snapshot_registers_remote_catalog_and_offline_plan",
+                ])
+                .env(ROOT_ENV, fixture.path())
+                .env("ART_STUDIO_MODELS_ROOT", fixture.path().join("models"))
+                .env("ART_STUDIO_SECRETS_DIR", fixture.path().join("secrets"))
+                .env("TIMONCOOL_SHARED_DIR", fixture.path().join("shared"))
+                .env("STUDIO_TELEMETRY", "0")
+                .env("OPENROUTER_API_KEY", if configured { "offline-fixture" } else { "" })
+                .env_remove("STUDIO_HUB_URL")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
         return;
     };
     let root = PathBuf::from(root);
@@ -112,7 +114,8 @@ async fn local_snapshot_registers_remote_catalog_and_offline_plan() {
     assert_eq!(policy["mode"], "local");
     let (status, keys) = call(&api, Method::GET, "/engine/openrouter/settings", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(keys["configured"], false);
+    let configured = std::env::var("OPENROUTER_API_KEY").is_ok_and(|value| value == "offline-fixture");
+    assert_eq!(keys["configured"], configured);
     let (status, engines) = call(&api, Method::GET, "/engines", None).await;
     assert_eq!(status, StatusCode::OK);
     let manifests = engines["engines"].as_array().unwrap();
@@ -121,6 +124,18 @@ async fn local_snapshot_registers_remote_catalog_and_offline_plan() {
         .iter()
         .filter(|engine| engine["place"] == "cloud")
         .collect();
+    if !configured {
+        assert!(remotes.is_empty());
+        let (status, cards) = call(&api, Method::GET, "/models", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!cards["models"].as_array().unwrap().iter().any(|card| card["id"] == MODEL));
+        let (status, estimates) = call(&api, Method::GET, "/cloud/estimates", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(estimates["estimates"], json!([]));
+        assert_eq!(accepted.load(Ordering::Relaxed), 0);
+        proxy.abort();
+        return;
+    }
     assert_eq!(remotes.len(), 1);
     assert_eq!(remotes[0]["backends"][0]["id"], "remote");
     assert_eq!(remotes[0]["families"][0]["id"], MODEL);

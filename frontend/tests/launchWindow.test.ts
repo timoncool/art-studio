@@ -2,6 +2,8 @@ import { act, createElement, Fragment, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
+import { resolveSnapshotDrag, SNAPSHOT_DRAG } from "../src/components/assistant/imageDrag";
+import { WORK_DRAG } from "../src/components/create/feedLogic";
 import Stage from "../src/components/create/Stage";
 import Actions from "../src/components/create/Actions";
 import Strip from "../src/components/create/Strip";
@@ -330,6 +332,50 @@ describe("the stage while a refinement of a picture file is set up", () => {
     expect(host.querySelector('.cr-picture-open img[src*="w1"]')).not.toBeNull();
     expect(host.querySelector('img[src*="in1"]')).toBeNull();
     expect(ratio()).toBe("2");
+  });
+  function startDrag() {
+    const img = host.querySelector<HTMLImageElement>(".cr-picture")!;
+    // happy-dom does not reflect the enumerated draggable attribute on HTMLElement.
+    expect(img.getAttribute("draggable")).toBe("true");
+    expect(img.closest("button:disabled")).toBeNull();
+    const transfer = new Map<string, string>();
+    const event = new Event("dragstart", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { setData: (key: string, value: string) => transfer.set(key, value) } });
+    act(() => { img.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(false);
+    return { transfer, end: () => img.dispatchEvent(new Event("dragend", { bubbles: true })) };
+  }
+  it("drags the finished refinement, not its original input, without opening the viewer", () => {
+    stage(made(unit({ status: "done", work: "w1", pct: 100 })));
+    const before = useCreate.getState().viewing;
+    const { transfer, end } = startDrag();
+    expect(transfer.get(WORK_DRAG)).toBe("w1");
+    expect(transfer.has(SNAPSHOT_DRAG)).toBe(false);
+    end();
+    expect(useCreate.getState().viewing).toBe(before);
+  });
+  it("redeems only the current input drag, once, and lets the read finish after dragend", async () => {
+    stage(null);
+    const png = new Blob(["input"], { type: "image/png" });
+    const fetchInput = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, blob: async () => png } as Response);
+    try {
+      const cancelled = startDrag();
+      const stale = cancelled.transfer.get(SNAPSHOT_DRAG)!;
+      expect(stale).toBeTruthy();
+      cancelled.end();
+      await expect(resolveSnapshotDrag(stale)).rejects.toThrow();
+      const { transfer, end } = startDrag();
+      const token = transfer.get(SNAPSHOT_DRAG)!;
+      expect(token).not.toBe(stale);
+      expect(transfer.has(WORK_DRAG)).toBe(false);
+      await expect(resolveSnapshotDrag("foreign")).rejects.toThrow();
+      expect(fetchInput).not.toHaveBeenCalled();
+      const pending = resolveSnapshotDrag(token);
+      end();
+      await expect(pending).resolves.toBe(png);
+      expect(fetchInput).toHaveBeenCalledExactlyOnceWith(art.inputUrl("in1"));
+      await expect(resolveSnapshotDrag(token)).rejects.toThrow();
+    } finally { fetchInput.mockRestore(); }
   });
   it("shows the start picture in its own shape while the stage is empty", () => {
     stage(null);

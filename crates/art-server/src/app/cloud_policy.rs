@@ -59,6 +59,10 @@ impl Default for CloudStagePolicy {
 }
 
 impl CloudStagePolicy {
+    pub(super) fn mode(&self) -> Mode {
+        self.mode
+    }
+
     pub(crate) fn route(&self, stage: Stage) -> Route {
         match stage {
             Stage::Create => self.stages.create,

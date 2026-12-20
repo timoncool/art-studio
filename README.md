@@ -60,10 +60,9 @@ The skill the server serves is [docs/mcp-skill.md](docs/mcp-skill.md); start wit
 - **Comparison grids** — compare prompts, models, LoRA strengths, seeds and sizes on up to three axes and save the grid as an image.
 - **Models & catalogs** — 13 curated model sets across 20 families with VRAM fit estimates and one-click install, plus live browsing across Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.
 - **Engine & independent updates** — signed `stable-diffusion.cpp` builds (CUDA 13, CUDA 12, Vulkan, Metal, all-variants CPU) and model catalogues update independently from the app, with engine version hold and rollback.
-- **Scenarios, cloud & MCP** — saved scenario definitions, optional cloud providers, and a full MCP interface (`/mcp`) covering every service route.
+- Library is a separate section. Manage engines in Settings → Engines; open the assistant from the top bar. Training, Scenarios, Plugins and Animations are announcement pages, not working tools.
 - **Six interface languages** — English, Russian, Chinese, Spanish, French, Portuguese.
 
-**In the works:** live vision segmentation/depth models (currently debug CPU fixture), standalone LoRA training on your own GPU, and extended plugin ecosystem.
 
 ## Screenshots
 
@@ -245,3 +244,17 @@ I build open-source software and do AI research. Most of what I create is free a
 ## License
 
 [MIT](LICENSE). The models are under their own licences, shown in the app before each download.
+
+## Try these workflows
+
+- Portrait: open Canvas, brush over a blemish, then use the pencil beside Launch for img2img.
+
+- Poster: select Ideogram, open zones and place separate boxes for headline and illustration.
+
+- Review: filter Library by score and two colours, open a result and compare it with an earlier work. Choose folders in Auto or Ctrl+P.
+
+### No account / Recent workflows
+
+Initial setup shows the statistics box checked. Sending starts only after setup is confirmed. A saved opt-out or an environment prohibition is respected.
+
+**Inpainting example.** Select a region with the mask brush, adjust brush size and the redraw area, then choose a compatible installed model. The MI-GAN eraser is a separate option when its model is available.

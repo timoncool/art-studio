@@ -1,3 +1,4 @@
+import { bindInlineText } from "../src/components/canvas/fabric/inlineText";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
@@ -8,8 +9,10 @@ import { canvasContext, contextOperation, launchCanvasContext } from "../src/com
 import { useCanvas, type CanvasTab } from "../src/components/canvas/canvasStore";
 import type { CanvasBounds, CanvasSelection } from "../src/components/canvas/canvasTypes";
 import { regionApi } from "../src/components/canvas/region/regionApi";
-import { useRegion } from "../src/components/canvas/region/regionState";
+import { initialState, regionSampling, useRegion } from "../src/components/canvas/region/regionState";
 import Composer from "../src/components/create/Composer";
+import Actions from "../src/components/create/Actions";
+import { fromWorks } from "../src/components/create/taskViews";
 import { useCreate } from "../src/components/create/createStore";
 import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
 import { restoreUpscaleRecipe } from "../src/components/upscale/upscaleState";
@@ -155,6 +158,40 @@ describe("Create canvas context", () => {
     expect(useCanvas.getState().tabs[tab.key].doc.frame).toBe(frame);
   });
 
+  it("uses the soft img2img strength limit for manual P-H3 masks even with word editing available", async () => {
+    const tab = open(null, selection);
+    const card = { ...incompatible, family: "p-h3-image", caps: { ...incompatible.caps, edit_by_words: true, references: 4, max_refine_strength: 0.35 } };
+    await launchCanvasContext(tab, card, options, new AbortController());
+    expect(vi.mocked(regionApi.launch).mock.calls[0][0]).toMatchObject({
+      kind: "region", operation: "edit", options: { prompt: options.prompt, strength: 0.35 },
+    });
+  });
+
+  it("applies sampling, feather and context from the selection, not from a different model", async () => {
+    const tab = open(null, selection);
+    const draft = { ...initialState.draft, sampling: { model: model.id, steps: 7, guidance: 2.5, seed: 0 },
+      strength: 0.3, area: { ...initialState.draft.area, blend: 10, context: "whole" as const } };
+    useRegion.getState().patch(regionKey, { draft });
+    const card = { ...model, defaults: { ...model.defaults, guidance: 5 } };
+    await launchCanvasContext(tab, card, options, new AbortController());
+    expect(vi.mocked(regionApi.launch).mock.calls[0][0]).toMatchObject({
+      area: { blend: 10, context: "whole" }, options: { steps: 7, guidance: 2.5, seed: 0, strength: 0.3 },
+    });
+    expect(regionSampling({ ...card, id: "another" }, draft)).toEqual({});
+    expect(regionSampling(model, draft)).toEqual({ steps: 7, seed: 0 });
+  });
+
+  it.each([8, 9])("shares the mask generation resolution %i with the main launch and repeat", async (side) => {
+    const tab = open(null, selection);
+    const draft = initialState.draft;
+    useRegion.getState().patch(regionKey, { draft: { ...draft, area: { ...draft.area, target_long_side: side } } });
+    await launchCanvasContext(tab, model, options, new AbortController());
+    const run = vi.mocked(regionApi.launch).mock.calls[0][0];
+    if (run.kind !== "region") throw Error("mask edit expected");
+    expect(run.area.target_long_side).toBe(side === 8 ? side : undefined);
+    expect(useRegion.getState().documents[regionKey].staged[0].run).toMatchObject({ area: run.area });
+  });
+
   it("refuses incompatible models and invalid or empty masks before any request", async () => {
     const invalid = open(interior, { ...selection, areas: 0 }, true);
     expect(canvasContext(invalid, model, options.prompt)).toEqual({ kind: "edit", reason: "canvasRegion.error.region_empty_selection" });
@@ -278,6 +315,199 @@ describe("Create canvas context", () => {
     afterEach(() => {
       act(() => root.unmount());
       host.remove();
+    });
+
+    it.each(["automatic", "manual", "failed"] as const)("routes %s mask generation to the displayed local model exactly once", async mode => {
+      const maskModel: ModelCard = { ...model, id: "edit-turbo", name: "Fibo Edit", family: "fibo2-edit-turbo", inpaint: "dedicated" };
+      const soft: ModelCard = { ...incompatible, inpaint: "software", name: "Local soft" };
+      const expected = mode === "manual" ? soft : maskModel;
+      if (mode === "failed") vi.mocked(regionApi.launch).mockRejectedValueOnce(new Error("fixture"));
+      await act(async () => {
+        open(null, selection);
+        useRegion.getState().patch(regionKey, { cards: [soft, maskModel], draft: {
+          ...initialState.draft, model: mode === "manual" ? soft.id : "",
+        } });
+        useCreate.setState({ raw: { custom: "only for the main form" } });
+      });
+      expect(host.textContent).toContain(expected.name);
+      await act(async () => host.querySelector<HTMLButtonElement>(".cr-main")!.click());
+      expect(regionApi.launch).toHaveBeenCalledTimes(1);
+      const run = vi.mocked(regionApi.launch).mock.calls[0][0];
+      if (run.kind !== "region") throw Error("expected region");
+      expect(run.options.model).toBe(expected.id);
+      expect(run.options).not.toHaveProperty("loras");
+      expect(run.options).not.toHaveProperty("raw");
+      expect(useCreate.getState().modelId).toBe(model.id);
+    });
+
+    it.each(["click", "shortcut", "clean"] as const)("keeps the composer text-only for %s outside frames and selections", async method => {
+      const press = vi.fn(async () => true);
+      const add = vi.spyOn(art, "addInput").mockResolvedValue({ id: "composite-input", ...size });
+      await act(async () => {
+        const tab = open(null, null);
+        useCanvas.setState({
+          flush: vi.fn(async () => true),
+          tabs: { tab: { ...tab, pixelGeneration: method === "clean" ? 0 : 1 } },
+        });
+        useCreate.setState({ press });
+      });
+      expect(host.querySelector(".cr-neuralize")).toBeNull();
+      const edited = method === "click" || method === "shortcut";
+      const button = host.querySelector<HTMLButtonElement>(".cr-main")!;
+      expect(!!host.querySelector(".cr-only-text")).toBe(edited);
+      await act(async () => {
+        if (method === "shortcut") window.dispatchEvent(new KeyboardEvent("keydown", {
+          key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+        }));
+        else button.click();
+      });
+      expect(press).toHaveBeenCalledExactlyOnceWith({ ahead: method === "shortcut" });
+      expect(add).not.toHaveBeenCalled();
+      expect(useCreate.getState().mode).toBeNull();
+      expect(regionApi.launch).not.toHaveBeenCalled();
+    });
+
+    it("keeps Enter local to each control after picking a refinement source", async () => {
+      const press = vi.fn(async () => true);
+      const start = { input: "prepared", size };
+      await act(async () => useCreate.setState({ press, mode: "refine", modePrompt: "A new line", start }));
+      const key = (target: Element, init: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true, ...init });
+        act(() => { target.dispatchEvent(event); });
+        return event.defaultPrevented;
+      };
+      const prompt = host.querySelector("textarea")!;
+      const button = host.querySelector<HTMLButtonElement>(".cr-main")!;
+      const settings = document.createElement("div");
+      settings.innerHTML = '<input type="number"><select></select><div role="combobox"></div><div contenteditable="true"></div>';
+      host.append(settings);
+      for (const control of [prompt, ...settings.children, button]) expect(key(control)).toBe(false);
+      expect(key(prompt, { shiftKey: true })).toBe(false);
+      expect(press).not.toHaveBeenCalled();
+      await act(async () => host.querySelector<HTMLButtonElement>(".cr-caret")!.click());
+      const menu = host.querySelector(".cr-split [role=menu]")!;
+      expect(menu.textContent).not.toContain(en.create.launch.refine);
+      expect(menu.textContent).toContain(en.create.go);
+      expect(host.querySelector(".cr-cx-refine .cr-start")?.getAttribute("src")).toBe(art.inputUrl(start.input));
+      expect(key(menu.querySelector("button")!, { key: "Escape", code: "Escape" })).toBe(true);
+      expect(useCreate.getState()).toMatchObject({ mode: "refine", start, modePrompt: "A new line" });
+      expect(key(prompt, { ctrlKey: true })).toBe(true);
+      expect(press).toHaveBeenCalledExactlyOnceWith({ ahead: false });
+      // Happy DOM does not synthesize the native click from a keydown.
+      await act(async () => button.click());
+      expect(press).toHaveBeenCalledTimes(2);
+      expect(key(prompt, { key: "Escape", code: "Escape" })).toBe(true);
+      expect(useCreate.getState().mode).toBeNull();
+    });
+
+    it.each(["model", "alternate"])("pairs the selected series member's prompt with exactly the previewed composite on %s", async id => {
+      const alternate = { ...model, id: "alternate", name: "Alternate", family: "other" };
+      const queue = vi.fn<ReturnType<typeof useCreate.getState>["queue"]>(async build => {
+        const recipe = typeof build === "function" ? await build() : build;
+        expect(recipe).toMatchObject({ model: id, operation: "refine", prompt: source.prompt, source: { input: "visible" } });
+        return true;
+      });
+      const read = vi.spyOn(art, "work").mockResolvedValue(source);
+      const add = vi.spyOn(art, "addInput").mockResolvedValue({ id: "visible", ...size });
+      const url = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:visible");
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+      const chosen = { ...source, parent: null, model: model.id, task: "variants", seed: 2 };
+      const [task] = fromWorks([{ ...chosen, id: "sibling", prompt: "Wrong prompt" }, chosen]);
+      const app = createInstance();
+      await app.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t" });
+      await act(async () => {
+        open(null, null);
+        useCanvas.setState({ flush: vi.fn(async () => true) });
+        useCreate.setState({ queue, modelId: id, models: [model, alternate], prompt: "Different draft",
+          tasks: [task], activeTask: task.id, activeUnit: 0 });
+        root.render(createElement(I18nextProvider, { i18n: app }, createElement(Actions, {
+          task, unit: task.units[0], canvasEditing: true,
+        })));
+      });
+      // Other result controls may have read this work when mounting.
+      read.mockClear();
+      await act(async () => host.querySelector<HTMLButtonElement>(".cr-transform-trigger")!.click());
+      const panel = document.querySelector(".cr-transform")!;
+      expect(read).toHaveBeenCalledWith(source.id);
+      expect(panel.querySelector("textarea")!.value).toBe(source.prompt);
+      expect(panel.querySelector("img")!.getAttribute("src")).toBe("blob:visible");
+      expect(url).toHaveBeenCalledWith(composite);
+      expect(add).not.toHaveBeenCalled();
+      await act(async () => panel.querySelector<HTMLButtonElement>(".cr-main")!.click());
+      expect(add).toHaveBeenCalledExactlyOnceWith(composite);
+      expect(queue).toHaveBeenCalledOnce();
+      expect(document.querySelector(".cr-transform")).toBeNull();
+      expect(useCreate.getState().prompt).toBe("Different draft");
+    });
+
+    it.each(["current", "changed", "error"] as const)("snapshots visible layers, not stale text, in the dedicated panel: %s", async scenario => {
+      const queue = vi.fn<ReturnType<typeof useCreate.getState>["queue"]>(async build => {
+        const recipe = typeof build === "function" ? await build() : build;
+        expect(recipe).toMatchObject({ operation: "refine", prompt: source.prompt, source: { input: "pencil-input", strength: 0.25 } });
+        return true;
+      });
+      const flush = vi.fn(async () => { if (scenario === "error") throw new Error("Uncommitted text"); });
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:canvas");
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+      const unbind = bindInlineText("tab", { hasText: () => true, flush });
+      const press = vi.fn(async () => true);
+      const add = vi.spyOn(art, "addInput").mockResolvedValue({ id: "pencil-input", ...size });
+      const [task] = fromWorks([{ ...source, parent: null, model: model.id, seed: 1, task: "selected" }]);
+      const app = createInstance();
+      await app.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
+      await act(async () => {
+        open(null, null);
+        useCanvas.setState({ flush: vi.fn(async () => true) });
+        useCreate.setState({ press, queue, prompt: "Unrelated beetle", tasks: [task], activeTask: task.id, activeUnit: 0 });
+        root.render(createElement(I18nextProvider, { i18n: app }, createElement(Actions, {
+          task, unit: task.units[0], canvasEditing: true,
+        })));
+      });
+      try {
+        await act(async () => host.querySelector<HTMLButtonElement>(".cr-transform-trigger")!.click());
+        expect(flush).toHaveBeenCalledOnce();
+        const panel = document.querySelector(".cr-transform")!;
+        expect(panel.querySelector("textarea")!.value).toBe(source.prompt);
+        expect(add).not.toHaveBeenCalled();
+        expect(press).not.toHaveBeenCalled();
+        const submit = panel.querySelector<HTMLButtonElement>(".cr-main")!;
+        if (scenario === "error") {
+          expect(submit.disabled).toBe(true);
+          expect(panel.querySelector('[role="alert"]')?.textContent).toContain("Uncommitted text");
+          return;
+        }
+        expect(submit.disabled).toBe(false);
+        await act(async () => {
+          useCreate.setState({ strength: 60 });
+          if (scenario === "changed") open(null, null);
+        });
+        await act(async () => submit.click());
+        if (scenario === "changed") {
+          expect(queue).not.toHaveBeenCalled();
+          expect(add).not.toHaveBeenCalled();
+          expect(panel.querySelector('[role="alert"]')).toBeTruthy();
+        } else {
+          expect(add).toHaveBeenCalledExactlyOnceWith(composite);
+          expect(queue).toHaveBeenCalledOnce();
+          expect(document.querySelector(".cr-transform")).toBeNull();
+          expect(useCreate.getState().prompt).toBe("Unrelated beetle");
+        }
+      } finally {
+        await act(async () => unbind());
+      }
+    });
+
+    it("keeps the edited sky prompt and single-edge context through the bottom composer", async () => {
+      await act(async () => {
+        open(outside, null);
+        useCreate.setState({ prompt: "красивое голубое небо // draft", extendContext: 192, seed: "42", steps: "8" });
+      });
+      await act(async () => host.querySelector<HTMLButtonElement>(".cr-main")!.click());
+      expect(regionApi.launch).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ kind: "extend", recipe: expect.objectContaining({
+          prompt: "красивое голубое небо", extend_context: 192, seed: 42, steps: 8, extend: { left: 2, top: 0, right: 0, bottom: 0 },
+        }) }), expect.any(AbortSignal),
+      );
     });
 
     it("routes an ordinary Create press to the active frame, not the Create endpoint", async () => {

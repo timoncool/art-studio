@@ -6,8 +6,10 @@ import { Tip } from "../Hint";
 import { actionsFor, capableModelsFor, modelCan } from "./createLogic";
 import { replacementOf, stopLimit, useCreate, type TaskView, type UnitView } from "./createStore";
 import { useFeed } from "./feedStore";
-import { refineShown } from "./launchActions";
+import { prepareRefinement } from "./neuralize";
 import Lineage from "./Lineage";
+import CloudEdit from "./CloudEdit";
+import CanvasTransform from "./CanvasTransform";
 import { modelLabel } from "./modelLabel";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import PictureMenu from "./PictureMenu";
@@ -41,6 +43,13 @@ function resultStepRefusal(step: ResultStep, model: ModelCard | undefined, loadE
   return { key: "create.launch.problem.cantRefine", values: { name: model.name } };
 }
 
+// A reference is a separate conditioning input, not img2img. Offer
+// only installed targets with a free slot, and never switch silently.
+function referenceChoices(models: ModelCard[], slots: Slot[]) {
+  return models.filter(card => card.place === "local" && !card.unavailable &&
+    !card.caps.required_mask && !addVerdict(card, slots));
+}
+
 /** A step the chosen model cannot run, with the installed models that can run it. */
 function StepChoiceMenu({ name, tip, Icon, choices, models, onPick, left }: {
   name: string; tip: string; Icon: LucideIcon; choices: ModelCard[]; models: ModelCard[]; onPick: (id: string) => void; left?: boolean;
@@ -68,7 +77,9 @@ function StepChoiceMenu({ name, tip, Icon, choices, models, onPick, left }: {
 }
 
 /** The chain of steps of the picture on screen and what can be done with it. */
-export default function Actions({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
+export default function Actions({ task, unit, canvasEditing = false, showOriginal }: {
+  task: TaskView | null; unit: UnitView | null; canvasEditing?: boolean; showOriginal?: () => void;
+}) {
   const { t } = useTranslation();
   useKeymap();
   const mode = useCreate((s) => s.mode);
@@ -110,7 +121,9 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
     const current = shownOf(before).unit;
     if (!work || before.mode || before.loadError || current?.status !== "done" || current.work !== work || useFeed.getState().hidden.includes(work)) return;
     if (modelId) {
-      if ((step !== "refine" && step !== "extend") || !capableModelsFor(before.models, step).some(card => card.id === modelId)) return;
+      const available = step === "reference" ? referenceChoices(before.models, useReferences.getState().slots)
+        : step === "refine" || step === "extend" ? capableModelsFor(before.models, step) : [];
+      if (!available.some(card => card.id === modelId)) return;
       before.set({ modelId });
     }
     const state = useCreate.getState();
@@ -122,7 +135,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
     if (resultStepRefusal(step, currentModel, state.loadError, useReferences.getState().slots, state.models)) return;
     if (step === "zones") void openZonesForWork(work);
     else if (step === "reference") void addReference(work);
-    else if (step === "refine") refineShown();
+    else if (step === "refine") prepareRefinement(canvasEditing, work);
     else state.setMode(step);
   };
   return (
@@ -137,22 +150,32 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
         </button>
         {canStop && request?.error && <span role="alert" className="cr-failure">{request.error}</span>}
         <div className="cr-result-actions" inert={!showResult} aria-hidden={!showResult}>
+          {canUseWork && work && !loadError && <CloudEdit key={"cloud-edit:" + work} work={work}
+            canvasEditing={canvasEditing} showOriginal={showOriginal} />}
           {RESULT_STEPS.map(({ step, label, Icon }) => {
             const refusal: Words | null = canUseWork
               ? resultStepRefusal(step, model, loadError, slots, models)
               : { key: "projects.boards.noPicture" };
+            if (step === "refine" && canvasEditing && canUseWork && work && task) {
+              // Series can have per-picture variants. A live task may also
+              // carry a template instead of the actual generated prompt.
+              const original = task.units.length === 1 && !unit?.jobId && !task.recipe?.variants ? task.prompt : undefined;
+              return <CanvasTransform key={work} work={work} original={original} />;
+            }
             const name = t(label);
             const choices = canUseWork && step === "refine" && model && !model.caps.refine && refusal === null
-              ? capableModelsFor(models, "refine") : [];
+              ? capableModelsFor(models, "refine")
+              : step === "reference" && refusal?.key === "create.refs.limit.none" ? referenceChoices(models, slots) : [];
             if (choices.length > 0 && model) {
               return (
                 <StepChoiceMenu key={`${work}:${step}`} name={name} Icon={Icon} choices={choices} models={models} left
-                  tip={choiceTip("create.launch.problem.cantRefine", model.name)} onPick={(id) => runStep(step, id)} />
+                  tip={step === "reference" ? name + " · " + t("create.launch.fix.anotherModel")
+                    : choiceTip("create.launch.problem.cantRefine", model.name)} onPick={(id) => runStep(step, id)} />
               );
             }
             const tip = refusal ? t(refusal.key, { ...refusal.values }) : step === "upscale" ? withKey(name, "create-upscale") : null;
             return (
-              <Tip key={step} text={tip ?? name}>
+              <Tip key={step} text={tip ?? (step === "refine" && canvasEditing ? t("canvas.neuralize.tip") : name)}>
                 <button type="button" className="cr-act" disabled={refusal !== null}
                   aria-keyshortcuts={step === "upscale" && !refusal ? keyLabel("create-upscale") : undefined}
                   onClick={() => runStep(step)}><Icon size={16} /><span className="sr-only">{name}</span></button>

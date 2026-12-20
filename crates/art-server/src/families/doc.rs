@@ -504,7 +504,11 @@ fn check_family(family: &Family, files: &HashSet<&str>) -> Result<(), Refused> {
         slot.files.iter().try_for_each(known)?;
     }
     let by_variant: Vec<&Slot> = family.slots.iter().filter(|slot| slot.files.is_empty()).collect();
+    let mut quants = HashSet::new();
     for variant in &family.variants {
+        if variant.quant.trim().is_empty() || !quants.insert(variant.quant.trim().to_ascii_lowercase()) {
+            return Err(Refused::new("bad_quant", format!("{}: {}", family.id, variant.quant)));
+        }
         variant.files.values().try_for_each(known)?;
         let fills = by_variant.iter().all(|slot| variant.files.contains_key(&slot.slot)) && variant.files.keys().all(|slot| by_variant.iter().any(|declared| &declared.slot == slot));
         if !fills {

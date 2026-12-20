@@ -7,6 +7,8 @@ mod exact_duplicates;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-r26-work-format-extensions"))]
 mod export_name;
 mod files;
+mod output_folder;
+pub(crate) use output_folder::OutputFolder;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-library-svc"))]
 mod foreign;
 mod index;
@@ -183,7 +185,7 @@ impl Library {
             detectors: None,
             id: uuid::Uuid::new_v4().simple().to_string(),
             created_at: crate::platform::time::unix_seconds(),
-            file: self.next_file(&new.prompt, &new.image, &settings)?,
+            file: self.next_file(&new.prompt, &new.image, &settings, &new.origin.model, crate::app::output_folder())?,
             width: new.image.width,
             height: new.image.height,
             recipe: new.recipe,
@@ -207,9 +209,9 @@ impl Library {
         Ok(work)
     }
 
-    /// The file a picture made now gets, relative to the works folder: today's folder, the next number, the prompt.
-    fn next_file(&self, prompt: &str, image: &Pixels, settings: &serde_json::Value) -> Result<String, LibraryError> {
-        let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+    /// The file a picture made now gets, relative to the works folder: the selected folder, the next number, the prompt.
+    fn next_file(&self, prompt: &str, image: &Pixels, settings: &serde_json::Value, model: &str, folder: OutputFolder) -> Result<String, LibraryError> {
+        let day = folder.resolve(&self.works(), prompt, model)?;
         let number = files::next_number(&self.works().join(&day))?;
         let ext = match settings["storage_format"].as_str() {
             Some("webp") if image.width.max(image.height)<=art_media::MAX_WEBP_SIDE => "webp",
@@ -238,7 +240,7 @@ impl Library {
         }
         let root = crate::app::models_root(self.data.parent().unwrap_or(&self.data));
         let settings = crate::engines::selection::load_selection(&root);
-        work.file = self.next_file(&work.prompt, &image, &settings)?;
+        work.file = self.next_file(&work.prompt, &image, &settings, &work.origin.model, OutputFolder::Day)?;
         work.width = image.width;
         work.height = image.height;
         work.negative_prompt()?;

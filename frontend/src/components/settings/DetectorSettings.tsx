@@ -51,6 +51,7 @@ type DetectorStatus = {
   effective_tag_threshold_scale?: number | null;
   preset_error?: string | null;
   labels_version?: string | null;
+  provider?: string;
   models?: Record<string, { present?: boolean }>;
   presets?: { id: string; title?: string; builtin?: boolean; custom?: boolean; version?: number; label_sets?: LabelSetData[] }[];
   rollback_available?: boolean;
@@ -340,10 +341,13 @@ export default function DetectorSettings() {
       </div>
       {status && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-xs text-[var(--color-muted)]">
         <span>{t("detector.statusLabels", { version: status.labels_version ?? "—" })}</span>
+        {status.provider === "cpu" && <span>{t("detector.deviceCpu")}</span>}
         <span>{t("detector.statusModels", {
           s2: status.models?.mobileclip2_s2?.present ? "✓" : "—",
           nsfw: status.models?.freepik_nsfw?.present ? "✓" : "—",
           nudenet: status.models?.nudenet?.present ? "✓" : "—",
+          lumina: status.models?.lumina?.present ? "✓" : "—",
+          text: ["mobileclip2_s2", "text", "tokenizer", "merges"].every(key => status.models?.[key]?.present) ? "✓" : "—",
         })}</span>
       </div>}
       {extraOptions && extraOptions.length > 0 && (

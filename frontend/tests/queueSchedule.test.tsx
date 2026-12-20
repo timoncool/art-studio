@@ -139,12 +139,38 @@ describe("Queue header global stop", () => {
     expect(posts).toEqual([]);
   });
 
+  it("navigates enabled clear actions and returns focus without executing on Escape", async () => {
+    tasks = [{ id: "finished", status: "done", count: 1, units: [] }];
+    await render();
+    const trigger = button(en.queue.clearMenu);
+    const key = (code: string) => act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: code, code, bubbles: true, cancelable: true }));
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keyup", { key: code, code, bubbles: true }));
+    });
+    trigger.focus();
+    key("ArrowDown");
+    expect(document.activeElement).toBe(button(en.queue.clearFinished));
+    expect(button(en.queue.clearErrors).disabled).toBe(true);
+    key("ArrowDown");
+    expect(document.activeElement).toBe(button(en.queue.clearAll));
+    key("Home");
+    expect(document.activeElement).toBe(button(en.queue.clearFinished));
+    key("Escape");
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
   it("keeps pause and clear finished independent, with no duplicate stop in compact mode", async () => {
     queue = { ...empty, waiting: 1 };
     tasks = [{ id: "finished", status: "done", count: 1, units: [] }];
     await render();
     await click(button(en.queue.pause));
     expect(button(en.queue.resume)).toBeDefined();
+    expect(button(en.queue.clearFinished)).toBeUndefined();
+    await click(button(en.queue.clearMenu));
+    expect(document.activeElement).toBe(button(en.queue.clearFinished));
     await click(button(en.queue.clearFinished));
     expect(dialog()).toBeNull();
     expect(posts).toEqual(["/queue/pause", "/jobs/clear"]);

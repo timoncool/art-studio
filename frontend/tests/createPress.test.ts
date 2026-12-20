@@ -60,6 +60,20 @@ describe("press sends the prompt without its comments", () => {
     expect(sent[1].negative).toBeUndefined();
   });
 
+  it("passes a single top strip, edited prompt, context and controls for the shown picture", async () => {
+    const model = card("m", true);
+    model.caps.mask = "native";
+    model.defaults.guidance = 5;
+    model.defaults.sampler = "euler";
+    const sides = { left: 0, top: 240, right: 0, bottom: 0 };
+    useCreate.setState({ models: [model], modelId: model.id, tasks: [shown], activeTask: "t", activeUnit: 0,
+      mode: "extend", modePrompt: "красивое голубое небо // draft", sides, extendContext: 192,
+      seed: "42", seedMode: "locked", steps: "8", guidance: "1", sampler: "heun" });
+    expect(await useCreate.getState().press()).toBe(true);
+    expect(sent).toMatchObject([{ operation: "extend", source: { work: "w1" }, extend: sides, extend_context: 192,
+      prompt: "красивое голубое небо", width: 1024, height: 1264, seed: 42, steps: 8, guidance: 1, sampler: "heun" }]);
+  });
+
   it("cuts comments from the prompt of an extension", async () => {
     useCreate.setState({ models: [card("m", false)], modelId: "m", tasks: [shown], activeTask: "t", activeUnit: 0, mode: "extend", modePrompt: "a sea // note" });
     await useCreate.getState().press();

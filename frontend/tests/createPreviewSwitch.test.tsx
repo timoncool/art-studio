@@ -1,3 +1,5 @@
+import { documentTools } from "../src/components/canvas/canvasApi";
+import { resolveSnapshotDrag, SNAPSHOT_DRAG } from "../src/components/assistant/imageDrag";
 import { UI_SCALE_EVENT } from "../src/lib/uiScale";
 import { createInstance } from "i18next";
 import { act } from "react";
@@ -78,6 +80,69 @@ const picture = () => host.querySelector(".cr-picture-open img");
 const stage = () => host.querySelector(".cr-stage .cr-hero");
 const panel = () => host.querySelector(".cr-hud-tools");
 
+it("keeps the saved picture's hover actions above the editor without a chat shortcut", async () => {
+  const mark = vi.fn(async () => {});
+  const save = vi.fn(async () => {});
+  act(() => { useCreate.setState({ mark }); useFeed.setState({ saveWorks: save }); });
+  const tools = host.querySelector(".cr-edit-surface .cr-hover-tools")!;
+  expect(host.querySelectorAll(".cr-stage .cr-hover-tools")).toHaveLength(1);
+  const buttons = [...tools.querySelectorAll("button")];
+  expect(buttons.map(button => button.title)).toEqual([
+    i18n.t("viewer.open"), i18n.t("create.cell.download"), i18n.t("libraryReview.disliked"),
+    i18n.t("libraryReview.kept"), i18n.t("libraryReview.favorite"),
+  ]);
+  await act(async () => buttons.slice(1).forEach(button => button.click()));
+  expect(save).toHaveBeenCalledWith([work]);
+  expect(mark.mock.calls).toEqual([[work, "disliked"], [work, "kept"], [work, "favorite"]]);
+  act(() => buttons[0].click());
+  expect(useCreate.getState().viewing).toBe(work);
+});
+
+it("opens the picture menu on portalled pixels in brush mode, but not in a text field", () => {
+  const tab = useCanvas.getState().tabs[documentKey];
+  act(() => useCanvas.setState({ tabs: { [documentKey]: { ...tab, tool: "brush" } } }));
+  const surface = host.querySelector(".cr-edit-surface")!;
+  const pixels = surface.appendChild(document.createElement("canvas"));
+  const input = surface.appendChild(document.createElement("textarea"));
+  const right = (node: Element) => {
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 91, clientY: 82 });
+    act(() => { node.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  expect(right(input)).toBe(false);
+  expect(right(pixels)).toBe(true);
+  expect(useFeed.getState().context?.work).toBe(work);
+  expect(host.querySelector(".cr-context")?.textContent).toContain(i18n.t("create.feed.menu.open"));
+  expect(useCanvas.getState().tabs[documentKey].tool).toBe("brush");
+});
+
+it("drags visible layers on demand and refuses a stale composite without switching tools", async () => {
+  const initial = useCanvas.getState().tabs[documentKey];
+  const png = new Blob(["visible"], { type: "image/png" });
+  const compositePixels = vi.fn(async () => png);
+  const tab: CanvasTab = { ...initial, generation: 1, tool: "brush", previews: new Map() };
+  act(() => useCanvas.setState({ tabs: { [documentKey]: tab }, compositePixels }));
+  const drag = () => {
+    const button = host.querySelector<HTMLButtonElement>(".cr-edit-surface .cr-open-result")!;
+    // happy-dom does not reflect the enumerated draggable attribute on HTMLElement.
+    expect(button.getAttribute("draggable")).toBe("true");
+    const data = new Map<string, string>();
+    const event = new Event("dragstart", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { setData: (key: string, value: string) => data.set(key, value) } });
+    act(() => { button.dispatchEvent(event); });
+    expect(data.has(SNAPSHOT_DRAG)).toBe(true);
+    return data.get(SNAPSHOT_DRAG)!;
+  };
+  const token = drag();
+  expect(compositePixels).not.toHaveBeenCalled();
+  await expect(resolveSnapshotDrag(token)).resolves.toBe(png);
+  expect(useCanvas.getState().tabs[documentKey].tool).toBe("brush");
+  const stale = drag();
+  act(() => useCanvas.setState({ tabs: { [documentKey]: { ...tab, generation: 2 } } }));
+  await expect(resolveSnapshotDrag(stale)).rejects.toThrow();
+  expect(compositePixels).toHaveBeenCalledExactlyOnceWith(documentKey);
+});
+
 it("edits on the picture of the stage and puts the editor away to look at the result", () => {
   const mounted = canvas()!;
   mounted.focus();
@@ -103,7 +168,8 @@ it("keeps prompt, img2img and launch reachable across compact editor disclosures
   const input = host.querySelector<HTMLTextAreaElement>(".cr-composer textarea")!;
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   for (const id of toggle.getAttribute("aria-controls")!.split(" ")) expect(document.getElementById(id)).not.toBeNull();
-  expect(host.querySelector('[data-canvas-editor="compact"] .cr-neuralize')).not.toBeNull();
+  expect(host.querySelector(".cr-neuralize")).toBeNull();
+  expect(host.querySelectorAll(".cr-composer-bar .cr-main")).toHaveLength(1);
   expect(host.querySelector('[data-canvas-editor="compact"] .cr-main')).not.toBeNull();
   act(() => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -136,6 +202,30 @@ it("leaves Z to a focused text field and does not consume it without a completed
   act(() => useCreate.setState({ tasks: [{ ...task, units: [{ ...task.units[0], status: "queued", work: null }] }] }));
   expect(canvas()).toBeNull();
   expect(pressKey(document.body)).toBe(false);
+});
+
+it("uncovers each live replacement frame and restores the held editor on cancellation", () => {
+  const original = useCanvas.getState().tabs[documentKey];
+  const next = (status: "queued" | "running" | "cancelled", frame: number): TaskView => ({
+    ...task, id: "krea-next", model: "krea2-turbo",
+    units: [{ ...task.units[0], status, frame, jobId: "krea-job", work: null, pct: 0, steps: 12, step: frame }],
+  });
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  act(() => useCreate.setState({
+    tasks: [next("queued", 0), task], held: { task: "krea-next", work, size: task.units[0].size },
+  }));
+  expect(canvas()).not.toBeNull();
+  for (const frame of [1, 2]) {
+    act(() => useCreate.setState({ tasks: [next("running", frame), task] }));
+    expect(stage()?.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe(String(frame));
+    expect(host.querySelector(".cr-edit-surface")).toBeNull();
+    expect(canvas()).toBeNull();
+    expect(useCanvas.getState().active).toBe(documentKey);
+  }
+  act(() => useCreate.setState({ tasks: [next("cancelled", 2), task] }));
+  expect(canvas()).not.toBeNull();
+  expect(useCanvas.getState().tabs[documentKey]).toBe(original);
+  expect(picture()?.getAttribute("src")).toBe(art.fileUrl(work));
 });
 
 it("resets the preview when the open document or displayed result changes", () => {
@@ -309,4 +399,111 @@ it("keeps a restored cell on stage without pinning, and never silently selects a
     useCreate.setState({ activeTask: null });
   });
   expect(picture()).toBeNull();
+});
+
+it("shares the right dock without unmounting the canvas or either tab's controls", () => {
+  const mounted = canvas();
+  const dock = host.querySelector<HTMLElement>(".cr-panel")!;
+  const generation = dock.querySelector<HTMLButtonElement>(".cr-dock-tabs [role=tab]:first-child")!;
+  const editing = dock.querySelector<HTMLButtonElement>(".cr-dock-tabs [role=tab]:last-child")!;
+  const pane = (tab: HTMLButtonElement) => document.getElementById(tab.getAttribute("aria-controls")!)!;
+  const model = dock.querySelector(".cr-model-card");
+  const options = dock.querySelector(".cr-hud-options");
+  expect(mounted).not.toBeNull();
+  expect(model).not.toBeNull();
+  expect(options).not.toBeNull();
+  expect(dock.querySelector(".cr-edit-dock .cr-hud-layers")).not.toBeNull();
+  expect(dock.querySelector(".cr-edit-dock > .cr-hud-history")).not.toBeNull();
+  expect(dock.querySelector(".cr-hud-layers .cr-hud-history")).toBeNull();
+  expect(host.querySelector(".cr-edit-space .cr-edit-dock")).toBeNull();
+  expect(generation.getAttribute("aria-selected")).toBe("true");
+  act(() => editing.click());
+  expect(editing.getAttribute("aria-selected")).toBe("true");
+  expect(pane(editing).hidden).toBe(false);
+  expect(pane(generation).hidden).toBe(true);
+  editing.focus();
+  expect(pressKey(editing, { key: "ArrowLeft", code: "ArrowLeft" })).toBe(true);
+  expect(document.activeElement).toBe(generation);
+  expect(generation.tabIndex).toBe(0);
+  expect(editing.tabIndex).toBe(-1);
+  act(() => useCreate.setState({ prompt: "Keep my choice" }));
+  expect(pane(generation).hidden).toBe(false);
+  expect(pane(editing).hidden).toBe(true);
+  expect(dock.querySelector(".cr-hud-options")).toBe(options);
+  expect(dock.querySelector(".cr-model-card")).toBe(model);
+  expect(canvas()).toBe(mounted);
+  expect(pressKey(generation, { key: "End", code: "End" })).toBe(true);
+  expect(document.activeElement).toBe(editing);
+  expect(pressKey(editing, { key: "Home", code: "Home" })).toBe(true);
+  expect(document.activeElement).toBe(generation);
+  act(() => useCanvas.getState().changeView(documentKey, { tool: "eraser" }));
+  expect(editing.getAttribute("aria-selected")).toBe("true");
+  expect(canvas()).toBe(mounted);
+  act(() => dock.querySelector<HTMLButtonElement>("button[data-close-settings]")!.click());
+  expect(dock.hasAttribute("inert")).toBe(true);
+  act(() => host.querySelector<HTMLButtonElement>(".cr-rail-left button")!.click());
+  expect(generation.getAttribute("aria-selected")).toBe("true");
+  expect(canvas()).toBe(mounted);
+});
+
+it("allows detached tools from either tab while the dock is closed and redocks into their own tab", () => {
+  const mounted = canvas();
+  const dock = host.querySelector<HTMLElement>(".cr-panel")!;
+  const options = dock.querySelector<HTMLElement>(".cr-hud-options")!;
+  const model = dock.querySelector<HTMLElement>(".cr-hud-model")!;
+  const optionPin = options.querySelector<HTMLButtonElement>(".cr-hud-pin")!;
+  const modelPin = model.querySelector<HTMLButtonElement>(".cr-hud-pin")!;
+  const genTab = dock.querySelector<HTMLButtonElement>(".cr-dock-tabs [role=tab]:first-child")!;
+  act(() => dock.querySelector<HTMLButtonElement>(".cr-dock-tabs [role=tab]:last-child")!.click());
+  act(() => optionPin.click());
+  act(() => genTab.click());
+  act(() => modelPin.click());
+  act(() => dock.querySelector<HTMLButtonElement>("button[data-close-settings]")!.click());
+  expect(dock.hasAttribute("inert")).toBe(true);
+  expect(options.parentElement).toBe(document.body);
+  expect(model.parentElement).toBe(document.body);
+  expect(optionPin.closest("[inert],[hidden]")).toBeNull();
+  expect(modelPin.closest("[inert],[hidden]")).toBeNull();
+  act(() => optionPin.click());
+  expect(dock.hasAttribute("inert")).toBe(false);
+  expect(genTab.getAttribute("aria-selected")).toBe("false");
+  expect(dock.querySelector(".cr-edit-dock .cr-hud-options")).toBe(options);
+  act(() => modelPin.click());
+  expect(genTab.getAttribute("aria-selected")).toBe("true");
+  expect(dock.querySelector(".cr-generation-dock .cr-hud-model")).toBe(model);
+  expect(canvas()).toBe(mounted);
+});
+
+it("keeps a manual tab choice through automatic gallery opens, but follows an explicit editor entry", async () => {
+  const tab = () => host.querySelector<HTMLButtonElement>(".cr-dock-tabs [role=tab]:last-child")!;
+  const original = useCanvas.getState();
+  const openWork = vi.fn(async (id: string, pid: string | null) => {
+    useCanvas.setState({ opening: true, openTarget: { work: id, pid } });
+    await Promise.resolve();
+    useCanvas.setState({ active: documentKey, openTarget: null, opening: false });
+  });
+  act(() => useCanvas.setState({ openWork, tools: new Set(documentTools), openProblem: null }));
+  const reload = async () => {
+    await act(async () => useCanvas.setState({ active: null }));
+  };
+  expect(tab().getAttribute("aria-selected")).toBe("false");
+  await reload();
+  expect(openWork).toHaveBeenCalledWith(work, null);
+  expect(tab().getAttribute("aria-selected")).toBe("false");
+  act(() => tab().click());
+  await reload();
+  expect(tab().getAttribute("aria-selected")).toBe("true");
+  act(() => host.querySelector<HTMLButtonElement>(".cr-dock-tabs [role=tab]:first-child")!.click());
+  await act(async () => openWork(work, null));
+  expect(tab().getAttribute("aria-selected")).toBe("true");
+  act(() => useCanvas.setState({ openWork: original.openWork }));
+});
+
+it("refreshes the mounted Create model catalogue when the OpenRouter policy or cache changes", async () => {
+  const reload = vi.fn(async () => {});
+  await act(async () => { useCreate.setState({ load: reload }); });
+  reload.mockClear();
+  await act(async () => { window.dispatchEvent(new Event("art:cloud-models-changed")); });
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(useCreate.getState().activeTask).toBe(task.id);
 });

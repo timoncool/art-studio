@@ -7,7 +7,7 @@ export function dayKeyOf(createdAt: number): string {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
 
-type Entry = { work: WorkSummary; key: string };
+type Entry = { work: WorkSummary; key: string; stackControls: boolean; stackIndex: boolean };
 type Row = { start: number; top: number; heading: number; height: number };
 
 function rowAt(rows: Row[], offset: number) {
@@ -22,7 +22,7 @@ function rowAt(rows: Row[], offset: number) {
 
 export function useGalleryWindow(
   ref: RefObject<HTMLDivElement | null>, entries: Entry[], size: number, square: boolean,
-  dates: boolean, score: boolean, stacks: boolean, filter: unknown,
+  dates: boolean, score: boolean, filter: unknown,
 ) {
   const enabled = entries.length > 128;
   const [metrics, setMetrics] = useState({ width: 0, gap: 0 });
@@ -35,7 +35,7 @@ export function useGalleryWindow(
     const rows: Row[] = [];
     let top = 0, day = "", height = 0, count = 0;
     for (let index = 0; index < entries.length; index++) {
-      const { work } = entries[index];
+      const { work, stackControls, stackIndex } = entries[index];
       const current = dates && work.created_at > 0 ? dayKeyOf(work.created_at) : "";
       const heading = current !== "" && current !== day;
       if (!count || count === columns || heading) {
@@ -45,7 +45,12 @@ export function useGalleryWindow(
       }
       day = current;
       const image = square || !work.width ? tile : tile * work.height / work.width;
-      const caption = 26 + (tile < 96 ? 17 : 0) + (score ? 34 : 0) + (stacks ? 68 : 0);
+      // Collapsed covers replace the normal caption. Never charge every
+      // unrelated row for stack controls when grouping is enabled.
+      const action = stackControls ? (tile < 150 ? 68 : tile < 240 ? 44 : 36) : 0;
+      const details = 26 + (tile < 96 ? 17 : 0) + (score ? 34 : 0);
+      const caption = stackControls && !stackIndex ? action
+        : details + action + (stackIndex ? (tile < 96 ? 39 : 21) : 0);
       height = Math.max(height, Math.ceil(image) + caption);
       const row = rows[rows.length - 1];
       row.height = height;
@@ -56,7 +61,7 @@ export function useGalleryWindow(
     // Even a single column of large previews must fit the browser's scroll range.
     const physical = Math.min(total, 12_000_000);
     return { rows, columns, physical, scale: total / physical };
-  }, [enabled, entries, metrics, size, square, dates, score, stacks]);
+  }, [enabled, entries, metrics, size, square, dates, score]);
 
   useLayoutEffect(() => {
     const grid = ref.current;

@@ -1,4 +1,5 @@
-import { choiceName, paramName } from "../../form/paramNames";
+import PromptVoice from "../../../voice/PromptVoice";
+import { choiceName, isPromptParam, paramName } from "../../form/paramNames";
 import { modelLabel } from "../../modelLabel";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,9 +30,9 @@ function fromChoice(choice: string): Partial<Draft> {
 }
 
 /** Values as chips: Enter adds what is typed; for numbers a comma or a space also separates, and a pasted list is split. */
-function Chips({ values, onChange, numbers, label, placeholder, focus, textKind }: {
+function Chips({ values, onChange, numbers, label, placeholder, focus, textKind, voiceKey }: {
   values: string[]; onChange: (values: string[]) => void; numbers: boolean; label: string; placeholder: string; focus: boolean;
-  textKind?: "required" | "optional";
+  textKind?: "required" | "optional"; voiceKey?: string;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
@@ -61,7 +62,12 @@ function Chips({ values, onChange, numbers, label, placeholder, focus, textKind 
     add(text + event.clipboardData.getData("text"));
   };
   return (
-    <div className="gr-chips">
+    <div className="gr-chips" onBlur={event => {
+      // Moving from the draft to the microphone is not a commit. Preserve the
+      // typed prefix until the whole replacement control loses focus.
+      if (voiceKey && !textKind && text.trim() &&
+          !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) add(text);
+    }}>
       {values.map((value) => {
         const shown = textKind ? rawTextLabel(value) : value;
         return (
@@ -73,8 +79,9 @@ function Chips({ values, onChange, numbers, label, placeholder, focus, textKind 
       })}
       <input ref={input} className="gr-type" value={text} aria-label={label} placeholder={values.length ? "" : placeholder}
         inputMode={numbers ? "decimal" : undefined} onChange={(event) => setText(event.target.value)} onKeyDown={onKey} onPaste={onPaste}
-        onBlur={() => { if (!textKind && text.trim()) add(text); }} />
-      {textKind && <button type="button" className="cr-chip cr-small" disabled={!canAdd || values.includes(text)} onClick={() => add(text)}>{t("lora.picker.add")}</button>}
+        onBlur={() => { if (!voiceKey && !textKind && text.trim()) add(text); }} />
+      {voiceKey && <PromptVoice fieldKey={voiceKey} label={label} value={text} onChange={setText} />}
+      {(textKind || (voiceKey && canAdd)) && <button type="button" className="cr-chip cr-small" disabled={!canAdd || values.includes(text)} onClick={() => add(text)}>{t("lora.picker.add")}</button>}
     </div>
   );
 }
@@ -119,10 +126,12 @@ function Checks({ names, chosen, onChange, label, focus }: { names: { id: string
 }
 
 function Values({ draft, field, model, focus, invalid }: { draft: Draft; field: Field | undefined; model: ModelCard | undefined; focus: boolean; invalid: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const update = useGrid((s) => s.update);
   const models = useCreate((s) => s.models);
   const prompt = useCreate((s) => s.prompt);
+  const scope = useCreate(s => "grid:" + s.activeTask + ":" + s.activeUnit + ":" + draft.id);
+
   const structured = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (focus) structured.current?.focus(); }, [focus]);
   const set = (values: string[]) => update(draft.id, { values });
@@ -164,11 +173,16 @@ function Values({ draft, field, model, focus, invalid }: { draft: Draft; field: 
   if (draft.what === "replace") {
     return (
       <>
-        <label className="gr-find">
-          <span className="cr-muted">{t("grid.find")}</span>
-          <input className="cr-input" value={draft.find} autoFocus={focus} onChange={(event) => update(draft.id, { find: event.target.value })} placeholder={t("grid.findHint")} />
-        </label>
-        <Chips values={draft.values} onChange={set} numbers={false} label={t("grid.replaceWith")} placeholder={t("grid.replaceHint")} focus={false} />
+        <div className="flex items-end gap-2">
+          <label className="gr-find min-w-0 flex-1">
+            <span className="cr-muted">{t("grid.find")}</span>
+            <input className="cr-input" value={draft.find} autoFocus={focus} onChange={(event) => update(draft.id, { find: event.target.value })} placeholder={t("grid.findHint")} />
+          </label>
+          <PromptVoice fieldKey={scope + ":find"} value={draft.find} label={t("grid.find")}
+            onChange={next => update(draft.id, { find: next })} />
+        </div>
+        <Chips values={draft.values} onChange={set} numbers={false} voiceKey={scope + ":replace"}
+          label={t("grid.replaceWith")} placeholder={t("grid.replaceHint")} focus={false} />
       </>
     );
   }
@@ -200,7 +214,10 @@ function Values({ draft, field, model, focus, invalid }: { draft: Draft; field: 
   if (field.kind === "size" || field.kind === "text" || field.kind === "color") {
     const placeholder = field.kind === "size" ? t("grid.sizesHint") : field.kind === "color" ? "#000000" : t("grid.values");
     const textKind = field.kind === "text" ? (field.param.required ? "required" : "optional") : undefined;
-    return <Chips key={field.id} values={draft.values} onChange={set} numbers={field.kind === "size"} textKind={textKind} label={t("grid.values")} placeholder={placeholder} focus={focus} />;
+    return <Chips key={field.id} values={draft.values} onChange={set} numbers={field.kind === "size"} textKind={textKind}
+      voiceKey={field.kind === "text" && isPromptParam(field.param) ? scope + ":" + model?.id + ":" + field.id : undefined}
+      label={field.kind === "text" && isPromptParam(field.param) ? paramName(field.param, i18n.resolvedLanguage ?? "en") : t("grid.values")}
+      placeholder={placeholder} focus={focus} />;
   }
   const rect = { x: 0, y: 0, w: 1, h: 1 };
   const example = field.kind === "multi_select" ? field.param.choices.slice(0, 1)
@@ -263,7 +280,7 @@ function AxisCard({ draft, at, model, fields }: { draft: Draft; at: number; mode
           </optgroup>
         </select>
       </label>
-      <Values draft={draft} field={field} model={model} focus={focus} invalid={"wrong" in made && made.wrong.key !== "grid.wrong.noValues"} />
+      <Values key={choiceOf(draft)} draft={draft} field={field} model={model} focus={focus} invalid={"wrong" in made && made.wrong.key !== "grid.wrong.noValues"} />
       {"wrong" in made && (draft.values.length > 0 || draft.fragments.length > 0 || draft.find || draft.range.from) && (
         <div className="cr-note warn" role="alert">{t(made.wrong.key, made.wrong.values ?? {})}</div>
       )}

@@ -202,7 +202,7 @@ export const useModels = create<State>((set, get) => {
     console.warn(`[models] the setting kept under "${ADULT_KEY}" is invalid, 18+ is disabled`);
   }
   return {
-    sources: [], sourcesPhase: "idle", sourcesProblem: null, tab: MINE, filters: {}, mineText: "",
+    sources: [], sourcesPhase: "idle", sourcesProblem: null, tab: RECOMMENDED, filters: {}, mineText: "",
     adult: adultChoice === null ? ADULT_DEFAULT : adultChoice === "1",
     tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
     items: [], next: null, phase: "idle", problem: null, loadingMore: false, moreProblem: null,

@@ -142,6 +142,25 @@ describe("next actions of the finished Create result", () => {
     expect(labels.every((label) => button(label).disabled && tipOf(label) === i18n.t("create.launch.problem.noModel"))).toBe(true);
   });
 
+  it("offers only compatible reference models and switches only on explicit selection", async () => {
+    const read = vi.spyOn(art, "work").mockResolvedValue({ id: selected.work, ...selected.size } as Work);
+    const create = vi.spyOn(art, "create");
+    const fallback = { ...model, id: "ref-model", name: "Reference model" };
+    useCreate.setState({ models: [{ ...model, caps: { ...model.caps, references: 0 } }, fallback,
+      { ...fallback, id: "remote", place: "cloud" }], modelId: model.id });
+    act(() => root.render(<Panel />));
+    act(() => button("viewer.steps.asReference").click());
+    expect(useCreate.getState().modelId).toBe(model.id);
+    expect(read).not.toHaveBeenCalled();
+    const choices = host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+    expect(choices).toHaveLength(1);
+    expect(choices[0].textContent).toContain(fallback.name);
+    await act(async () => { choices[0].click(); });
+    expect(useCreate.getState().modelId).toBe(fallback.id);
+    expect(useReferences.getState().slots.map(slot => slot.source)).toEqual([{ work: "work-selected" }]);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("offers an installed model that can run the step when the chosen one cannot", () => {
     const alt: ModelCard = { ...model, id: "alt-model", name: "Alt model", caps: { ...model.caps, refine: true, mask: "native", upscale: false, references: 0 } };
     useCreate.setState({

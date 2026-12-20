@@ -3,6 +3,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useFamilies } from "../src/components/models/familiesStore";
+import type { Overview } from "../src/lib/families";
+import { modelChoiceLabel, modelQuant } from "../src/components/create/modelLabel";
 import ModelPicker from "../src/components/create/ModelPicker";
 import { missingFor } from "../src/components/create/modelDownload";
 import { useModelPick, type ModelView } from "../src/components/create/modelPick";
@@ -89,6 +92,42 @@ function expectNoLaunch() {
   expect(art.installQuant).not.toHaveBeenCalled();
 }
 
+it("never infers a quant from a file name, the engine or the model size", () => {
+  const legacy = { ...card, components: ["image-family-q8_0"] };
+  expect(modelQuant(undefined)).toBeUndefined();
+  expect(modelQuant(legacy)).toBeUndefined();
+  expect(modelChoiceLabel(legacy, [legacy])).toBe(card.name);
+});
+
+it.each(["list", "grid"] as const)("keeps the cover, actual quant and other installed variants in %s", async view => {
+  vi.spyOn(api, "setupStatus").mockResolvedValue(status([installed]));
+  const model = { ...card, family: "ideogram4", unavailable: null, model_parts: { quant: "Q4_K_M", missing: [] } };
+  const overview = useFamilies.getState().overview;
+  try {
+    useFamilies.setState({ overview: { families: [{ id: model.family, variants: [
+      { installed: true, quant: "Q4_K_M" }, { installed: true, quant: "Q6_K" }, { installed: false, quant: "Q8_0" },
+    ] }] } as unknown as Overview });
+    await render(model, view);
+    expect(host.querySelector("img")?.getAttribute("src")).toBeTruthy();
+    expect(host.querySelector(".cr-quant")?.textContent).toBe("Q4_K_M");
+    expect(host.querySelector(".cr-quant-extra")?.textContent).toContain("Q6_K");
+    expect(host.textContent).not.toContain("Q8_0");
+    expect(host.textContent).not.toContain(card.engine_name);
+    expectNoLaunch();
+  } finally {
+    await act(async () => { useFamilies.setState({ overview }); });
+  }
+});
+
+it.each(["list", "grid"] as const)("marks an offered quant as missing in %s", async view => {
+  vi.spyOn(api, "setupStatus").mockResolvedValue(status([installed, component(encoder)]));
+  await render({ ...card, model_parts: { quant: "Q8_0", missing: [] } }, view);
+  expect(host.querySelector(".cr-quant")?.textContent).toBe("Q8_0");
+  expect(host.textContent).toContain(en.create.notInstalled);
+  expect(downloadButton().disabled).toBe(false);
+  expectNoLaunch();
+});
+
 it.each(["list", "grid"] as const)("views and picks a downloadable model in the %s without starting setup", async (view) => {
   vi.spyOn(api, "setupStatus").mockResolvedValue(status([installed, component(encoder)]));
   await render(card, view);
@@ -124,10 +163,22 @@ it.each(["list", "grid"] as const)("shows the reason and blocks an unsupported b
   expect(api.setupDownload).not.toHaveBeenCalled();
 });
 
-it("offers the exact missing component, and only confirmation starts the download", async () => {
-  const setupStatus = vi.spyOn(api, "setupStatus").mockResolvedValue(status([
+it.each(["grid", "list"] as const)("starts only the exact missing component on the first explicit download click in %s", async view => {
+  vi.spyOn(api, "setupStatus").mockResolvedValue(status([
     installed, component(encoder, { name: "Text encoder", spaceNeeded: 140 }), component("optional-preview"),
   ]));
+  await render(card, view);
+  expect(api.setupDownload).not.toHaveBeenCalled();
+  await act(async () => downloadButton().click());
+  expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(api.setupDownload).toHaveBeenCalledExactlyOnceWith([encoder]);
+  expectNoLaunch();
+});
+
+it("keeps the detailed warning for insufficient disk space", async () => {
+  const setupStatus = vi.spyOn(api, "setupStatus").mockResolvedValue({ ...status([
+    installed, component(encoder, { name: "Text encoder", spaceNeeded: 140 }), component("optional-preview"),
+  ]), freeBytes: 139 });
   await render();
   expect(api.setupDownload).not.toHaveBeenCalled();
   expect(downloadButton().disabled).toBe(false);
@@ -142,8 +193,9 @@ it("offers the exact missing component, and only confirmation starts the downloa
   expect(api.setupDownload).not.toHaveBeenCalled();
   expect(setupStatus).toHaveBeenCalledTimes(1);
 
+  expect(downloadButton(dialog).disabled).toBe(true);
   await act(async () => downloadButton(dialog).click());
-  expect(api.setupDownload).toHaveBeenCalledExactlyOnceWith([encoder]);
+  expect(api.setupDownload).not.toHaveBeenCalled();
   expectNoLaunch();
 });
 
@@ -191,10 +243,7 @@ it("keeps an unreadable model plan disabled without exposing diagnostics and all
   expect(host.querySelector('[role="status"]')).toBeNull();
   expect(downloadButton().disabled).toBe(false);
   await act(async () => downloadButton().click());
-  const dialog = host.querySelector('[role="alertdialog"]');
-  if (!dialog) throw new Error("Install confirmation not found");
-  expect(api.setupDownload).not.toHaveBeenCalled();
-  await act(async () => downloadButton(dialog).click());
+  expect(host.querySelector('[role="alertdialog"]')).toBeNull();
   expect(api.setupDownload).toHaveBeenCalledExactlyOnceWith([encoder]);
   expectNoLaunch();
 });

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
+import { useLibraryEditorWork } from "../editor/editorStore";
+import LibraryBackToTop from "./LibraryBackToTop";
 import BatchExport from "./BatchExport";
-import { ChevronDown, Download, Star, Images, SlidersHorizontal, Sparkles, Check, ArchiveX, Trash2, X } from "lucide-react";
+import { useTransfers } from "../../lib/transfers";
+import { ArrowDownWideNarrow, Layers2, Settings2, ChevronDown, Download, Star, Images, SlidersHorizontal, Sparkles, Check, ArchiveX, Trash2, X } from "lucide-react";
 import { art, nextWorkMarkGeneration, type Work, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { heard, useKeyAction } from "../../lib/keyStore";
 import { useStore } from "../../store";
 import { useFeed } from "../create/feedStore";
 import { useCreate } from "../create/createStore";
+import { readGenerationModels } from "../create/generationModels";
 import { useProjects } from "../projects/projectStore";
 import { mergedTasks, NO_SELECTION, pruned, summaryOf, type Selection } from "../create/feedLogic";
 import { typedOf, type RecallPart } from "../create/createLogic";
@@ -20,7 +24,7 @@ import { faultOf, type Fault } from "../create/prompt/faults";
 import { SearchField } from "../create/search/SearchBar";
 import { SearchChips } from "../create/search/SearchChips";
 import { SearchFilterGroups } from "../create/search/FiltersMenu";
-import { discussWork, useAssistantStore } from "../../lib/assistant";
+import { useCanvas } from "../canvas/canvasStore";
 import { LibraryColorFilter } from "./LibraryColorFilter";
 import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
 import { searchOperationLabel } from "../create/search/searchLabels";
@@ -38,9 +42,12 @@ import LibraryGrid from "./LibraryGrid";
 import LibraryFolders from "./LibraryFolders";
 import LibraryDetectorNav from "./LibraryDetectorNav";
 import LibraryFilterFields from "./LibraryFilterFields";
+import { activeScore } from "./scoreRange";
 import LibraryQuickActions from "./LibraryQuickActions";
 import { applyQuickCleanup, clearedState, QUICK_CLEANUPS, quickCleanupOf, type QuickCleanupId } from "./quickActions";
-import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
+import { galleryThumbWidth, storeGalleryPreferences, useGalleryPreferences } from "./galleryPreferences";
+import GalleryFields from "./GalleryFields";
+import { openSettings } from "../../lib/settingsNav";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
 import { itemOfWork } from "../viewer/lightboxLogic";
@@ -59,25 +66,22 @@ function wideLibrary() {
   return window.matchMedia(WIDE_LIBRARY).matches;
 }
 
-type LibraryAction = "edit" | "version" | RecallPart;
+type LibraryAction = "edit" | "version" | "restore" | RecallPart;
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
 type DuplicateOpen = { key: string; signal: AbortSignal; button: HTMLButtonElement | null };
 
-function LibraryActions({ work, again, recallFault, close, retry }: {
-  close: () => void;
+function LibraryActions({ work, again, recallFault, restore, retry }: {
+  restore: () => void;
   work: WorkSummary;
   again: () => void;
   recallFault: Fault | null;
   retry: () => void;
 }) {
-  const blocked = useAssistantStore(s => s.busy || s.loadingHistory);
   const { t } = useTranslation();
   return (
     <>
-      <button type="button" className="lb-act" disabled={blocked} onClick={() => {
-        close();
-        void discussWork(work.id);
-      }}>{t("studioTools.discuss")}</button>
+      {work.operation !== "upscale" && <button type="button" className="lb-act" onClick={restore}
+        title={t("viewer.steps.restoreTip")}>{t("viewer.steps.restore")}</button>}
       {recallFault && <FaultNote fault={recallFault} action={{ label: t("create.prompt.retry"), run: retry }} />}
       {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
       <button type="button" className="lb-act" onClick={(event) => {
@@ -92,7 +96,7 @@ function LibraryActions({ work, again, recallFault, close, retry }: {
 
 export default function LibraryScreen() {
   const { t, i18n } = useTranslation();
-  const [preferences, setPreferences] = useState(storedGalleryPreferences);
+  const preferences = useGalleryPreferences();
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const thumbWidth = galleryThumbWidth(preferences.size, window.devicePixelRatio);
   const [mode, setMode] = useState<"works" | "prompts" | "folders" | "duplicates">("works");
@@ -100,9 +104,22 @@ export default function LibraryScreen() {
   const searchState = useLibrarySearch((state) => state.state);
   const { promptExact } = searchState;
   // Prompt and duplicate groups run lexical SQL only; never apply the wrong filter to a delete action.
-  const groupHintId = useId();
-  const lexicalOnly = searchState.semantic ? t("library.semantic.groupHint") : undefined;
-  if (searchState.semantic && (mode === "prompts" || mode === "duplicates")) setMode("works");
+  const lexicalOnly = mode === "prompts" || mode === "duplicates";
+  const ranked = useLibrarySearch(state => state.facets?.semantic_results === true);
+  const matchMode = lexicalOnly || searchState.semantic === false ? "literal" : searchState.semantic ? "meaning" : "auto";
+  useLayoutEffect(() => {
+    if (!lexicalOnly) return;
+    const original = useLibrarySearch.getState().state;
+    useLibrarySearch.setState({ literalOnly: true });
+    return () => {
+      useLibrarySearch.setState({ literalOnly: false });
+      const search = useLibrarySearch.getState();
+      if (search.state !== original && search.state.words.trim() && search.state.semantic !== false &&
+          (search.state.semantic || search.state.promptExact === undefined)) {
+        search.applyState(search.state);
+      }
+    };
+  }, [lexicalOnly]);
   const hidden = useLibraryTrash((state) => state.hidden);
   const hiddenIds = useMemo(() => new Set(hidden), [hidden]);
   const visibleWorks = useMemo(() => works.filter(({ id, prompt }) =>
@@ -130,6 +147,7 @@ export default function LibraryScreen() {
   const queryIssue = useLibrarySearch((state) => state.queryIssue);
   const invalidWords = useLibrarySearch((state) => state.queryIssue ? state.state.words : "");
   const filtered = useLibrarySearch((state) => isFiltered(state.state));
+  const partialFolders = useLibrarySearch(state => state.next !== null || state.phase !== "ready");
   const project = useProjects((state) => state.current);
   const projectId = project?.id ?? null;
   const projectName = project?.name ?? null;
@@ -137,6 +155,7 @@ export default function LibraryScreen() {
   const modelName = (id: string) => models.find((model) => model.id === id)?.name ?? id;
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const viewedId = viewing?.id;
+  useLibraryEditorWork(viewedId ?? (visibleSelection.cells.length === 1 ? visibleSelection.cells[0] : null));
   const recallScope = useMemo(() => ({ id: viewedId }), [viewedId]);
   const recallRequest = useRef(0);
   const [recallFailure, setRecallFailure] = useState<{ scope: typeof recallScope; fault: Fault; action: LibraryAction } | null>(null);
@@ -145,6 +164,8 @@ export default function LibraryScreen() {
   const [added, setAdded] = useState<{ id: string } | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
+  const [grouped, setGrouped] = useState(false);
+  const stackToggle = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const worksModeButton = useRef<HTMLButtonElement>(null);
   const promptsModeButton = useRef<HTMLButtonElement>(null);
@@ -164,12 +185,12 @@ export default function LibraryScreen() {
   const duplicateScope = useRef<AbortSignal | null>(null);
   const activeCleanup = mode === "works" ? quickCleanupOf(searchState) : null;
   const semanticOrder = useMemo(() => {
-    if (!searchState.semantic) return false;
+    if (!searchState.semantic) return ranked;
     const query = libraryQuery(searchState, projectId);
     return !("issue" in query) && query.semantic === 1;
-  }, [searchState, projectId]);
-  const scoreField = semanticOrder ? undefined : searchState.sort === "quality" ? "quality_score"
-    : searchState.sort === "score" || searchState.sort === "visual_score" ? searchState.sort : undefined;
+  }, [searchState, projectId, ranked]);
+  const scoreField = activeScore(searchState) ?? (semanticOrder ? undefined : searchState.sort === "quality" ? "quality_score"
+    : searchState.sort === "score" || searchState.sort === "visual_score" ? searchState.sort : undefined);
   const applyCleanup = (id: QuickCleanupId) => {
     if (activeCleanup === id) {
       setPendingCleanup(null);
@@ -188,7 +209,7 @@ export default function LibraryScreen() {
     setPendingCleanup(null);
     if (visibleWorks.length > 0) setSelection({ cells: visibleWorks.map(({ id }) => id), anchor: visibleWorks[0].id });
   }
-  const duplicateQuery = mode === "duplicates" && !queryIssue ? libraryQuery(searchState, projectId) : null;
+  const duplicateQuery = mode === "duplicates" && !queryIssue ? libraryQuery({ ...searchState, semantic: false }, projectId) : null;
   const duplicateKey = duplicateQuery && !("issue" in duplicateQuery)
     ? serializePromptGroupsQuery(duplicateQuery)
     : null;
@@ -296,13 +317,13 @@ export default function LibraryScreen() {
       // The library may explicitly open a work outside the current project.
       const series = await restoreWork(id, summary.project, [summary], isCurrent);
       if (!isCurrent()) return refused;
-      const part = action === "version" ? "noSeed" : action;
+      const part = action === "version" ? "noSeed" : action === "restore" ? "all" : action;
       const originalPrompt = action === "version" && work.operation !== "create";
       const form = useCreate.getState();
       if (!originalPrompt && (part === "all" || part === "noSeed") && (!form.loaded || form.loadError !== null)) {
-        const models = await art.models();
+        const catalogue = await readGenerationModels();
         if (!isCurrent()) return refused;
-        useCreate.setState({ models, loaded: true, loadError: null });
+        if (form.models === useCreate.getState().models) useCreate.setState({ ...catalogue, loaded: true, loadError: null });
       }
       const hidden = new Set([...useFeed.getState().hidden, ...useLibraryTrash.getState().hidden]);
       const rows = series.filter(row => !hidden.has(row.id));
@@ -316,7 +337,7 @@ export default function LibraryScreen() {
         const recalled = (recipe.width == null || recipe.height == null) && width > 0 && height > 0
           ? { ...work, recipe: { ...recipe, width, height } }
           : work;
-        const reason = await repeatSettings(recalled, part);
+        const reason = await repeatSettings(recalled, part, action === "restore" ? isCurrent : undefined);
         if (!isCurrent()) return refused;
         if (reason !== null) {
           const fault = { ...faultOf(t(reason)), code: reason.slice("viewer.steps.".length) };
@@ -334,7 +355,14 @@ export default function LibraryScreen() {
       state.select(task.id, unit.index);
       close();
       useProjects.getState().set({ page: false });
-      if (action === "version") askPromptFocus();
+      if (action === "restore") {
+        // Retire the previous editor, never its saved layers. The viewed
+        // result is a preview, not an instruction to refine it.
+        const canvas = useCanvas.getState();
+        if (canvas.active || canvas.opening) canvas.deactivate();
+        useCreate.setState({ viewing: null, viewingCompare: false });
+      }
+      if (action === "version" || action === "restore") askPromptFocus();
       setSection("create");
       return null;
     } catch (error: unknown) {
@@ -412,10 +440,6 @@ export default function LibraryScreen() {
   useLayoutEffect(() => {
     if (wide && filterDialog.current?.open) filterDialog.current.close();
   }, [wide]);
-  const changePreferences = (changed: GalleryPreferences) => {
-    setPreferences(changed);
-    storeGalleryPreferences(changed);
-  };
   const removeSelected = (ids: string[]) => {
     input.current?.focus();
     if (visibleSelection.cells.length) deletingSelection.current = visibleSelection;
@@ -431,7 +455,7 @@ export default function LibraryScreen() {
   };
   const empty = visibleWorks.length === 0;
   const groupQuery = mode === "prompts" && !queryIssue
-    ? libraryQuery({ ...searchState, promptExact: undefined }, projectId)
+    ? libraryQuery({ ...searchState, promptExact: undefined, semantic: false }, projectId)
     : null;
   const backfillDuplicatePage = useCallback(async (
     request: Parameters<typeof art.backfillDuplicates>[0], signal: AbortSignal,
@@ -480,55 +504,139 @@ export default function LibraryScreen() {
       if (remove) removeSelected(ids);
       else markSelected(selectedWorks.length ? selectedWorks : visibleWorks.filter((work) => work.id === id), "favorite");
     }}>
-      <div className="lb-toolbar">
-        <div className="lb-search-box">
-          <SearchField store={useLibrarySearch} inputRef={input} invalid={queryIssue !== null}
-            describedBy={queryIssue ? searchIssueId : undefined}
-            onDown={mode !== "works" || empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
-          <LibrarySearchHelp />
+      <header className="lb-head">
+        <div className="lb-toolbar">
+          <div className="lb-tabs" role="group" aria-label={t("library.promptGroups.viewLabel")}>
+            <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
+              ref={worksModeButton} aria-pressed={mode === "works"} onClick={() => setMode("works")}>
+              {t("library.promptGroups.works")}
+            </button>
+            <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
+              disabled={!!searchState.color} ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
+              {t("library.promptGroups.prompts")}
+            </button>
+            <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
+              aria-pressed={mode === "folders"} onClick={() => setMode("folders")}>
+              {t("library.folders.tab")}
+            </button>
+            <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
+              aria-pressed={mode === "duplicates"} onClick={() => setMode("duplicates")}>
+              {t("library.duplicates.heading")}
+            </button>
+          </div>
+          <div className="lb-search-box">
+            <SearchField store={useLibrarySearch} inputRef={input} invalid={queryIssue !== null}
+              describedBy={queryIssue ? searchIssueId : undefined}
+              onDown={mode !== "works" || empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
+            <select className="cr-input lb-match-mode" aria-label={t("library.semantic.mode")}
+              title={t(lexicalOnly ? "library.semantic.groupHint" : "library.semantic.hint")}
+              value={matchMode} disabled={lexicalOnly} onChange={(event) => {
+                const choice = event.currentTarget.value;
+                const semantic = choice === "auto" ? undefined : choice === "meaning";
+                const state = { ...searchState, semantic };
+                // No words: change only the next search preference. Preserve
+                // continuation, selected cards and scroll position.
+                if (!state.words.trim()) useLibrarySearch.setState({ state });
+                else applySearchState(state);
+              }}>
+              <option value="auto">{t("library.semantic.auto")}</option>
+              <option value="literal">{t("library.semantic.literal")}</option>
+              <option value="meaning">{t("library.semantic.meaning")}</option>
+            </select>
+            <LibrarySearchHelp />
+          </div>
+          <div className="lb-toolbar-actions">
+            <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger" title={t("create.search.filters")}
+              aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
+              onClick={() => {
+                if (wide) setDesktopFiltersOpen((open) => !open);
+                else filterDialog.current?.showModal();
+              }}>
+              <SlidersHorizontal size={16} aria-hidden="true" /><span>{t("create.search.filters")}</span>
+              {activeFilterCount > 0 && <span className="lb-chip-count">{number.format(activeFilterCount)}</span>}
+            </button>
+            <LibrarySavedViews state={searchState} onApply={(state) => {
+              if (state.color || state.sort !== "recent") setMode("works");
+              applySearchState(state);
+            }} canSave={!queryIssue} />
+          </div>
+          <div className="lb-viewbar">
+            <button type="button" role="switch" className="cr-chip lb-mature" aria-checked={preferences.blurMature}
+              onClick={() => storeGalleryPreferences({ ...preferences, blurMature: !preferences.blurMature })}>
+              <span aria-hidden="true" className={preferences.blurMature ? "cr-tg on" : "cr-tg"} />
+              {t("library.gallery.blurMature")}
+            </button>
+            <button type="button" className="cr-chip lb-export" title={t("libraryExport.title")} onClick={() => useTransfers.setState({ exportRequested: true })}>
+              <Download size={15} aria-hidden /><span>{t("libraryExport.title")}</span>
+            </button>
+          </div>
         </div>
-        <div className="lb-toolbar-actions">
-          <button type="button" className="cr-chip lb-filter-trigger aria-pressed:border-[var(--color-accent)]!"
-            aria-pressed={searchState.semantic === true} title={t("library.semantic.hint")}
-            onClick={() => applySearchState({ ...searchState, semantic: searchState.semantic ? undefined : true })}>
-            <Sparkles size={16} aria-hidden="true" />{t("library.semantic.toggle")}
-          </button>
-          <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger"
-            aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
-            onClick={() => {
-              if (wide) setDesktopFiltersOpen((open) => !open);
-              else filterDialog.current?.showModal();
-            }}>
-            <SlidersHorizontal size={16} aria-hidden="true" />{t("create.search.filters")}
-            {activeFilterCount > 0 && <span className="lb-chip-count">{number.format(activeFilterCount)}</span>}
-          </button>
-          <LibrarySavedViews state={searchState} onApply={(state) => {
-            if (state.color || state.sort !== "recent") setMode("works");
-            applySearchState(state);
-          }} canSave={!queryIssue} />
-        </div>
-      </div>
-      <div className="lb-viewbar">
-        <div className="lb-tabs" role="group" aria-label={t("library.promptGroups.viewLabel")}>
-          <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
-            ref={worksModeButton} aria-pressed={mode === "works"} onClick={() => setMode("works")}>
-            {t("library.promptGroups.works")}
-          </button>
-          <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
-            disabled={!!searchState.color || searchState.semantic} aria-describedby={lexicalOnly ? groupHintId : undefined} ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
-            {t("library.promptGroups.prompts")}
-          </button>
-          <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
-            aria-pressed={mode === "folders"} onClick={() => setMode("folders")}>
-            {t("library.folders.tab")}
-          </button>
-          <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
-            disabled={searchState.semantic} aria-describedby={lexicalOnly ? groupHintId : undefined} aria-pressed={mode === "duplicates"} onClick={() => setMode("duplicates")}>
-            {t("library.duplicates.heading")}
-          </button>
-        </div>
-      </div>
-      {lexicalOnly && <p className="cr-note" id={groupHintId}>{lexicalOnly}</p>}
+        {mode === "works" && (
+          <div className="lb-results-toolbar">
+            <LibraryQuickActions active={activeCleanup} onApply={applyCleanup} />
+            <div className="lb-feedback">
+              {!blankLibrary && !queryIssue && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
+                hiddenCount={works.length - visibleWorks.length} />}
+            </div>
+            {!queryIssue && <div className="lb-results-controls">
+              <label className="lb-inline-field">
+                <ArrowDownWideNarrow size={16} aria-hidden="true" /><span>{t("library.sort.label")}</span>
+                <select value={semanticOrder ? "semantic" : searchState.sort} onChange={(event) => {
+                  const sort = event.currentTarget.value;
+                  const { state } = useLibrarySearch.getState();
+                  if (!semanticOrder && sort === state.sort) return;
+                  const ordered = semanticOrder ? { ...state, semantic: false } : state;
+                  if (isSortedOrder(sort) || sort === "recent") applySearchState({ ...ordered, sort, randomSeed: undefined });
+                  if (sort === "random") {
+                    const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
+                    applySearchState({ ...ordered, sort, randomSeed });
+                  }
+                }}>
+                  {semanticOrder && <option value="semantic">{t("library.semantic.toggle")}</option>}
+                  <option value="recent">{t("library.sort.recent")}</option>
+                  <option value="detector_level">{t("library.sort.detector_level")}</option>
+                  <option value="quality">{t("library.sort.quality")}</option>
+                  <option value="visual_score">{t("semanticReview.score")}</option>
+                  <option value="score">{t("libraryReview.score")}</option>
+                  <option value="detail">{t("media.detail")}</option>
+                  <option value="random">{t("library.sort.random")}</option>
+                </select>
+              </label>
+              <button type="button" ref={stackToggle} className="cr-chip lb-stack-toggle" title={t("library.stacks.toggle")}
+                aria-pressed={grouped} onClick={() => setGrouped(value => !value)}>
+                <Layers2 size={16} aria-hidden="true" /><span>{t("library.stacks.toggle")}</span>
+              </button>
+              <details className="lb-gallery-settings lb-popover" onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              }} onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }}>
+                <summary title={t("library.gallery.settings")}>
+                  <Settings2 size={16} aria-hidden="true" /><span>{t("library.gallery.settings")}</span>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </summary>
+                <div className="lb-gallery-fields lb-popover-panel">
+                  <GalleryFields preferences={preferences} hideBlur />
+                  {(["library", "detectors"] as const).map(section =>
+                    <button key={section} type="button" className="cr-chip cr-small" onClick={event => {
+                      const popover = event.currentTarget.closest("details");
+                      if (popover) {
+                        popover.open = false;
+                        popover.querySelector("summary")?.focus();
+                      }
+                      openSettings(section);
+                    }}>{t("prefs.title")}: {t(`prefs.sections.${section}`)}</button>
+                  )}
+                </div>
+              </details>
+            </div>}
+          </div>
+        )}
+      </header>
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">
           {t(queryIssue.reason === "steps" ? "library.searchStepsInvalid"
@@ -557,7 +665,6 @@ export default function LibraryScreen() {
           <X size={14} className="shrink-0" aria-hidden="true" />
         </button>
       )}
-      {mode === "works" && <LibraryQuickActions active={activeCleanup} onApply={applyCleanup} />}
       <div className="lb-search-layout">
         {wide && <aside id={filterId} className="lb-filters" aria-label={t("create.search.filters")} hidden={!desktopFiltersOpen}>
           <div className="lb-filter-groups">{groups}</div>
@@ -568,15 +675,16 @@ export default function LibraryScreen() {
           {mode === "folders" && !queryIssue && <>
             <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
               hiddenCount={works.length - visibleWorks.length} />
-            {blankLibrary && <p className="cr-note">{t("library.folders.empty")}</p>}
-            <LibraryFolders works={visibleWorks} blurMature={preferences.blurMature} thumbWidth={thumbWidth} onOpenWork={(id, folderWorks, button) => {
+            <LibraryFolders partial={partialFolders} blankLibrary={blankLibrary}
+              listDisk={(!projectId || searchState.scope === "all") && !isFiltered({ ...searchState, scope: "project" })}
+              works={visibleWorks} blurMature={preferences.blurMature} thumbWidth={thumbWidth} onOpenWork={(id, folderWorks, button) => {
               openRequest.current += 1;
               opener.current = button;
               restoreFocus.current = true;
               setAskFault(null);
               setViewing({ id, works: folderWorks });
             }} />
-            <SearchMore store={useLibrarySearch} command={{ id: "library.search.more", group: t("rail.library") }} />
+            <SearchMore automatic drain store={useLibrarySearch} command={{ id: "library.search.more", group: t("rail.library") }} />
           </>}
           {mode === "prompts" && groupQuery && !("issue" in groupQuery) && (
             <LibraryPromptGroups query={groupQuery} onSelect={(prompt) => {
@@ -634,78 +742,6 @@ export default function LibraryScreen() {
           )}
           {mode === "works" && (
             <>
-              <div className="lb-results-toolbar">
-                <div className="min-w-0 flex-1">
-                  {!blankLibrary && !queryIssue && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
-                    hiddenCount={works.length - visibleWorks.length} />}
-                </div>
-                {!queryIssue && <div className="lb-results-controls">
-                  <label className="lb-inline-field">
-                    <span>{t("library.sort.label")}</span>
-                    <select value={semanticOrder ? "semantic" : searchState.sort} onChange={(event) => {
-                      const sort = event.currentTarget.value;
-                      const { state } = useLibrarySearch.getState();
-                      if (!semanticOrder && sort === state.sort) return;
-                      const ordered = semanticOrder ? { ...state, semantic: undefined } : state;
-                      if (isSortedOrder(sort) || sort === "recent") applySearchState({ ...ordered, sort, randomSeed: undefined });
-                      if (sort === "random") {
-                        const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
-                        applySearchState({ ...ordered, sort, randomSeed });
-                      }
-                    }}>
-                      {semanticOrder && <option value="semantic">{t("library.semantic.toggle")}</option>}
-                      <option value="recent">{t("library.sort.recent")}</option>
-                      <option value="detector_level">{t("library.sort.detector_level")}</option>
-                      <option value="quality">{t("library.sort.quality")}</option>
-                      <option value="visual_score">{t("semanticReview.score")}</option>
-                      <option value="score">{t("libraryReview.score")}</option>
-                      <option value="detail">{t("media.detail")}</option>
-                      <option value="random">{t("library.sort.random")}</option>
-                    </select>
-                  </label>
-                  <details className="lb-gallery-settings lb-popover" onBlur={(event) => {
-                    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-                  }} onKeyDown={(event) => {
-                    if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    event.currentTarget.open = false;
-                    event.currentTarget.querySelector("summary")?.focus();
-                  }}>
-                    <summary>{t("library.gallery.settings")}<ChevronDown size={14} aria-hidden="true" /></summary>
-                    <div className="lb-gallery-fields lb-popover-panel">
-                      <label>
-                        {t("library.gallery.size")}
-                        <select value={preferences.size} onChange={(event) => {
-                          const size = GALLERY_SIZES.find((option) => option === Number(event.currentTarget.value));
-                          if (size !== undefined) changePreferences({ ...preferences, size });
-                        }}>
-                          {GALLERY_SIZES.map((size) => <option key={size} value={size}>{number.format(size)}</option>)}
-                        </select>
-                      </label>
-                      <label>
-                        {t("library.gallery.aspect")}
-                        <select value={preferences.aspect} onChange={(event) => {
-                          const aspect = event.currentTarget.value;
-                          if (aspect === "square" || aspect === "natural") changePreferences({ ...preferences, aspect });
-                        }}>
-                          <option value="square">{t("library.gallery.square")}</option>
-                          <option value="natural">{t("library.gallery.natural")}</option>
-                        </select>
-                      </label>
-                      <label>
-                        {t("library.gallery.blurMature")}
-                        <select value={preferences.blurMature ? "on" : "off"} onChange={(event) => {
-                          changePreferences({ ...preferences, blurMature: event.currentTarget.value === "on" });
-                        }}>
-                          <option value="off">{t("library.gallery.blurOff")}</option>
-                          <option value="on">{t("library.gallery.blurOn")}</option>
-                        </select>
-                      </label>
-                    </div>
-                  </details>
-                </div>}
-              </div>
               {batchBusy && <p className="cr-note" role="status">
                 {t(batchBusy === "mark" ? "library.marking" : "library.downloading")}
               </p>}
@@ -716,7 +752,7 @@ export default function LibraryScreen() {
                   void useLibraryBatch.getState().retry();
                 }}>{t("create.search.retry")}</button>
               </div>}
-              {!empty && <LibraryGrid works={visibleWorks} gridRef={grid} filter={searchState} added={added} size={preferences.size} aspect={preferences.aspect}
+              {!empty && <LibraryGrid stackControl={{ grouped, toggle: stackToggle }} works={visibleWorks} gridRef={grid} filter={searchState} added={added} size={preferences.size} aspect={preferences.aspect}
                 blurMature={preferences.blurMature}
                 thumbWidth={thumbWidth} selection={visibleSelection} onSelection={changeSelection} onOpen={openWork}
                 titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
@@ -731,7 +767,7 @@ export default function LibraryScreen() {
                   <p>{t("library.empty.hint")}</p>
                 </div>
               )}
-              {!queryIssue && <SearchMore store={useLibrarySearch} onAdded={(id) => {
+              {!queryIssue && <SearchMore automatic drain={grouped} store={useLibrarySearch} onAdded={(id) => {
                 if (searchState.sort !== "random" || document.activeElement !== input.current) setAdded({ id });
               }}
                 command={{ id: "library.search.more", group: t("rail.library") }} />}
@@ -766,6 +802,7 @@ export default function LibraryScreen() {
               </div>}
             </>
           )}
+          <LibraryBackToTop screen={screen} batch={mode === "works" && visibleSelection.cells.length > 0} />
         </div>
       </div>
       <dialog id={wide ? undefined : filterId} ref={filterDialog} className="lb-filter-dialog"
@@ -804,7 +841,7 @@ export default function LibraryScreen() {
           }}
           actions={(item) => {
             const work = viewing.works.find((one) => one.id === item.id);
-            return work ? <LibraryActions close={close} key={work.id} work={work} again={() => void openInCreate(work.id, "version")}
+            return work ? <LibraryActions restore={() => void openInCreate(work.id, "restore")} key={work.id} work={work} again={() => void openInCreate(work.id, "version")}
               retry={() => void openInCreate(work.id, recallFailure?.action ?? "version")}
               recallFault={recallFailure?.scope === recallScope ? recallFailure.fault : null} /> : null;
           }}

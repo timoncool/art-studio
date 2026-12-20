@@ -8,7 +8,7 @@ use image::{imageops, ImageBuffer, Luma};
 use serde_json::{json, Value};
 
 use super::{
-    area, blend_weights, crop, extent, grow, match_colour, plan_cut, removed, require_rgba, require_size, seamless,
+    area, blend_weights, crop, extent, grow, match_colour, plan_cut, require_rgba, require_size,
     stitch, uncrop, untouched_outside, AreaSettings, Cut, Mask, RegionAttempt, RegionError, RegionOperation, RegionRun,
     RegionSpec, Weights,
 };
@@ -88,8 +88,8 @@ pub(crate) fn read_selection(library: &Library, input: String) -> Result<QueuedM
 }
 
 fn supported(
-    deps: &Deps, selection: &Mask, size: (u32, u32), spec: &RegionSpec, has_detector: bool,
-) -> Result<(Resolved, Vec<Step>), RegionError> {
+    deps: &Deps, selection: &Mask, size: (u32, u32), spec: &RegionSpec,
+) -> Result<(Resolved, Step), RegionError> {
     bounded(size)?;
     require_size(selection.size(), size)?;
     selection.bounds().ok_or_else(RegionError::empty_selection)?;
@@ -108,33 +108,41 @@ fn supported(
     match (spec.operation, spec.point) {
         (RegionOperation::Remove, Some((x, y)))
             if x < size.0 && y < size.1 && selection.data()[(y * size.0 + x) as usize] != 0 => {}
-        (RegionOperation::Remove, _) => return Err(RegionError::invalid("remove.point ∈ selection")),
+        (RegionOperation::Remove, Some(_)) => return Err(RegionError::invalid("remove.point ∈ selection")),
         (_, Some(_)) => return Err(RegionError::invalid("point: remove")),
         (_, None) => {}
     }
     let model = models::resolve(&deps.engines, &options.model).ok_or_else(|| CreateError::UnknownModel(options.model.clone()))?;
     let family = &model.family;
-    let caps = &family.caps;
-    let mut ladder = Vec::new();
-    if caps.mask == MaskSupport::Native {
-        ladder.push(Step::NativeMask);
-    }
-    if spec.operation != RegionOperation::Extend && caps.edit_by_words && caps.references >= 1 {
-        ladder.push(Step::MarkedReference);
-    }
-    if ladder.is_empty() && spec.operation != RegionOperation::Extend {
-        if caps.refine {
-            ladder.push(Step::Img2Img);
-        } else if caps.create && caps.references >= 1 {
-            ladder.push(Step::ReferenceOnly);
+    if let Some(side) = spec.settings.target_long_side {
+        // Reject explicit invalid requests before the queue stores an input.
+        let grid = cut_grid(&family.size)?;
+        let max = u64::from(grid.max_side).min(grid.max_pixels / u64::from(grid.min_side)) as u32;
+        let max = max / grid.multiple * grid.multiple;
+        if !(grid.min_side..=max).contains(&side) || !side.is_multiple_of(grid.multiple) {
+            return Err(RegionError::invalid(format!(
+                "area.target_long_side: {}..={max} px, step {}", grid.min_side, grid.multiple
+            )));
         }
     }
-    // A generic LoRA capability does not identify an operation-specific removal or inpaint setup.
-    if ladder.is_empty() || spec.ladder_lora.is_some() {
-        let feature = if spec.ladder_lora.is_some() { "ladder_lora" } else if spec.operation == RegionOperation::Extend { "native mask" } else { "mask / edit_by_words + references / refine / create + references" };
-        return Err(RegionError::new("region_unsupported", format!("{}: {feature}", family.id)));
-    }
-    if matches!(ladder.as_slice(), [Step::Img2Img]) {
+    let caps = &family.caps;
+    // Choose one supported route, never generate extra candidates to grade a user's edit.
+    let step = if spec.ladder_lora.is_some() {
+        return Err(RegionError::new("region_unsupported", format!("{}: ladder_lora", family.id)));
+    } else if caps.mask == MaskSupport::Native {
+        Step::NativeMask
+    } else if spec.operation == RegionOperation::Extend {
+        return Err(RegionError::new("region_unsupported", format!("{}: native mask", family.id)));
+    } else if caps.refine {
+        Step::Img2Img
+    } else if caps.edit_by_words && caps.references >= 1 {
+        Step::MarkedReference
+    } else if caps.create && caps.references >= 1 {
+        Step::ReferenceOnly
+    } else {
+        return Err(RegionError::new("region_unsupported", format!("{}: mask / edit_by_words + references / refine / create + references", family.id)));
+    };
+    if matches!(step, Step::Img2Img) {
         if let Some(max) = caps.max_refine_strength.filter(|max| options.strength > *max) {
             return Err(CreateError::from(EngineError::OutOfRange {
                 field: "source.strength".into(),
@@ -143,10 +151,7 @@ fn supported(
             }).into());
         }
     }
-    if spec.operation == RegionOperation::Remove && !has_detector {
-        return Err(RegionError::new("region_detector_unavailable", spec.operation.name()));
-    }
-    Ok((model, ladder))
+    Ok((model, step))
 }
 
 fn selections(selection: &Mask, each_area: bool) -> Result<Vec<Mask>, RegionError> {
@@ -224,13 +229,7 @@ fn local_weights(selection: &Mask, bounds: Rect, settings: &AreaSettings, streng
     Ok(Weights { size: (width, height), data: rect_data(&weights.data, weights.size.0, (x - left, y - top, width, height)) })
 }
 
-fn plan_areas(
-    source: &Pixels, selection: &Mask, spec: &RegionSpec, model: &Resolved, step: Step, check_cancel: &impl Fn() -> Result<(), RegionError>,
-) -> Result<Vec<PatchArea>, RegionError> {
-    let settings = AreaSettings::from(&spec.settings);
-    let defaults = &model.family.defaults;
-    bounded((defaults.width, defaults.height))?;
-    let size = &model.family.size;
+fn cut_grid(size: &SizeRule) -> Result<SizeRule, RegionError> {
     let multiple = size.multiple.max(1);
     let min_side = size.min_side.max(1).checked_next_multiple_of(multiple)
         .ok_or_else(|| RegionError::invalid("cut: model size grid exceeds the pixel dimension range"))?;
@@ -242,11 +241,22 @@ fn plan_areas(
             "cut: no usable size on the model grid (min {min_side}, max {max_side}, step {multiple}, pixel limit {max_pixels})"
         )));
     }
-    let native_side = defaults.width.max(defaults.height).max(multiple);
+    Ok(grid)
+}
+
+fn plan_areas(
+    source: &Pixels, selection: &Mask, spec: &RegionSpec, model: &Resolved, step: Step, check_cancel: &impl Fn() -> Result<(), RegionError>,
+) -> Result<Vec<PatchArea>, RegionError> {
+    let settings = AreaSettings::from(&spec.settings);
+    let defaults = &model.family.defaults;
+    bounded((defaults.width, defaults.height))?;
+    let grid = cut_grid(&model.family.size)?;
+    let multiple = grid.multiple;
+    let target_side = spec.settings.target_long_side.unwrap_or_else(|| defaults.width.max(defaults.height).max(multiple));
     selections(selection, spec.settings.each_area)?.into_iter().map(|selection| {
         check_cancel()?;
         let redraw = area(&selection, &settings);
-        let mut cut = plan_cut((source.width, source.height), &redraw, spec.settings.context.into(), native_side, multiple)?;
+        let mut cut = plan_cut((source.width, source.height), &redraw, spec.settings.context.into(), target_side, multiple)?;
         cut.target = grid.nearest(cut.target.0, cut.target.1);
         let bounds = redraw.bounds().ok_or_else(RegionError::empty_selection)?;
         let picked = cropped_mask(&selection, bounds)?;
@@ -480,22 +490,8 @@ impl Sink for RegionProgress<'_> {
     fn preview(&mut self, _: &Pixels) {}
 }
 
-type Detector<'a> = dyn Fn(&Pixels, (u32, u32)) -> Result<Mask, RegionError> + Sync + 'a;
-
 pub(crate) fn run_region(
     deps: &Deps, source: &Pixels, selection: &Mask, spec: &RegionSpec, progress: &ProgressFn,
-) -> Result<RegionRun, RegionError> {
-    let detect = |pixels: &Pixels, point| {
-        let data = deps.vision.point_mask(pixels, point)
-            .map_err(|error| RegionError::new("region_detector_unavailable", error.code))?;
-        Mask::new(pixels.width, pixels.height, data)
-    };
-    let detector = deps.vision.supports_points().then_some(&detect as &Detector<'_>);
-    run_with_detector(deps, source, selection, spec, progress, detector)
-}
-
-fn run_with_detector(
-    deps: &Deps, source: &Pixels, selection: &Mask, spec: &RegionSpec, progress: &ProgressFn, detector: Option<&Detector<'_>>,
 ) -> Result<RegionRun, RegionError> {
     let cancel = CancelFlag::new();
     let told = cancel.clone();
@@ -506,101 +502,64 @@ fn run_with_detector(
     check_cancel()?;
     require_rgba(source)?;
     progress(json!({ "stage": "preparing" }));
-    let (model, ladder) = supported(deps, selection, (source.width, source.height), spec, detector.is_some())?;
-    let patches = plan_areas(source, selection, spec, &model, ladder[0], &check_cancel)?;
+    let (model, step) = supported(deps, selection, (source.width, source.height), spec)?;
+    let patches = plan_areas(source, selection, spec, &model, step, &check_cancel)?;
     let settings = AreaSettings::from(&spec.settings);
     let entire_area = area(selection, &settings);
     let loras: Vec<_> = spec.options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
     let base_seed = spec.options.seed.map_or_else(create::new_seed, |seed| create::seed_of(seed, 0));
     let mut engine_result = None;
     let mut timings = Timings::default();
-    let mut attempts = Vec::new();
-    let mut accepted_image = None;
-    let mut sink = RegionProgress { progress, pass: 0, passes: patches.len() * ladder.len(), step: ladder[0] };
-    for (index, step) in ladder.into_iter().enumerate() {
-        let seed = create::seed_of(base_seed, index as u32);
-        sink.step = step;
-        let mut merged = source.clone();
-        let mut best = vec![0.0; selection.data().len()];
-        for patch in &patches {
-            check_cancel()?;
-            let mut request = region_request(source, patch, spec, &model, step, seed)?;
-            let current = create::prepare_canvas_request(deps, &spec.options.model, &mut request, &loras)?;
-            if current.model.engine != model.model.engine || current.model.set != model.model.set || current.family != model.family {
-                return Err(RegionError::failed(&spec.options.model));
-            }
-            progress(json!({ "stage": "waiting_card", "region_step": step.name() }));
-            deps.engines.plan(&model.model, &request).map_err(CreateError::from)?;
-            let (output, version) = deps.engines.run_phased_with_build(&model.model, &request, &cancel, &mut sink, &|| {
-                progress(json!({ "stage": "starting_engine", "region_step": step.name() }));
-            }).map_err(CreateError::from)?;
-            check_cancel()?;
-            engine_result = Some((version, output.seed, output.settings));
-            timings.load_ms += output.timings.load_ms;
-            timings.steps_ms += output.timings.steps_ms;
-            timings.decode_ms += output.timings.decode_ms;
+    let mut sink = RegionProgress { progress, pass: 0, passes: patches.len(), step };
+    let mut merged = source.clone();
+    let mut best = vec![0.0; selection.data().len()];
+    for patch in &patches {
+        check_cancel()?;
+        let mut request = region_request(source, patch, spec, &model, step, base_seed)?;
+        let current = create::prepare_canvas_request(deps, &spec.options.model, &mut request, &loras)?;
+        if current.model.engine != model.model.engine || current.model.set != model.model.set || current.family != model.family {
+            return Err(RegionError::failed(&spec.options.model));
+        }
+        progress(json!({ "stage": "waiting_card", "region_step": step.name() }));
+        deps.engines.plan(&model.model, &request).map_err(CreateError::from)?;
+        let (output, version) = deps.engines.run_phased_with_build(&model.model, &request, &cancel, &mut sink, &|| {
+            progress(json!({ "stage": "starting_engine", "region_step": step.name() }));
+        }).map_err(CreateError::from)?;
+        check_cancel()?;
+        engine_result = Some((version, output.seed, output.settings));
+        timings.load_ms += output.timings.load_ms;
+        timings.steps_ms += output.timings.steps_ms;
+        timings.decode_ms += output.timings.decode_ms;
 
-            let original = pixels_in_rect(source, patch.bounds);
-            let generated = redraw_pixels(output.image, &patch.cut, patch.bounds)?;
-            let matched = match_patch_colour(&original, generated, &patch.redraw, &patch.picked)?;
-            let stitched = stitch(&original, &matched, &patch.weights)?;
-            merge_patch(&mut merged, &stitched, patch, &mut best);
-            sink.pass += 1;
-        }
-        let mut checks = Vec::new();
-        if let (Some(point), Some(detector)) = (spec.point, detector) {
-            let mut removal = None;
-            for patch in &patches {
-                check_cancel()?;
-                let width = source.width as usize;
-                let covered = patch.selection.data();
-                let point = if covered[point.1 as usize * width + point.0 as usize] != 0 {
-                    point
-                } else {
-                    let index = covered.iter().position(|&pixel| pixel != 0).ok_or_else(RegionError::empty_selection)?;
-                    ((index % width) as u32, (index / width) as u32)
-                };
-                let measured = removed(&patch.selection, &detector(&merged, point)?)?;
-                if removal.as_ref().is_none_or(|worst: &super::CheckResult| measured.value > worst.value) {
-                    removal = Some(measured);
-                }
-            }
-            checks.push(removal.ok_or_else(RegionError::empty_selection)?);
-        }
-        checks.push(seamless(&merged, &entire_area)?);
-        checks.push(untouched_outside(source, &merged, &entire_area)?);
-        let passed = checks.iter().all(|check| check.passed);
-        attempts.push(RegionAttempt { step: step.name(), checks });
-        if passed {
-            accepted_image = Some(merged);
-            break;
-        }
+        let original = pixels_in_rect(source, patch.bounds);
+        let generated = redraw_pixels(output.image, &patch.cut, patch.bounds)?;
+        let matched = match_patch_colour(&original, generated, &patch.redraw, &patch.picked)?;
+        let stitched = stitch(&original, &matched, &patch.weights)?;
+        merge_patch(&mut merged, &stitched, patch, &mut best);
+        sink.pass += 1;
     }
     check_cancel()?;
-    let accepted = accepted_image.is_some();
+    // Only enforce the mask contract. High-contrast edges and the subject are artistic choices.
+    let outside = untouched_outside(source, &merged, &entire_area)?;
+    if !outside.passed {
+        return Err(RegionError::failed("region outside mask"));
+    }
+    let attempts = vec![RegionAttempt { step: step.name(), checks: vec![outside] }];
     let mut options = spec.options.clone();
     options.seed = Some(base_seed);
     options.steps = Some(options.steps.unwrap_or(model.family.defaults.steps));
-    let mut recipe = json!({
+    let recipe = json!({
         "kind": "region_edit",
         "model": options.model, "prompt": options.prompt, "negative": options.negative,
         "operation": spec.operation, "options": options, "area": spec.settings, "point": spec.point,
         "ladder_lora": spec.ladder_lora, "attempts": attempts,
     });
-    if !accepted {
-        let last = attempts.last().ok_or_else(|| RegionError::failed("attempts"))?;
-        let check = last.checks.iter().find(|check| !check.passed).ok_or_else(|| RegionError::failed("checks"))?;
-        let detail = format!("{} / {}", last.step, check.name);
-        progress(json!({ "stage": "saving", "pct": 100, "msg": t!("region-to-check", detail = detail) }));
-        recipe["review"] = json!({ "step": last.step, "check": check.name, "value": check.value, "limit": check.limit });
-    }
     let (engine_version, seed, settings) = engine_result.ok_or_else(|| RegionError::failed("engine result"))?;
     let origin = Origin {
         engine: model.model.engine, engine_version, model: spec.options.model.clone(), family: model.family.id,
         place: match model.place { Place::Local => "local", Place::Cloud => "cloud" }.into(), seed, settings,
     };
-    let image = accepted_image.unwrap_or_else(|| source.clone());
-    Ok(RegionRun { image, accepted, attempts, recipe, origin, timings })
+    Ok(RegionRun { image: merged, attempts, recipe, origin, timings })
 }
 
 pub(crate) async fn enqueue_region(
@@ -618,7 +577,7 @@ pub(crate) async fn enqueue_region_request(
     let (path, size, selection, spec, input, source_input) = tokio::task::spawn_blocking(crate::app::carry(move || {
         let path = preflight.library.image(&work_id)?;
         let size = file_size(&path)?;
-        supported(&preflight, &selection, size, &spec, preflight.vision.supports_points())?;
+        supported(&preflight, &selection, size, &spec)?;
         let path = if let Some(input) = &source_input {
             let composite = preflight.library.input(input)?;
             require_size(file_size(&composite)?, size)?;
@@ -677,9 +636,7 @@ fn publish(
     library: &Library, source_work: String, project: Option<String>, spec: RegionSpec,
     mut run: RegionRun, feed_task: Option<String>, progress: &ProgressFn,
 ) -> Result<Value, RegionError> {
-    if run.accepted {
-        progress(json!({ "stage": "saving", "pct": 100 }));
-    }
+    progress(json!({ "stage": "saving", "pct": 100 }));
     if jobs::current().is_some_and(|job| job.is_cancelled()) {
         return Err(CreateError::from(EngineError::Cancelled).into());
     }
@@ -688,9 +645,9 @@ fn publish(
     let work = library.add(NewWork {
         image: run.image, shared_text: prompt.clone(), recipe: run.recipe, prompt, operation: spec.operation.name().into(),
         origin: run.origin, timings: run.timings, parent: Some(Parent { work: source_work, relation: "region_edit".into() }),
-        task: feed_task, project, purpose: (!run.accepted).then(|| REVIEW_PURPOSE.into()),
+        task: feed_task, project, purpose: None,
     })?;
-    let status = if run.accepted { "accepted" } else { "to_check" };
+    let status = "accepted";
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": work.task, "purpose": work.purpose }));
     let mut result = json!({ "work": work.id, "work_id": work.id, "status": status, "attempts": run.attempts });
     if work.task.is_some() {

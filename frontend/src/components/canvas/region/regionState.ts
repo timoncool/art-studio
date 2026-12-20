@@ -17,6 +17,36 @@ export const DEFAULT_AREA: Readonly<Area> = { expansion: 4, blend: 25, softness:
 export const MAX_BAND = 256;
 export const MAX_FRAME_SIDE = 8192;
 export const MAX_FRAME_PIXELS = 16 * 1024 * 1024;
+
+// Keep this grid aligned with plan_areas in region/pipeline.rs. The patch
+// aspect is only known on the server, which can reduce oversized requests.
+function patchGrid(size: SizeRule) {
+  const step = Math.max(1, size.multiple);
+  const min = Math.ceil(Math.max(1, size.min_side) / step) * step;
+  const pixels = Math.min(MAX_FRAME_PIXELS, size.max_pixels || MAX_FRAME_PIXELS);
+  const max = Math.floor(Math.min(size.max_side, MAX_FRAME_SIDE, pixels / min) / step) * step;
+  return { step, min, max };
+}
+
+export function areaForModel(area: Area, model: ModelCard): Area {
+  const side = area.target_long_side;
+  if (side === undefined) return area;
+  const { step, min, max } = patchGrid(model.size);
+  if (Number.isInteger(side) && side >= min && side <= max && side % step === 0) return area;
+  const next = { ...area };
+  delete next.target_long_side;
+  return next;
+}
+
+export function patchSizes(model: ModelCard, current?: number) {
+  const { step, min, max } = patchGrid(model.size);
+  const native = Math.max(model.defaults.width, model.defaults.height, step);
+  const common = [min, 512, 768, 1024, 1280, 1536, 2048, 3072, 4096, max, native];
+  if (current !== undefined) common.push(current);
+  const sides = common.map(n => Math.round(n / step) * step).filter(n => n >= min && n <= max);
+  return { native, sides: [...new Set(sides)].sort((a, b) => a - b) };
+}
+
 export const band = (area: Area) => area.expansion + Math.max(area.blend, 3 * area.softness + 8);
 export const fullBounds = (size: Size): Bounds => ({ x: 0, y: 0, width: size.width, height: size.height });
 const sameSize = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
@@ -57,11 +87,20 @@ export function moveFrameEdge(
   const fixed = total - margins[side];
   const cross = horizontal ? frame.height : frame.width;
   const step = Math.max(1, grid?.multiple ?? 1);
+  // A margin of zero is always reachable, including on an off-grid source.
+  // Model alignment is a submission constraint, never a reason to crop the original.
+  if ("drag" in motion && motion.drag === 0) return margins;
+  if ("drag" in motion && motion.drag <= -margins[side]) {
+    return { ...margins, [side]: 0 };
+  }
   const min = Math.ceil(Math.max(fixed, grid?.min_side ?? 1) / step);
   const max = Math.floor(Math.min(MAX_FRAME_SIDE, grid?.max_side ?? MAX_FRAME_SIDE,
     Math.min(MAX_FRAME_PIXELS, grid?.max_pixels ?? MAX_FRAME_PIXELS) / cross) / step);
-  if (min > max) return margins;
   const position = total / step;
+  if ("nudge" in motion && motion.nudge < 0 && (min > max || Math.ceil(position) <= min)) {
+    return { ...margins, [side]: 0 };
+  }
+  if (min > max) return margins;
   const next = "drag" in motion ? Math.round((total + motion.drag) / step) :
     motion.nudge > 0 ? Math.floor(position) + 1 : Math.ceil(position) - 1;
   return { ...margins, [side]: Math.min(max, Math.max(min, next)) * step - fixed };
@@ -113,16 +152,49 @@ export function resizeFor(size: Size, frame: Bounds): ExtendRun["resize"] {
   return { width: frame.width, height: frame.height, offsetX: extend.left, offsetY: extend.top };
 }
 
-export type Reason = "chooseModel" | "modelUnavailable" | "unsupported" | "frameInvalid" | "noRemoval" | "needPrompt" | "sourceMissing" | "areaLimit" | "needSelection";
+export type Reason = "chooseModel" | "modelUnavailable" | "unsupported" | "frameInvalid" | "needPrompt" | "sourceMissing" | "areaLimit" | "needSelection";
 export function regionMethod(caps: ModelCard["caps"]) {
   if (caps.mask === "native") return "native_mask";
-  if (caps.edit_by_words && caps.references >= 1) return "marked_reference";
   if (caps.refine) return "img2img";
+  if (caps.edit_by_words && caps.references >= 1) return "marked_reference";
   if (caps.create && caps.references >= 1) return "reference_only";
   return null;
 }
 
-export function operationReason(operation: Operation, model: ModelCard | undefined, prompt: string, outside: boolean, frame: Bounds | null, points = false): Reason | null {
+export function inpaintReady(card: ModelCard) {
+  if (card.place !== "local" || card.unavailable ||
+    card.model_parts?.missing.some(part => part.requirement !== "optional" || part.reason === "saved_choice_unavailable")) return false;
+  const method = regionMethod(card.caps);
+  return !!method && !(method === "img2img" && (card.caps.max_refine_strength ?? 1) <= 0)
+    && !(card.caps.required_reference && method === "native_mask")
+    && !(card.caps.required_mask && method !== "native_mask");
+}
+
+/** Resolve once before submission. Never try another model in response to a failed job. */
+export function inpaintChoice(cards: ModelCard[], selected: string | null, manual = "") {
+  if (manual) return cards.find(card => card.id === manual && card.place === "local");
+  const ready = cards.filter(inpaintReady);
+  const current = ready.find(card => card.id === selected);
+  if (current?.inpaint === "dedicated") return current;
+  const dedicated = ready.filter(card => card.inpaint === "dedicated");
+  return dedicated.find(card => card.family === "fibo2-edit-turbo")
+    ?? dedicated.find(card => card.family === "fibo2-dev")
+    ?? dedicated[0] ?? current ?? ready.find(card => card.inpaint === "latent") ?? ready[0];
+}
+
+// Only the reference routes use a verb-specific instruction. Native masks
+// and img2img pass the same local prompt, except for background removal.
+export function usesLocalPrompt(model?: ModelCard) {
+  const method = model && regionMethod(model.caps);
+  return method === "native_mask" || method === "img2img";
+}
+
+export function effectiveOperation(requested: Operation, model: ModelCard | undefined, words: string): Operation {
+  if (requested === "remove" || requested === "extend" || !usesLocalPrompt(model)) return requested;
+  return words.trim() ? "edit" : "fill";
+}
+
+export function operationReason(operation: Operation, model: ModelCard | undefined, prompt: string, outside: boolean, frame: Bounds | null): Reason | null {
   if (!model) return "chooseModel";
   if (model.unavailable) return "modelUnavailable";
   const native = model.caps.mask === "native";
@@ -130,8 +202,7 @@ export function operationReason(operation: Operation, model: ModelCard | undefin
     if (!native || operation !== "extend") return "unsupported";
     return frame && frameFits(frame, model) ? null : "frameInvalid";
   }
-  if (operation === "extend" || !regionMethod(model.caps)) return "unsupported";
-  if (operation === "remove" && !points) return "noRemoval";
+  if (operation === "extend" || !inpaintReady(model)) return "unsupported";
   if (["add", "replace", "edit"].includes(operation) && !prompt.trim()) return "needPrompt";
   return null;
 }
@@ -185,11 +256,12 @@ export function summarizeMask(mask: Uint8Array, size: Size): { bounds: Bounds; a
   return areas ? { bounds: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, areas } : null;
 }
 
-export function regionBarPosition(view: Size, bar: Size, offset: Point) {
+export function regionBarPosition(view: Size, bar: Size, offset: Point, anchor?: Bounds) {
   const maxX = Math.max(0, view.width - bar.width);
   const maxY = Math.max(0, view.height - bar.height);
-  const originX = maxX / 2;
-  const originY = Math.max(0, maxY - 12);
+  // The canvas is the starting position only. Dragging is limited by the window.
+  const originX = anchor ? Math.max(0, Math.min(maxX, anchor.x + (anchor.width - bar.width) / 2)) : maxX / 2;
+  const originY = Math.max(0, Math.min(maxY, (anchor ? anchor.y + anchor.height - bar.height : maxY) - 12));
   const left = Math.max(0, Math.min(originX + offset.x, maxX));
   const top = Math.max(0, Math.min(originY + offset.y, maxY));
   return { left, top, offset: { x: left - originX, y: top - originY } };
@@ -509,7 +581,7 @@ export async function captureRegionSource(host: Host, signal: AbortSignal, allow
 }
 
 export async function prepareRun(
-  host: Host, operation: Operation, options: RegionRun["options"], area: Area,
+  host: Host, operation: Operation, options: RegionRun["options"] & { extendContext?: number }, area: Area,
   frame: Bounds | null, useWholeImage: boolean, signal: AbortSignal, readLayerMask?: () => Promise<Uint8Array>,
 ): Promise<Run> {
   signal.throwIfAborted();
@@ -520,9 +592,14 @@ export async function prepareRun(
     const resize = resizeFor(size, frame);
     const source = host.captureComposite ? await captureRegionSource(host, signal, true)
       : { source_work: await verifySource(host, signal) };
+    const extend = frameSides(size, frame);
+    const context = options.extendContext !== undefined && Object.values(extend).filter(v => v > 0).length === 1
+      ? { extend_context: options.extendContext } : {};
+    const { model, prompt, steps, seed, guidance, sampler, scheduler, raw } = options;
     return {
       kind: "extend", ...source, pid: doc.pid, size, bounds: frame, resize,
-      recipe: { model: options.model, operation: "extend", prompt: options.prompt, source: { work: source.source_work }, extend: frameSides(size, frame) },
+      recipe: { model, operation: "extend", prompt, steps, seed, guidance, sampler, scheduler, raw,
+        source: { work: source.source_work }, extend, ...context },
     };
   }
   if (band(area) > MAX_BAND || size.width > MAX_FRAME_SIDE || size.height > MAX_FRAME_SIDE || size.width * size.height > MAX_FRAME_PIXELS) {
@@ -564,8 +641,23 @@ export async function prepareRun(
   };
 }
 
+type Sampling = { steps?: number; guidance?: number; seed?: number };
+
+/** Use the same snapshot for the local and main launchers. Never pass a previous model's overrides. */
+export function regionSampling(model: ModelCard, draft: Draft): Sampling {
+  const overrides = draft.sampling;
+  if (overrides?.model !== model.id) return {};
+  const { steps, guidance, seed } = overrides;
+  return {
+    ...(steps !== undefined && { steps }),
+    ...(model.defaults.guidance != null && guidance !== undefined && { guidance }),
+    ...(seed !== undefined && { seed }),
+  };
+}
+
 export type Draft = {
-  area: Area; words: string; operation: Operation | null; model: string; strength: number;
+  sampling?: Sampling & { model: string };
+  area: Area; words: string; operation: Operation | null; model: string; frameModel?: string; strength: number;
   collapsed: boolean; offset: Point;
 };
 export type Staged = {
@@ -576,6 +668,7 @@ export type Staged = {
 };
 type Pending = { run: RepeatableRun; ticket: Ticket; remaining: string[]; sourceStamp?: CompositeStamp };
 type DocState = {
+  cards?: ModelCard[];
   draft: Draft; staged: Staged[]; waiting: Pending | null; progress: Progress | null; preparing: boolean;
   error: unknown; last: RepeatableRun | null; cancelled: boolean; stopping: boolean;
   discarding: Record<string, () => boolean>; requireSelection: boolean;

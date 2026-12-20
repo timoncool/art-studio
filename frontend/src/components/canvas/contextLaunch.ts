@@ -3,7 +3,7 @@ import { art, type ModelCard, type Size } from "../../lib/art";
 import { useCanvas, type CanvasTab } from "./canvasStore";
 import type { CanvasBounds, CanvasSelection } from "./canvasTypes";
 import { coverage, outcome, pixels, regionApi, type Host, type RegionOptions } from "./region/regionApi";
-import { DEFAULT_AREA, frameSides, MAX_FRAME_PIXELS, MAX_FRAME_SIDE, operationReason, prepareRun, rememberRun, useRegion, type Reason } from "./region/regionState";
+import { areaForModel, regionSampling, DEFAULT_AREA, frameSides, MAX_FRAME_PIXELS, MAX_FRAME_SIDE, operationReason, prepareRun, regionMethod, rememberRun, useRegion, type Reason } from "./region/regionState";
 
 type ContextFrame = CanvasBounds & { empty?: boolean };
 type Inputs = {
@@ -51,7 +51,7 @@ export function contextOperation({ source, frame, mask, model, prompt = "" }: In
   const caps = model?.caps;
   const needsReference = caps?.required_reference && (kind === "extend" || caps.mask === "native");
   const needsMask = caps?.required_mask && caps.mask !== "native";
-  const noStrength = kind === "refine" && (caps?.max_refine_strength ?? 1) <= 0;
+  const noStrength = kind !== "extend" && caps && regionMethod(caps) === "img2img" && (caps.max_refine_strength ?? 1) <= 0;
   return { kind, reason: needsReference || needsMask || noStrength ? unsupported : null };
 }
 
@@ -73,11 +73,15 @@ export function isCurrentContext(tab: CanvasTab) {
     && !active.previews.size && !active.busy && !active.transitioning && !active.painting && !active.pendingStroke;
 }
 
-export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, options: RegionOptions, controller: AbortController, onAccepted?: () => void, first = false) {
+export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, options: RegionOptions & { extendContext?: number }, controller: AbortController, onAccepted?: () => void, first = false) {
   const decision = canvasContext(tab, model, options.prompt);
   const { signal } = controller;
   if (decision.kind === "create" || decision.reason || options.model !== model.id) throw new ApiError("result_invalid", "");
   const { doc, selection, key, incarnation, generation } = tab;
+  const regionKey = JSON.stringify([doc.pid, doc.id, doc.sourceWork]);
+  const draft = useRegion.getState().documents[regionKey]?.draft;
+  const area = areaForModel(draft?.area ?? DEFAULT_AREA, model);
+  const patch = selection && draft && decision.kind !== "extend" ? draft : null;
   const stale = () => new ApiError("canvas_stale_action", "");
   const check = () => {
     signal.throwIfAborted();
@@ -112,13 +116,15 @@ export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, opti
       },
     };
     // The run only needs the document and its pixels; the composer has no canvas viewport.
-    const run = await prepareRun(host as Host, decision.kind, options, DEFAULT_AREA,
+    const limit = decision.kind !== "extend" && regionMethod(model.caps) === "img2img" ? model.caps.max_refine_strength ?? 1 : 1;
+    const run = await prepareRun(host as Host, decision.kind, {
+      ...options, ...(patch && regionSampling(model, patch)), strength: Math.min(patch?.strength ?? options.strength, limit),
+    }, area,
       decision.kind === "extend" ? doc.frame : null, false, signal, mask ? async () => mask : undefined);
     check();
     const ticket = await regionApi.launch({ ...run, first }, signal);
     if (!ticket.jobs.length) throw new ApiError("result_invalid", "");
     onAccepted?.();
-    const regionKey = JSON.stringify([doc.pid, doc.id, doc.sourceWork]);
     try {
       for (const job of ticket.jobs) {
         check();

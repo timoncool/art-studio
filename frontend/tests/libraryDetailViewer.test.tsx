@@ -1,3 +1,4 @@
+import { mockPageBoundaries } from "./mockPageBoundaries";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
@@ -7,6 +8,7 @@ import { formRecipe, useCreate, type UnitView } from "../src/components/create/c
 import { useStyle } from "../src/components/create/sections/style/store";
 import { useProjects } from "../src/components/projects/projectStore";
 import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
+import { useFeed } from "../src/components/create/feedStore";
 import { useFeedSearch } from "../src/components/create/search/feedSearch";
 import { rememberedWork } from "../src/components/create/workspaceSelection";
 import LibraryScreen from "../src/components/library/LibraryScreen";
@@ -59,7 +61,7 @@ function page(works: IndexedWork[]) {
   return { works: ordered, next: null, facets: { total: works.length, model: [], operation: [], project: [], favorite: [], disliked: [] } };
 }
 
-async function mount(narrow: boolean, parent?: Work["parent"], works = [a, b, c]) {
+async function mount(narrow: boolean, parent?: Work["parent"], works = [a, b, c], source?: Work["recipe"]["source"]) {
   vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
     media, matches: narrow && media === "(max-width: 1099px)", onchange: null,
     addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
@@ -71,7 +73,7 @@ async function mount(narrow: boolean, parent?: Work["parent"], works = [a, b, c]
     if (!item) throw new Error(`Unexpected work read: ${id}`);
     return {
       ...item, parent: id === b.id ? parent : undefined, file: `${id}.png`, task: item.task ?? undefined, project: undefined,
-      recipe: { model: item.model },
+      recipe: { model: item.model, source },
       origin: { engine: "test", engine_version: "", model: item.model, family: "", place: "", seed: item.seed, settings: {} },
       timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
     };
@@ -217,12 +219,12 @@ it("shows a work picked across all projects on the Create stage only, without le
 });
 
 async function choose(id: string) {
-  const picker = viewer()?.querySelector<HTMLSelectElement>(".lx-cmp-pick select");
+  const picker = viewer()?.querySelector<HTMLButtonElement>(".lx-pair-trigger");
   expect(picker).toBeTruthy();
-  await act(async () => {
-    picker!.value = id;
-    picker!.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await click(picker);
+  const buttons = viewer()?.querySelectorAll<HTMLButtonElement>(".lx-pair-grid button");
+  await click(Array.from(buttons ?? []).find(one => one.value === id));
+  expect(picker?.value).toBe(id);
 }
 
 function facts(label: string) {
@@ -272,13 +274,45 @@ const again = () => Array.from(panel()!.querySelectorAll("button")).find((button
 const recallAlert = () => panel()?.querySelector(".pf-fault[role='alert']");
 
 describe("Create a version from the Library", () => {
+  it("opens the viewed frame with its actual seed, settings and quant difference, without submitting or refining", async () => {
+    const card = { ...savedModel, model_parts: { quant: "Q8_0", missing: [] } };
+    useCreate.setState({ ...draft, loaded: true, models: [otherModel, card], mode: "refine", loop: true });
+    const launch = vi.spyOn(art, "create").mockRejectedValue(new Error("unexpected submission"));
+    const { read, list } = await mount(false, undefined, [a, { ...b, task: "series" }, c]);
+    const original = await read.mock.results[0].value;
+    read.mockResolvedValueOnce({ ...original, ...savedSize,
+      recipe: { ...savedRecipe, negative: "haze", seed_mode: "random" },
+      origin: { ...original.origin, seed: 0, settings: { quant: "Q6_K" } },
+    });
+    list.mockResolvedValueOnce(page([{ ...b, task: "series" }, { ...a, task: "series" }]));
+    expect(panel()!.textContent).not.toContain(en.studioTools.discuss);
+    await click(Array.from(panel()!.querySelectorAll("button")).find(button => button.textContent === en.viewer.steps.restore));
+    const state = useCreate.getState();
+    expect(useStore.getState().section).toBe("create");
+    expect(viewer()).toBeNull();
+    expect(state).toMatchObject({ modelId: card.id, activeTask: "series", activeUnit: 1, canvasPinned: true,
+      seed: "0", seedMode: "locked", mode: null, start: null, gallerySource: null, loop: false });
+    expect(state.tasks.find(task => task.id === "series")!.units.map(unit => unit.work)).toEqual([a.id, b.id]);
+    expect(formRecipe(state, card)).toMatchObject({ ...savedRecipe, seed: 0, negative: "haze" });
+    expect(useFeed.getState().notice?.words).toEqual({ key: "viewer.steps.quantChanged", values: { current: "Q8_0", prior: "Q6_K" } });
+    useFeed.setState({ notice: null });
+    expect(launch).not.toHaveBeenCalled();
+  });
+
   it.each([
     { record: "outside the feed", inFeed: false, loaded: true, recipe: savedRecipe },
     { record: "in a loaded batch", inFeed: true, loaded: true, recipe: savedRecipe },
     { record: "without recipe dimensions", inFeed: false, loaded: false, recipe: legacyRecipe },
     { record: "with only one recipe dimension", inFeed: false, loaded: true, recipe: { ...legacyRecipe, width: 1024 } },
   ])("restores the selected work $record", async ({ inFeed, loaded, recipe }) => {
-    if (!loaded) vi.spyOn(art, "models").mockResolvedValue([otherModel, savedModel]);
+    if (!loaded) {
+      vi.spyOn(art, "models").mockResolvedValue([otherModel, savedModel]);
+      // Cold recall reads the same route policy as Create. Keep unrelated reads pending.
+      const pending = globalThis.fetch;
+      vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => String(url).endsWith("/cloud/policy")
+        ? Promise.resolve(Response.json({ mode: "local", stages: { create: "local", edit: "local", upscale: "local" } }))
+        : pending(url, init));
+    }
     useCreate.setState(loaded ? { ...draft, loaded, models: [otherModel, savedModel] } : draft);
     if (inFeed) {
       useCreate.setState({
@@ -493,7 +527,7 @@ it("deduplicates a deferred details retry for the current frame", async () => {
   expect(Array.from(panel()!.querySelectorAll('[role="status"]'))
     .filter((status) => status.textContent === en.viewer.info.loading)).toHaveLength(1);
   expect(viewer()?.querySelector(".lx-area img")).toBe(image);
-  expect(viewer()?.querySelector<HTMLSelectElement>(".lx-cmp-pick select")?.value).toBe(c.id);
+  expect(viewer()?.querySelector<HTMLButtonElement>(".lx-pair-trigger")?.value).toBe(c.id);
   expect(panel()?.textContent).toContain(b.prompt);
   expect(facts(labels.this)).toEqual(expected(b));
   expect(facts(labels.other)).toEqual(expected(c));
@@ -601,7 +635,7 @@ describe("Library Lightbox comparison facts", () => {
     const parent = { work: "unlisted-source", relation: "refine" };
     const { read } = await mount(false, parent);
     await click(control(labels.toggle));
-    expect(viewer()?.querySelector<HTMLSelectElement>(".lx-cmp-pick select")?.value).toBe(parent.work);
+    expect(viewer()?.querySelector<HTMLButtonElement>(".lx-pair-trigger")?.value).toBe(parent.work);
     expect(facts(labels.this)).toBeUndefined();
     expect(facts(labels.other)).toBeUndefined();
     expect(read.mock.calls).toEqual([[b.id]]);
@@ -615,7 +649,7 @@ describe("Library Lightbox comparison facts", () => {
     expect(read.mock.calls).toEqual([[b.id]]);
     await choose(a.id);
     await click(control(labels.close));
-    expect(viewer()?.querySelector(".lx-cmp-pick select")).toBeNull();
+    expect(viewer()?.querySelector(".lx-pair-trigger")).toBeNull();
     expect(facts(labels.this)).toBeUndefined();
     expect(facts(labels.other)).toBeUndefined();
     expect(read.mock.calls).toEqual([[b.id]]);
@@ -623,9 +657,82 @@ describe("Library Lightbox comparison facts", () => {
     expect(facts(labels.other)).toEqual(expected(a));
     await click(control(en.viewer.parameters));
     await act(async () => useLibraryTrash.getState().remove([a.id]));
-    expect(viewer()?.querySelector<HTMLSelectElement>(".lx-cmp-pick select")?.value).toBe(parent.work);
+    expect(viewer()?.querySelector<HTMLButtonElement>(".lx-pair-trigger")?.value).toBe(parent.work);
     await click(control(en.viewer.parameters));
     expect(facts(labels.other)).toBeUndefined();
     expect(read.mock.calls).toEqual([[b.id]]);
   });
+});
+
+it("compares a singleton against paged library results without replacing the current work or its strip", async () => {
+  const latest = mockPageBoundaries();
+  const { list, read } = await mount(false, undefined, [b]);
+  list.mockClear().mockResolvedValueOnce({ ...page([b, { ...c, disliked: true }]), next: 11 })
+    .mockResolvedValueOnce(page([a]));
+  await click(control(labels.toggle));
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ disliked: false }));
+  expect(viewer()?.querySelector(".lx-archive-tile")).toBeNull();
+  expect(viewer()?.querySelector(".lx-archive-results button")).toBeNull();
+  const boundary = latest();
+  expect(boundary.root).toBe(viewer()?.querySelector(".lx-archive-results"));
+  await act(async () => { boundary.notify(); boundary.notify(); });
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ before: 11 }));
+  await click(viewer()?.querySelector<HTMLButtonElement>(".lx-archive-tile"));
+  expect(viewer()?.querySelector(".lx-archive")).toBeNull();
+  expect(viewer()?.querySelector(".lx-strip")).toBeNull();
+  expect(facts(labels.this)).toEqual(expected(b));
+  expect(facts(labels.other)).toEqual(expected(a));
+  expect(read.mock.calls).toEqual([[b.id]]);
+});
+
+it("uses the uploaded source for img2img and retains the generated parent and explicit library picker", async () => {
+  const { list } = await mount(false, { work: a.id, relation: "refine" }, [b], { input: "before" });
+  list.mockClear();
+  vi.stubGlobal("Image", class {
+    naturalWidth = 512;
+    naturalHeight = 512;
+    onload?: () => void;
+    set src(_url: string) { queueMicrotask(() => this.onload?.()); }
+  });
+  await click(control(labels.toggle));
+  expect(list).not.toHaveBeenCalled();
+  const picker = viewer()?.querySelector<HTMLButtonElement>(".lx-pair-trigger");
+  expect(picker?.value).toBe("input:before");
+  expect(viewer()?.querySelector(".lx-cmp-frame img:last-of-type")?.getAttribute("src")).toBe(art.inputUrl("before"));
+  await choose(a.id);
+  expect(picker?.value).toBe(a.id);
+  await click(control(labels.archive));
+  expect(viewer()?.querySelector(".lx-archive input")).toBeTruthy();
+  expect(list).toHaveBeenCalledTimes(1);
+});
+
+it("keeps comparison previews project-scoped, hides pending trash and conceals mature prompts", async () => {
+  const previous = currentProjectId();
+  const key = "art-studio:galleryPreferences";
+  const old = localStorage.getItem(key);
+  const trash = useLibraryTrash.getState();
+  try {
+    setCurrentProjectId("home");
+    localStorage.setItem(key, JSON.stringify({ size: 192, aspect: "square", blurMature: true }));
+    const { list } = await mount(false, undefined, [{ ...b, project: "home" }]);
+    await act(async () => useLibraryTrash.setState({ hidden: ["pending"] }));
+    list.mockClear().mockResolvedValueOnce(page([
+      { ...a, project: "other" }, { ...a, id: "pending", project: "home" },
+      { ...c, detector_level: 2, project: "home" },
+    ]));
+    await click(control(labels.toggle));
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ project: "home" }));
+    const tiles = viewer()?.querySelectorAll(".lx-archive-tile");
+    expect(tiles).toHaveLength(1);
+    expect(tiles?.[0].querySelector("img[data-blurred]")?.getAttribute("src")).toBe(art.thumbUrl(c.id, 192));
+    expect(tiles?.[0].getAttribute("title")).not.toContain(c.prompt);
+  } finally {
+    await act(async () => root?.unmount());
+    root = undefined;
+    setCurrentProjectId(previous);
+    useLibraryTrash.setState(trash, true);
+    if (old === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, old);
+  }
 });

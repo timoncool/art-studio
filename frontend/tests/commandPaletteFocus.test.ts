@@ -233,6 +233,20 @@ describe("command palette focus", () => {
     expect(document.activeElement).toBe(prompt);
   });
 
+  it.each(["library", "detectors"] as const)("opens the independent %s page from search", async section => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ enabled: false, choices: {}, selection: {} })));
+    toggle(prompt);
+    selectCommand(`${en.prefs.title}: ${en.prefs.sections[section]}`);
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector("h3")?.textContent).toBe(en.prefs.sections[section]);
+    expect(dialog.querySelector("nav [aria-current=page]")?.textContent).toBe(en.prefs.sections[section]);
+    expect(dialog.textContent?.includes(en.detector.title)).toBe(section === "detectors");
+    expect(!!dialog.querySelector('[data-settings-part="gallery"]')).toBe(section === "library");
+    press(document.activeElement!, "Escape");
+    expect(document.activeElement).toBe(prompt);
+  });
+
   it("restores the original field when Settings opens directly at a part", async () => {
     toggle(prompt);
     selectCommand("Open compatibility part");

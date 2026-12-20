@@ -36,7 +36,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     return () => window.clearTimeout(timer);
   }, [state]);
   const copy = () => {
-    navigator.clipboard.writeText(text).then(() => setState("copied")).catch((error: unknown) => {
+    Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => setState("copied")).catch((error: unknown) => {
       console.warn("[lightbox] copy:", error);
       setState("failed");
     });
@@ -327,17 +327,21 @@ export default function Details({ blurMature, item, compared, info, variant, act
         <section className="lx-section">
           <div className="lx-head">
             <span className="lx-label">{t("viewer.prompt")}</span>
-            <CopyButton text={prompt} label={t("agent.copy")} />
+            <CopyButton key={prompt} text={prompt} label={t("queue.copyPrompt")} />
           </div>
           <p className="lx-prompt">{prompt}</p>
         </section>
       )}
       {info.work?.recipe.negative && (
         <section className="lx-section">
-          <span className="lx-label">{t("viewer.negative")}</span>
+          <div className="lx-head">
+            <span className="lx-label">{t("viewer.negative")}</span>
+            <CopyButton key={info.work.recipe.negative} text={info.work.recipe.negative} label={t("agent.copy") + " · " + t("viewer.negative")} />
+          </div>
           <p className="lx-prompt">{info.work.recipe.negative}</p>
         </section>
       )}
+      {item.remote && extra}
       {item.remote && <Facts rows={factRows(item, formatDate).map(nameFact)} />}
       {!item.remote && !info.work && info.error === null && <p className="lx-note" role="status">{t("viewer.info.loading")}</p>}
       {readError !== null && (
@@ -351,7 +355,7 @@ export default function Details({ blurMature, item, compared, info, variant, act
       {!item.remote && <WorkSimilar blurMature={blurMature} id={item.id} />}
       {parent && parent.work !== item.id && <WorkParent parent={parent} />}
       {info.work && <FileSettings key={item.id} id={item.id} />}
-      {extra && <div className="lx-actions">{extra}</div>}
+      {!item.remote && extra && <div className="lx-actions">{extra}</div>}
     </aside>
   );
 }

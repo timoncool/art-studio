@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import PromptVoice from "../voice/PromptVoice";
+import { ArrowDown, ArrowRight, ArrowUp, Ellipsis, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { named } from "../../lib/a11y";
 import type { Operation, TaskDuplicatePatch, ZoneBoundarySettings } from "../../lib/art";
@@ -11,10 +12,14 @@ import { useNow } from "../create/useLaunch";
 import type { TFunction } from "i18next";
 import { loadingSpeed, remaining } from "../create/launch";
 import { band, DEFAULT_AREA, MAX_BAND } from "../canvas/region/regionState";
-import { actionsOf, countsOf, runningLine, rowsOf, secondsLeft, waitingLeft, type Action, type QueueProblem, type QueueRow } from "./queueLogic";
+import { actionsOf, countsOf, picturesOf, runningLine, rowsOf, secondsLeft, waitingLeft, type Action, type QueueProblem, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
 import { livePicture, showOnCanvas } from "./runningCanvas";
 import { duplicateBusy, useQueue, type DuplicateDraft, type LiveProgress } from "./queueStore";
+import { useFeed } from "../create/feedStore";
+import { storedGalleryPreferences } from "../library/galleryPreferences";
+import { ResultDetails, ResultThumb } from "./QueueResults";
+import QueueMenu from "./QueueMenu";
 import "./queue.css";
 
 const ICONS = {
@@ -32,27 +37,6 @@ const LABELS = {
 const ACTION_ICONS = {
   cancel: Square, up: ArrowUp, down: ArrowDown, top: ChevronsUp, remove: X, restore: Undo2, repeat: RotateCcw, duplicate: CopyPlus, open: Eye, editFailure: Pencil, retry: RefreshCw, continue: Play, discard: Trash2,
 } as const;
-
-function StopMenu({ id, label }: { id: string; label: string }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const menu = useId();
-  useEscapeLayer(() => setOpen(false), open, false);
-  return (
-    <span className="qu-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}>
-      <button type="button" className="qu-btn" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menu : undefined} onClick={() => setOpen(!open)}>
-        <Square size={14} />{label}<ChevronDown size={14} />
-      </button>
-      {open && (
-        <span id={menu} role="menu" className="qu-pop">
-          {(["stopAfter", "stopNow"] as const).map((action) => (
-            <button key={action} type="button" role="menuitem" className="qu-item" onClick={() => { setOpen(false); runAction(action, id); }}>{t(LABELS[action])}</button>
-          ))}
-        </span>
-      )}
-    </span>
-  );
-}
 
 function Detail({ row, live, now, left, activeLeft }: { row: QueueRow; live: LiveProgress | null; now: number; left: number | null; activeLeft: number | null }) {
   const { t, i18n } = useTranslation();
@@ -119,12 +103,15 @@ function Units({ row }: { row: QueueRow }) {
 }
 
 type RowProps = {
+  blur: boolean; hidden: ReadonlySet<string>;
   row: QueueRow; waiting: number; live: LiveProgress | null; now: number; left: number | null; selected: boolean; onSelect: () => void;
   duplicateProblem?: QueueProblem | null;
   drag: { from: string | null; start: (id: string) => void; drop: (id: string) => void; end: () => void };
 };
 
-function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProblem, drag }: RowProps) {
+function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProblem, drag, blur, hidden }: RowProps) {
+  const details = useId();
+  const pictures = useMemo(() => picturesOf(row, hidden), [row, hidden]);
   const watchable = useQueue(s => row.state === "running" && s.tasks.some(t => t.id === row.id && livePicture(t)));
   const { t } = useTranslation();
   const dispatch = useQueue(s => s.dispatches.get(row.id));
@@ -133,48 +120,63 @@ function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProbl
   const activeLeft = row.state === "running" && row.stopping !== "now" ? secondsLeft(row, live, now) : null;
   const Icon = activeLeft === null ? ICONS[row.state] : Clock;
   const actions = actionsOf(row, waiting);
+  const available = actions.filter((action) => action !== "stopAfter" && action !== "stopNow");
+  const extras = available.filter(action => action === "duplicate" || action === "remove" || action === "top"
+    || action === "up" || action === "down" || (action === "discard" && available.length > 1));
+  const main = available.filter(action => !extras.some(extra => extra === action));
   const movable = row.state === "waiting";
   const over = (event: DragEvent) => { if (drag.from && drag.from !== row.id && movable) event.preventDefault(); };
   return (
     <li
       className={`qu-row ${row.state}${selected ? " sel" : ""}`} data-row={row.id} data-state={row.state} aria-current={selected ? "true" : undefined}
-      draggable={movable} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", row.id); drag.start(row.id); }}
+      draggable={movable && !open} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", row.id); drag.start(row.id); }}
       onDragOver={over} onDrop={(event) => { event.preventDefault(); drag.drop(row.id); }} onDragEnd={drag.end}
-      onClick={onSelect}
+      onClick={event => {
+        if ((event.target as Element).closest(".qu-extra")) return;
+        onSelect();
+        if (!(event.target as Element).closest("button, a, input, select, textarea, [role=menu]") && event.detail <= 1)
+          setOpen(value => !value);
+      }}
     >
-      <span className="qu-ico" aria-hidden="true">{movable ? <GripVertical size={16} /> : <Icon size={16} className={Icon === Loader2 ? "motion-safe:animate-spin" : undefined} />}</span>
+      {pictures.length > 0 && <ResultThumb key={pictures[0].id} picture={pictures[0]} count={pictures.length} task={row.id} blur={blur} />}
       <span className="qu-main">
         <span className="qu-title" title={row.prompt}>
           <b>{t(`queue.operation.${row.operation as Operation}`)}</b>{row.prompt && <span className="qu-prompt">{row.prompt}</span>}
           {!row.prompt && <span className="qu-prompt">{row.model}</span>}
         </span>
-        <span className="qu-line mono"><Detail row={row} live={live} now={now} left={left} activeLeft={activeLeft} /></span>
+        <span className="qu-line mono">
+          <span className="qu-ico" aria-hidden="true" draggable={movable && open}>
+            {movable ? <GripVertical size={14} /> : <Icon size={14} className={Icon === Loader2 ? "motion-safe:animate-spin" : undefined} />}
+          </span>
+          <span><Detail row={row} live={live} now={now} left={left} activeLeft={activeLeft} /></span>
+        </span>
         <Problem row={row} />
         {duplicateProblem && <span className="qu-problem" id={duplicateNotice} role="status">{t(LABELS.duplicate)}: {problemWords(duplicateProblem, t)}</span>}
-        {open && <Units row={row} />}
+
       </span>
       <span className="qu-acts">
         {watchable && <button type="button" className="qu-btn" onClick={() => showOnCanvas(row.id)}>
           <Eye size={14} aria-hidden="true" />{t("queue.showCanvas")}
         </button>}
-        {row.count > 1 && (
-          <button type="button" className="qu-btn quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <ChevronRight size={14} className={open ? "qu-turn" : undefined} />{t(open ? "queue.hide" : "queue.details")}
-          </button>
-        )}
+        <button type="button" className="qu-btn quiet qu-details" {...named(t(open ? "queue.hide" : "queue.details"))} aria-controls={open ? details : undefined} aria-expanded={open}
+          onClick={() => setOpen(!open)}>
+          <ChevronRight size={14} className={open ? "qu-turn" : undefined} /><span>{t(open ? "queue.hide" : "queue.details")}</span>
+        </button>
         {row.state === "running" && row.stopping !== "now" && (
           row.stopping === "after_current"
             ? <button type="button" className="qu-btn" onClick={() => runAction("stopNow", row.id)}><Square size={14} />{t("queue.action.stopNow")}</button>
-            : <StopMenu id={row.id} label={t("queue.stop")} />
+            : <QueueMenu label={t("queue.stop")} icon={Square} items={[
+              { label: t(LABELS.stopAfter), icon: Clock, run: () => runAction("stopAfter", row.id) },
+              { label: t(LABELS.stopNow), icon: Square, run: () => runAction("stopNow", row.id) },
+            ]} />
         )}
-        {actions.filter((action) => action !== "stopAfter" && action !== "stopNow").map((action) => {
-          const Glyph = ACTION_ICONS[action as keyof typeof ACTION_ICONS];
+        {main.map((action) => {
+          const Glyph = ACTION_ICONS[action];
           const label = t(LABELS[action]);
           const launches = action === "repeat" || action === "retry" || action === "continue";
           const sending = dispatch?.pending && action === dispatch.action;
-          const text = action === "editFailure" || action === "cancel" || action === "continue" || action === "retry" || action === "restore" || action === "discard" || action === "repeat" || action === "duplicate" || action === "open";
           return (
-            <button key={action} type="button" className={`qu-btn${text ? "" : " icon"}`} {...(text ? {} : named(label))}
+            <button key={action} type="button" className="qu-btn" title={label}
               aria-busy={sending || undefined}
               aria-disabled={launches && dispatch?.pending || undefined}
               onKeyDown={event => { if (launches && event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
@@ -184,11 +186,20 @@ function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProbl
                 if (action === "duplicate" || action === "editFailure") event.currentTarget.focus();
                 runAction(action, row.id);
               }}>
-              {sending ? <Loader2 className="motion-safe:animate-spin" size={14} aria-hidden="true" /> : <Glyph size={14} />}{text && label}
+              {sending ? <Loader2 className="motion-safe:animate-spin" size={14} aria-hidden="true" /> : <Glyph size={14} />}{label}
             </button>
           );
         })}
+        {extras.length > 0 && <QueueMenu label={t("queue.moreActions")} icon={Ellipsis} iconOnly
+          describedBy={duplicateProblem ? duplicateNotice : undefined}
+          items={extras.map(action => ({
+            label: t(LABELS[action]), icon: ACTION_ICONS[action], run: () => runAction(action, row.id),
+          }))} />}
       </span>
+      {open && <div className="qu-extra" id={details}>
+        <ResultDetails row={row} pictures={pictures} blur={blur} />
+        {(row.count > 1 || row.units.some(unit => unit.error)) && <Units row={row} />}
+      </div>}
     </li>
   );
 }
@@ -233,6 +244,7 @@ function DuplicateEditor({ id, draft }: { id: string; draft: DuplicateDraft }) {
   const working = busy && (problem === null || operation.kind === "posting" || (operation.kind === "tracking" && operation.phase === "retry"));
   const form = useRef<HTMLFormElement>(null);
   const title = useId();
+  const promptId = useId();
   const limits = useId();
   const notice = useId();
   const [focused, setFocused] = useState(false);
@@ -283,10 +295,14 @@ function DuplicateEditor({ id, draft }: { id: string; draft: DuplicateDraft }) {
               onChange={(event) => useQueue.getState().editDuplicate(id, { ...values, settings: { ...values.settings, [key]: event.currentTarget.valueAsNumber } })} />
           </label>
         )) : (
-          <label className="grid grid-cols-1 gap-1">
-            {t("canvasRegion.prompt")}
-            <textarea className={`${fieldClass} resize-y`} rows={3} readOnly={busy} value={values.prompt} onChange={(event) => useQueue.getState().editDuplicate(id, { ...values, prompt: event.currentTarget.value })} />
-          </label>
+          <div className="grid min-w-0 grid-cols-1 gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor={promptId}>{t("canvasRegion.prompt")}</label>
+              <PromptVoice fieldKey={id} label={t("canvasRegion.prompt")} disabled={busy} value={values.prompt}
+                onChange={(prompt) => useQueue.getState().editDuplicate(id, { ...values, prompt })} />
+            </div>
+            <textarea id={promptId} className={`${fieldClass} resize-y`} rows={3} readOnly={busy} value={values.prompt} onChange={(event) => useQueue.getState().editDuplicate(id, { ...values, prompt: event.currentTarget.value })} />
+          </div>
         )}
         {overBand && <p className="qu-problem" id={limits} role="alert">{t("canvasRegion.reason.areaLimit")}</p>}
         <div className="flex min-w-0 flex-wrap gap-2">
@@ -331,6 +347,9 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
     return () => setStatusKeys(null);
   }, [compact, enterCanvas, setStatusKeys, t]);
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
+  const hiddenIds = useFeed(state => state.hidden);
+  const hidden = useMemo(() => new Set(hiddenIds), [hiddenIds]);
+  const [preferences] = useState(storedGalleryPreferences);
   const counts = countsOf(rows);
   const now = useNow(counts.running > 0);
   const waiting = counts.waiting;
@@ -350,7 +369,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
     },
   };
   useEffect(() => {
-    if (selected && selected !== editorId) list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
+    if (selected && selected !== editorId) list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(selected)}"]`)?.scrollIntoView?.({ block: "nearest" });
   }, [selected, editorId]);
   const keys = (event: ReactKeyboardEvent<HTMLUListElement>) => {
     if (event.target !== event.currentTarget || typingIn(event.target)) return;
@@ -381,19 +400,22 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
           <span>{today === null ? t("queue.todayUnknown") : t("queue.today", { n: today })}</span>
           {paused && <b className="qu-paused">{t("queue.paused")}</b>}
         </span>
-        <span className="qu-grow" />
-        <button type="button" className="qu-btn" onClick={() => void (paused ? useQueue.getState().resume() : useQueue.getState().pause())}>
-          {paused ? <Play size={14} /> : <Pause size={14} />}{t(paused ? "queue.resume" : "queue.pause")}
-        </button>
-        {!compact && (
-          <button type="button" className="qu-btn icon" {...named(t("queue.command.stopAll"))} disabled={!canStopAll} onClick={() => useQueue.getState().ask({ kind: "stopAll" })}>
-            <Square size={14} aria-hidden="true" />
+        <div className="qu-controls">
+          <button type="button" className="qu-btn" onClick={() => void (paused ? useQueue.getState().resume() : useQueue.getState().pause())}>
+            {paused ? <Play size={14} /> : <Pause size={14} />}{t(paused ? "queue.resume" : "queue.pause")}
           </button>
-        )}
-        <button type="button" className="qu-btn" disabled={counts.waiting === 0} onClick={() => void useQueue.getState().save()}><Save size={14} />{t("queue.save")}</button>
-        <button type="button" className="qu-btn" disabled={counts.finished === 0} onClick={() => void useQueue.getState().clearFinished()}><Eraser size={14} />{t("queue.clearFinished")}</button>
-        <button type="button" className="qu-btn" disabled={counts.errors === 0} onClick={() => useQueue.getState().ask({ kind: "clearErrors" })}><CircleX size={14} />{t("queue.clearErrors")}</button>
-        <button type="button" className="qu-btn" disabled={counts.clearable === 0} onClick={() => useQueue.getState().ask({ kind: "clearAll" })}><Trash2 size={14} />{t("queue.clearAll")}</button>
+          {!compact && (
+            <button type="button" className="qu-btn icon" {...named(t("queue.command.stopAll"))} disabled={!canStopAll} onClick={() => useQueue.getState().ask({ kind: "stopAll" })}>
+              <Square size={14} aria-hidden="true" />
+            </button>
+          )}
+          <button type="button" className="qu-btn qu-save" {...named(t("queue.save"))} disabled={counts.waiting === 0} onClick={() => void useQueue.getState().save()}><Save size={14} /><span>{t("queue.save")}</span></button>
+          <QueueMenu label={t("queue.clearMenu")} icon={Eraser} items={[
+            { icon: CircleCheck, label: t("queue.clearFinished"), disabled: !counts.finished, run: () => void useQueue.getState().clearFinished() },
+            { icon: CircleX, label: t("queue.clearErrors"), disabled: !counts.errors, run: () => useQueue.getState().ask({ kind: "clearErrors" }) },
+            { icon: Trash2, label: t("queue.clearAll"), disabled: !counts.clearable, run: () => useQueue.getState().ask({ kind: "clearAll" }) },
+          ]} />
+        </div>
       </header>
       {paused && <p className="qu-note">{t("queue.pausedWhy")}</p>}
       {info && (
@@ -419,7 +441,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
       )}
       <ul ref={list} className="qu-list" tabIndex={rows.length ? 0 : -1} onKeyDown={keys} aria-label={t("queue.title")}>
         {rows.map((row) => (
-          <Row key={row.id} row={row} waiting={waiting} live={live} now={now} left={waitingLeft(row, rows, paces)} selected={row.id === selected}
+          <Row key={row.id} row={row} blur={preferences.blurMature} hidden={hidden} waiting={waiting} live={live} now={now} left={waitingLeft(row, rows, paces)} selected={row.id === selected}
             duplicateProblem={row.id === editorId ? null : duplicateDrafts.get(row.id)?.problem}
             onSelect={() => useQueue.getState().select(row.id)} drag={drag} />
         ))}

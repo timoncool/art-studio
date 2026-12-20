@@ -58,15 +58,15 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 export const HUB_CHANGED = CHANGED;
 export const hubChanged = (): void => { window.dispatchEvent(new Event(CHANGED)); };
 
-/** The statistics box of the first run: what the person did to it, else what is already recorded (ticked only after an answer). */
+/** The statistics box of the first run: use the checked default only when there is no prior choice. */
 export const statsBoxValue = (telemetry: HubState["telemetry"] | undefined, touched: boolean | null): boolean =>
-  touched ?? (telemetry ? telemetry.acknowledged && telemetry.enabled : false);
+  !!telemetry && !telemetry.disabledByEnv && (touched ?? (!telemetry.acknowledged || telemetry.enabled));
 
-/** What leaving the first run records: the box when the person changed it, "off" when nothing was ever answered, nothing otherwise (and nothing until the state is known, nothing while the environment turns statistics off). */
+/** What leaving the first run records: the visible choice when completing setup, nothing otherwise (and nothing until the state is known, nothing while the environment turns statistics off). */
 export const statsToRecord = (telemetry: HubState["telemetry"] | undefined, touched: boolean | null): boolean | null => {
   if (!telemetry || telemetry.disabledByEnv) return null;
   if (touched !== null) return touched;
-  return telemetry.acknowledged ? null : false;
+  return telemetry.acknowledged ? null : true;
 };
 
 export const setTelemetry = (enabled: boolean, acknowledge = false) =>

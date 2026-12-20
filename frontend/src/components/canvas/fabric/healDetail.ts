@@ -1,94 +1,102 @@
+import { ApiError, postCoded } from "../../../lib/api";
+import { canvasError } from "../canvasApi";
+import { drawing, encodePng, pixelContext } from "../canvasPixels";
 import type { CanvasBounds } from "../canvasTypes";
 
-// Compare the unpainted ring, not the object itself. A single donor translation
-// preserves texture and straight lines across the entire stroke.
-export function healDetail(source: Uint8ClampedArray, stride: number, area: CanvasBounds, mask: Uint8ClampedArray) {
-  const { width, height, x, y } = area;
-  const rows = source.length / (4 * stride);
-  const start = y * stride + x;
-  const ring: number[] = [];
-  const covered = (col: number, row: number) => col >= 0 && col < width && row >= 0 && row < height &&
-    mask[(row * width + col) * 4 + 3] !== 0;
-  for (let row = -1; row <= height; row++) {
-    for (let col = -1; col <= width; col++) {
-      if (x + col < 0 || x + col >= stride || y + row < 0 || y + row >= rows || covered(col, row)) continue;
-      if (covered(col - 1, row) || covered(col + 1, row) || covered(col, row - 1) || covered(col, row + 1)) {
-        ring.push(start + row * stride + col);
-      }
-    }
-  }
-  if (!ring.length) return null;
-  let score = Infinity;
-  let donor = 0;
-  const step = Math.ceil(ring.length / 192);
-  const compare = (dx: number, dy: number) => {
-    if (x + dx < 1 || y + dy < 1 || x + dx + width >= stride || y + dy + height >= rows) return;
-    const delta = dy * stride + dx;
-    let error = 0;
-    for (let i = 0; i < ring.length; i += step) {
-      const at = ring[i] * 4;
-      const other = at + delta * 4;
-      if (source[other + 3] !== 255) return;
-      for (let c = 0; c < 3; c++) error += (source[at + c] - source[other + c]) ** 2;
-      if (error >= score) return;
-    }
-    score = error;
-    donor = delta;
+const MAX_SIDE = 2048;
+
+/** Shift the window inward near borders rather than losing context or scaling the brush. */
+export function healWindow(area: CanvasBounds, width: number, height: number): CanvasBounds | null {
+  const span = Math.max(area.width, area.height);
+  if (span > MAX_SIDE || area.width < 1 || area.height < 1 || area.x < 0 || area.y < 0 ||
+      area.x + area.width > width || area.y + area.height > height) return null;
+  const side = Math.min(MAX_SIDE, Math.max(512, span * 2));
+  const w = Math.min(width, side);
+  const h = Math.min(height, side);
+  return {
+    x: Math.max(0, Math.min(width - w, area.x - Math.floor((w - area.width) / 2))),
+    y: Math.max(0, Math.min(height - h, area.y - Math.floor((h - area.height) / 2))),
+    width: w, height: h,
   };
-  for (let gap = 2; gap <= 24 && score !== 0; gap++) {
-    for (let shift = -16; shift <= 16; shift++) {
-      compare(width + gap, shift);
-      compare(-width - gap, shift);
-      compare(shift, height + gap);
-      compare(shift, -height - gap);
-    }
+}
+
+/** The model expects opaque black/white. Keep the antialiased brush alpha for compositing. */
+export function binaryStroke(rgba: Uint8ClampedArray): number {
+  let painted = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const ink = rgba[i + 3] > 0;
+    if (ink) painted++;
+    rgba[i] = rgba[i + 1] = rgba[i + 2] = ink ? 255 : 0;
+    rgba[i + 3] = 255;
   }
-  const result = new Uint8ClampedArray(mask.length);
-  // Interpolate the colour correction between opposite boundaries. On very
-  // small images there may be no complete donor; interpolate the colours directly.
-  const weights = new Float32Array(width * height);
-  const blend = (horizontal: boolean) => {
-    const lines = horizontal ? height : width;
-    const length = horizontal ? width : height;
-    const inc = horizontal ? 1 : stride;
-    const inner = horizontal ? 1 : width;
-    for (let line = 0; line < lines; line++) {
-      const base = start + line * (horizontal ? stride : 1);
-      const out = line * (horizontal ? width : 1);
-      const painted = (pos: number) => mask[(out + pos * inner) * 4 + 3] > 0;
-      for (let pos = 0; pos < length;) {
-        if (!painted(pos)) { pos++; continue; }
-        const first = pos;
-        while (pos < length && painted(pos)) pos++;
-        const left = (base + (first - 1) * inc) * 4;
-        const right = (base + pos * inc) * 4;
-        const before = (horizontal ? x : y) + first > 0 && source[left + 3] === 255;
-        const after = (horizontal ? x + pos < stride : y + pos < rows) && source[right + 3] === 255;
-        if (!before && !after) continue;
-        const a = before ? left : right;
-        const b = after ? right : left;
-        let contrast = 24;
-        for (let c = 0; c < 3; c++) contrast += Math.abs(source[a + c] - source[b + c]);
-        const weight = (before && after ? 1 : 0.1) / ((pos - first) * contrast);
-        for (let k = first; k < pos; k++) {
-          const pixel = out + k * inner;
-          const d = (base + k * inc + donor) * 4;
-          const useDonor = donor !== 0 && source[d + 3] === 255;
-          const t = (k - first + 1) / (pos - first + 1);
-          for (let c = 0; c < 3; c++) {
-            const target = pixel * 4 + c;
-            const original = (1 - t) * source[a + c] + t * source[b + c];
-            const texture = useDonor ? source[d + c] - ((1 - t) * source[a + donor * 4 + c] + t * source[b + donor * 4 + c]) : 0;
-            result[target] = (result[target] * weights[pixel] + (original + texture) * weight) / (weights[pixel] + weight);
-          }
-          result[pixel * 4 + 3] = mask[pixel * 4 + 3];
-          weights[pixel] += weight;
-        }
-      }
-    }
-  };
-  blend(true);
-  blend(false);
-  if (weights.some((weight, i) => !weight && mask[i * 4 + 3])) return null;
-  return result;
+  return painted;
+}
+
+async function rawPng(canvas: HTMLCanvasElement): Promise<string> {
+  const blob = await encodePng(canvas);
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    const prefix = "data:image/png;base64,";
+    reader.onload = () => {
+      const url = reader.result;
+      if (typeof url === "string" && url.startsWith(prefix)) resolve(url.slice(prefix.length));
+      else reject(canvasError("canvas_encode"));
+    };
+    reader.onerror = () => reject(canvasError("canvas_encode"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function eraseCrop(image: string, mask: string, width: number, height: number): Promise<ImageBitmap> {
+  const result = await postCoded<{ image_png: string }>("/vision/erase", {
+    image_png: image, mask_png: mask,
+  }).catch((error: unknown) => {
+    if (error instanceof ApiError) throw canvasError(error.code, error.detail || error.code);
+    throw error;
+  });
+  try {
+    if (typeof result?.image_png !== "string" || !result.image_png.startsWith("iVBORw0KGgo") ||
+        result.image_png.length > 32 * 1024 * 1024) throw canvasError("canvas_invalid_png");
+    const raw = atob(result.image_png);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const header = new DataView(bytes.buffer);
+    if (header.getUint32(16) !== width || header.getUint32(20) !== height) throw canvasError("canvas_invalid_png");
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    if (bitmap.width === width && bitmap.height === height) return bitmap;
+    bitmap.close();
+    throw canvasError("canvas_invalid_png");
+  } catch {
+    throw canvasError("canvas_invalid_png");
+  }
+}
+
+export async function eraseStroke(source: HTMLCanvasElement | ImageBitmap, stroke: HTMLCanvasElement, area: CanvasBounds,
+                                  assertCurrent: () => void, boundsHint: string): Promise<Blob> {
+  const crop = healWindow(area, source.width, source.height);
+  if (!crop) throw canvasError("canvas_mask_bounds", boundsHint);
+  const { x, y, width, height } = crop;
+  const dx = area.x - x, dy = area.y - y;
+  const patch = pixelContext(stroke);
+  const pixels = patch.getImageData(0, 0, area.width, area.height);
+  const painted = binaryStroke(pixels.data);
+  if (!painted || painted === width * height) throw canvasError("canvas_mask_bounds", boundsHint);
+  const mask = drawing(width, height);
+  mask.fillStyle = "#000";
+  mask.fillRect(0, 0, width, height);
+  mask.putImageData(pixels, dx, dy);
+  const image = drawing(width, height);
+  image.drawImage(source, x, y, width, height, 0, 0, width, height);
+  const [imagePng, maskPng] = await Promise.all([rawPng(image.canvas), rawPng(mask.canvas)]);
+  assertCurrent();
+  const restored = await eraseCrop(imagePng, maskPng, width, height);
+  try {
+    assertCurrent();
+    // The original stroke is the destination; ignore every change outside it.
+    patch.globalCompositeOperation = "source-in";
+    patch.drawImage(restored, dx, dy, area.width, area.height, 0, 0, area.width, area.height);
+  } finally {
+    restored.close();
+  }
+  return encodePng(stroke);
 }

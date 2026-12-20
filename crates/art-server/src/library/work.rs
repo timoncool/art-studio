@@ -118,6 +118,9 @@ pub(crate) struct NewWork {
 /// A work as a list shows it: the index row, with what the person marked.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct Summary {
+    /// Direct child of the works directory, never the file name or a host path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) folder: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) score: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]

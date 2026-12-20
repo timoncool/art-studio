@@ -1,6 +1,18 @@
 import { create } from "zustand";
+import i18n from "./i18n";
 
 export type AssistantProvider = "local" | "agent" | "openrouter" | "external";
+
+export type RouterChatModel = {
+  id: string;
+  name: string;
+  context_length: number;
+  vision: boolean;
+  tools: boolean;
+  rank: number | null;
+  input_per_million: number | null;
+  output_per_million: number | null;
+};
 
 export type AssistantConfig = {
   provider: AssistantProvider;
@@ -28,6 +40,9 @@ export type SharedEncoderInfo = {
   name: string;
   vision: boolean;
   bytes: number;
+  projector_download?: import("./families").AccessoryDownload;
+  component?: string | null;
+  families?: { id: string; name: string }[];
 };
 
 export type RuntimeBundleInfo = {
@@ -87,17 +102,22 @@ async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
   const text = await res.text();
   let data: unknown = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* plain text */ }
+  if (url === "/assistant/openrouter/models" && (res.status === 404 || /^\s*</.test(text))) {
+    throw Object.assign(new Error("assistant_catalogue_unavailable"), { code: "assistant_restart" });
+  }
   if (!res.ok) {
     const msg = (data && typeof data === "object" && "detail" in data && typeof (data as { detail: unknown }).detail === "string")
       ? (data as { detail: string }).detail
       : text || `HTTP ${res.status}`;
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { code: data && typeof data === "object" && "error" in data ? data.error : undefined });
   }
   return data as T;
 }
 
 export const assistantApi = {
-  status: () => jsonReq<AssistantStatus>("/assistant/status"),
+  status: () => jsonReq<AssistantStatus>("/assistant/status", { cache: "no-store" }),
+  routerModels: (signal: AbortSignal) =>
+    jsonReq<{ models: RouterChatModel[]; rankings_as_of?: string | null }>("/assistant/openrouter/models", { cache: "no-store", signal }),
   updateSettings: (patch: Partial<AssistantConfig>) =>
     jsonReq<AssistantStatus>("/assistant/settings", { method: "PUT", body: JSON.stringify(patch) }),
   download: (body: { backend?: string; model_id?: string }) =>
@@ -109,6 +129,7 @@ export const assistantApi = {
 
 type AssistantStore = {
   open: boolean;
+  offerRouter: boolean;
   busy: boolean;
   status: AssistantStatus | null;
   discussion: { id: string; revision: number } | null;
@@ -127,10 +148,12 @@ type AssistantStore = {
 };
 
 let activeAbort: AbortController | null = null;
+let statusRevision = 0;
 let seq = 1;
 
 export const useAssistantStore = create<AssistantStore>((set) => ({
   open: false,
+  offerRouter: false,
   busy: false,
   status: null,
   discussion: null,
@@ -141,12 +164,14 @@ export const useAssistantStore = create<AssistantStore>((set) => ({
   setDraft: (draft) => set({ draft }),
   attachedImage: null,
   attachedWorkId: null,
-  setOpen: (open) => set({ open }),
-  toggle: () => set((s) => ({ open: !s.open })),
+  setOpen: (open) => set({ open, offerRouter: false }),
+  toggle: () => set((s) => ({ open: !s.open, offerRouter: false })),
   setAttachedImage: (dataUrl, workId = null) => set({ attachedImage: dataUrl, attachedWorkId: workId }),
   refresh: async () => {
+    const request = ++statusRevision;
     try {
       const st = await assistantApi.status();
+      if (request !== statusRevision) return null;
       set({ status: st });
       return st;
     } catch {
@@ -159,6 +184,16 @@ export const useAssistantStore = create<AssistantStore>((set) => ({
     set({ entries: [], busy: false });
   },
 }));
+
+/** Settings may suggest a cloud provider, never activate it or send history. */
+export function openOpenRouterAssistant() {
+  useAssistantStore.setState({ open: true, offerRouter: true });
+}
+
+export function publishAssistantStatus(status: AssistantStatus) {
+  ++statusRevision;
+  useAssistantStore.setState({ status, offerRouter: false });
+}
 
 type History = { revision: number; pairs: { question: string; answer: string }[] };
 let detached: Pick<AssistantStore, "entries" | "draft" | "attachedImage" | "attachedWorkId"> | undefined;
@@ -221,7 +256,7 @@ export function stopAssistantChat() {
   useAssistantStore.setState({ busy: false });
 }
 
-export async function sendAssistantChat(text: string, language: string) {
+export async function sendAssistantChat(text: string, language: string, textOnly = false) {
   const trimmed = text.trim();
   const state = useAssistantStore.getState();
   if (!trimmed || state.busy || state.loadingHistory || state.historyError) return;
@@ -257,6 +292,21 @@ export async function sendAssistantChat(text: string, language: string) {
     }));
   };
 
+  const reportError = (code: unknown, message: string) => {
+    const overflow = code === "assistant_context_limit" || /exceeded_context_size|context_length_exceeded|exceeds (?:the )?available context/i.test(message);
+    const vision = code === "assistant_vision_unsupported";
+    const error = overflow ? i18n.t("assistant.contextLimit", { lng: language })
+      : vision ? i18n.t("assistant.router.needsVision", { lng: language }) : message;
+    updateBot((entry) => ({ ...entry, error }));
+    if ((overflow || vision) && activeAbort === abort) {
+      // Offer a retry without erasing a new draft or silently resending anything.
+      const current = useAssistantStore.getState();
+      if (!current.draft && !current.attachedImage && !current.attachedWorkId) {
+        useAssistantStore.setState({ draft: trimmed, attachedImage: img, attachedWorkId: workId });
+      }
+    }
+  };
+
   try {
     const res = await fetch("/assistant/chat", {
       method: "POST",
@@ -264,6 +314,7 @@ export async function sendAssistantChat(text: string, language: string) {
       signal: abort.signal,
       body: JSON.stringify({
         messages: history,
+        text_only: textOnly || undefined,
         work_id: workId ?? undefined,
         image_data_url: img ?? undefined,
         language,
@@ -271,7 +322,9 @@ export async function sendAssistantChat(text: string, language: string) {
     });
     if (!res.ok || !res.body) {
       const errText = await res.text();
-      updateBot((e) => ({ ...e, error: errText || `HTTP ${res.status}` }));
+      let code: unknown;
+      try { code = JSON.parse(errText)?.error; } catch { /* plain HTTP error */ }
+      reportError(code, errText || `HTTP ${res.status}`);
       return;
     }
     const reader = res.body.getReader();
@@ -310,7 +363,7 @@ export async function sendAssistantChat(text: string, language: string) {
           const chunk = String(ev.text ?? "");
           updateBot((e) => ({ ...e, text: e.text ? `${e.text}\n${chunk}` : chunk }));
         } else if (ev.type === "error") {
-          updateBot((e) => ({ ...e, error: String(ev.message ?? "assistant_error") }));
+          reportError(ev.code, String(ev.message ?? "assistant_error"));
         }
       }
     }

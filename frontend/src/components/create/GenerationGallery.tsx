@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Maximize, ImagePlus, Star, Download, Ellipsis } from "lucide-react";
 import { useGalleryPeek } from "./GalleryPeek";
 import { shownOf } from "./taskViews";
+import { useGalleryPreferences } from "../library/galleryPreferences";
 import { HoverPicture } from "../library/LibraryGrid";
 import { pageZoom } from "../../lib/uiScale";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
@@ -33,9 +34,10 @@ const useGallery = createWorksSearch({
 
 export default function GenerationGallery({ projectId, tasks }: {projectId: string | null; tasks: TaskView[]}) {
   const { t } = useTranslation();
+  const { blurMature } = useGalleryPreferences();
   const input = useRef<HTMLInputElement>(null);
   const mosaic = useRef<HTMLDivElement>(null);
-  const { events, preview, hide, describedBy } = useGalleryPeek();
+  const { events, preview, hide, describedBy } = useGalleryPeek(false, work => void openGalleryWork(work, "preview"));
   const [columns, setColumns] = useState(initialColumns);
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target;
@@ -79,16 +81,15 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
         }} />
       {columns}
     </label>
-    <div className="cr-gallery-scroll" onScroll={({currentTarget: el}) => {
-      const state = useGallery.getState();
-      if (state.next !== null && state.phase === "ready" && el.scrollHeight - el.scrollTop - el.clientHeight < 160) void state.more();
-    }}>
+    <div className="cr-gallery-scroll">
       {(!found.length || phase === "failed") && <SearchFeedback store={useGallery} projectName={null} modelName={id => id} />}
       <div ref={mosaic} className="cr-mosaic" onKeyDown={navigate} style={{gridTemplateColumns: "repeat(" + columns + ",minmax(0,1fr))"}}>
-        {found.filter(w => !hidden.includes(w.id)).map(work => (
-          <div className="cr-tile" key={work.id} {...events(work)}>
+        {found.filter(w => !hidden.includes(w.id)).map(work => {
+          const blurred = blurMature && (work.detector_level ?? 0) >= 2;
+          return <div className="cr-tile" key={work.id} {...(blurred ? {} : events(work))}>
           <button className="cr-tile-image" type="button" aria-current={work.id === active}
-            aria-label={work.prompt || work.id} aria-describedby={describedBy(work)}
+            data-blurred={blurred || undefined} aria-label={work.prompt || work.id}
+            aria-describedby={blurred ? undefined : describedBy(work)} aria-keyshortcuts={blurred ? undefined : "F2"}
             onKeyDown={event => {
               if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
               event.preventDefault();
@@ -97,7 +98,10 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
               const rect = event.currentTarget.getBoundingClientRect();
               useFeed.getState().openContext(work.id, rect.left / pageZoom(), rect.bottom / pageZoom(), { summary: work, opener: event.currentTarget });
             }}
-            draggable onDragStart={event => dragWork(event, work.id)}
+            draggable={!blurred} onDragStart={event => {
+              if (blurred) event.preventDefault();
+              else dragWork(event, work.id);
+            }}
             onContextMenu={event => {
               event.preventDefault();
               hide();
@@ -113,16 +117,16 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
                 const rect = opener.getBoundingClientRect();
                 useFeed.getState().openContext(work.id, rect.left / pageZoom(), rect.bottom / pageZoom(), { summary: work, opener });
               }}><Ellipsis size={14}/></button>
-            <button type="button" title={t("viewer.open")} aria-label={t("viewer.open")} onClick={() => void openGalleryWork(work, true)}><Maximize size={14}/></button>
+            <button type="button" title={t("viewer.open")} aria-label={t("viewer.open")} onClick={() => void openGalleryWork(work, "preview")}><Maximize size={14}/></button>
             <button type="button" title={t("create.cell.toReference")} aria-label={t("create.cell.toReference")} onClick={() => useFeed.getState().takeAsReference([work.id])}><ImagePlus size={14}/></button>
             <button type="button" title={t("create.cell.download")} aria-label={t("create.cell.download")} onClick={() => void useFeed.getState().saveWorks([work.id])}><Download size={14}/></button>
             <button type="button" title={t("libraryReview.favorite")} aria-label={t("libraryReview.favorite")} aria-pressed={marks[work.id]?.favorite ?? work.favorite} onClick={() => void useCreate.getState().mark(work.id,"favorite")}><Star size={14}/></button>
           </div>
-          </div>
-        ))}
+          </div>;
+        })}
       </div>
       {preview}
-      <SearchMore store={useGallery} />
+      <SearchMore automatic store={useGallery} />
     </div>
   </div>;
 }

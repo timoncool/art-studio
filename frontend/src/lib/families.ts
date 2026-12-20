@@ -89,6 +89,7 @@ export type Overview = {
   on_disk_bytes: number; free_bytes: number | null; url: string; offline: boolean;
 };
 
+export type AccessoryDownload = { family: string; quant?: string; only: [string]; bytes: number; name: string };
 export type InstallAsk = { family?: string; set?: string; quant?: string; only?: string[]; update?: boolean };
 export type WontRun = { family: string; state: CompatState; reason: string; text: string };
 export type Installed =

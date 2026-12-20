@@ -1,3 +1,4 @@
+import PromptVoice from "../voice/PromptVoice";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -39,6 +40,7 @@ export default function UpscalePopover(props: Props) {
 function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restore, onSubmit, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const title = useId();
+  const promptId = useId();
   const dialog = useRef<HTMLFormElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [read, setRead] = useState<SourceRead | null>(null);
@@ -305,10 +307,14 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
               </div>
             )}
             {mode === "detail" && (
-              <label>
-                {t("create.prompt.group")}
-                <textarea className="cr-input" rows={2} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
-              </label>
+              <div className="grid min-w-0 gap-1">
+                <div className="flex items-center justify-between gap-1">
+                  <label htmlFor={promptId}>{t("create.prompt.group")}</label>
+                  <PromptVoice value={prompt} label={t("create.prompt.group")} onChange={setPrompt}
+                    disabled={pending || opening} fieldKey={`upscale:${workId}`} />
+                </div>
+                <textarea id={promptId} className="cr-input" rows={2} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+              </div>
             )}
             {(mode === "huge" || mode === "upscaler") && (
               <div className="upscale-pair">
@@ -345,7 +351,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
           {t("upscale.restoreStrength", { limit: format.format(maxStrength) })}
         </p>}
         {refused && <p role="alert" className="upscale-feedback">{t("upscale.refused")}</p>}
-        <div data-resource-monitor-slot className="upscale-actions">
+        <div className="upscale-actions">
           <button type="button" className="cr-chip" disabled={pending} onClick={close}>{t("common.cancel")}</button>
           <button type="submit" className="cr-main" disabled={cannotSubmit}>
             {pending && <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />}

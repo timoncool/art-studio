@@ -6,6 +6,7 @@ import { keyLabel, useKeymap } from "../../lib/keyStore";
 import { useStore } from "../../store";
 import BoardsDialog from "./BoardsDialog";
 import ProjectSwitcher from "./ProjectSwitcher";
+import OutputFolderMenu from "../shell/OutputFolderMenu";
 import { useCreate } from "../create/createStore";
 import { runningOf } from "./projectsLogic";
 import { useProjects } from "./projectStore";
@@ -38,7 +39,7 @@ export default function ProjectChip({ quiet = false }: { quiet?: boolean }) {
     store.set({ page: true, ...patch });
   };
   const onCurrent = (id: string, label: string, run: (pid: string) => void): Command => ({ id, label, group, disabled: !current, run: () => { if (current) run(current.id); } });
-  useCommands("projects", [
+  const commands: Command[] = [
     { id: "projects-switch", label: t("projects.command.switch", { keys: switchKey }), group, run: () => store.set({ switcher: true }) },
     { id: "projects-new", label: t("projects.command.new"), group, run: () => void store.createProject().then((made) => { if (made) setSection("create"); }) },
     { id: "projects-page", label: t("projects.command.page"), group, run: () => toPage() },
@@ -56,7 +57,8 @@ export default function ProjectChip({ quiet = false }: { quiet?: boolean }) {
     onCurrent("projects-duplicate", t("projects.command.duplicate"), (pid) => void store.duplicate(pid)),
     onCurrent("projects-export", t("projects.command.export"), (pid) => void store.exportTo(pid)),
     onCurrent("projects-boards", t("projects.command.boards"), () => store.set({ boardsOpen: true })),
-  ]);
+  ];
+  useCommands("projects", quiet ? commands.filter(c => !!current && c.id.startsWith("projects-leave")) : commands);
   const words = status === "failed" && failure ? t("projects.save.failedWhy", { detail: failure }) : t(`projects.save.${status}`);
   return (
     <div className="pj-chipbox">
@@ -69,7 +71,7 @@ export default function ProjectChip({ quiet = false }: { quiet?: boolean }) {
       )}
       {current && status !== "saved" && (!quiet || status === "failed") && <span className={`pj-save ${status}`} role="status" title={words}>{words}</span>}
       {current && status === "failed" && <button type="button" className="pj-link" onClick={() => store.retrySave()}>{t("projects.save.retry")}</button>}
-      {switcher && <ProjectSwitcher />}
+      {quiet ? <OutputFolderMenu /> : switcher && <ProjectSwitcher />}
       {boardsOpen && current && <BoardsDialog />}
     </div>
   );

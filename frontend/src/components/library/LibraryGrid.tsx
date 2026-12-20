@@ -1,19 +1,20 @@
+import { transferLink } from "../create/imageTransfer";
 import { Fragment, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { art, type WorkSummary } from "../../lib/art";
 import { interceptEscape } from "../../lib/escape";
 import { pageZoom } from "../../lib/uiScale";
+import { dragWork } from "../create/feedDrag";
 import { extendTo, NO_SELECTION, pick, selectAll, toggle, type Selection } from "../create/feedLogic";
 import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
-import { Check, Star, ArchiveX, Undo2, Download } from "lucide-react";
-import { useGalleryPeek } from "../create/GalleryPeek";
+import { Layers2, Check, Star, ArchiveX, Undo2, Download } from "lucide-react";
 import { useLibraryBatch } from "./librarySearch";
 import LibraryGrouped from "./LibraryGrouped";
 import { exactPromptStacks } from "./libraryGrouping";
 
 import { dayKeyOf, useGalleryWindow } from "./useGalleryWindow";
 
-type StackKey = `library.stacks.${"toggle" | "expand" | "disband"}`;
+type StackKey = `library.stacks.${"toggle" | "expand" | "collapse" | "disband" | "selectionHint"}`;
 const SCORE_LABELS = { visual_score: "semanticReview.score", score: "libraryReview.score", quality_score: "detector.quality" } as const;
 type StackView = "expanded" | "disbanded";
 
@@ -33,6 +34,7 @@ type LibraryGridProps = {
   added?: { id: string } | null;
   blurMature?: boolean;
   groupByDate?: boolean;
+  stackControl?: { grouped: boolean; toggle: RefObject<HTMLButtonElement | null> };
   scoreField?: "visual_score" | "score" | "quality_score";
   onFirstUp: () => void;
 };
@@ -177,9 +179,8 @@ export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:num
 }
 
 export default function LibraryGrid({
-  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, added, filter, groupByDate = false, scoreField, onFirstUp, blurMature = false,
+  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, added, filter, groupByDate = false, scoreField, onFirstUp, blurMature = false, stackControl,
 }: LibraryGridProps) {
-  const { preview, events, describedBy } = useGalleryPeek(selection.cells.length > 0);
   const batchBusy = useLibraryBatch(state => state.busy);
   const { t: translate } = useTranslation();
   const downloadFormat = defaultWorkFormat();
@@ -191,24 +192,37 @@ export default function LibraryGrid({
   const order = useMemo(() => works.map(({ id }) => id), [works]);
   const selected = useMemo(() => new Set(selection.cells), [selection.cells]);
   const hasSelection = useMemo(() => selected.size > 0 && order.some((id) => selected.has(id)), [order, selected]);
-  const [grouped, setGrouped] = useState(false);
+  const [localGrouping, setGrouped] = useState(false);
+  const grouped = stackControl?.grouped ?? localGrouping;
   const [stackViews, setStackViews] = useState(new Map<string, StackView>());
   const stacks = useMemo(() => grouped ? exactPromptStacks(works) : [], [grouped, works]);
   const stackSelection = grouped ? selected : null;
-  const { representatives, collapsedStacks, collapsedMembers, visible } = useMemo(() => {
+  const { representatives, collapsedStacks, collapsedMembers, members, visible } = useMemo(() => {
     const representatives = new Map(stacks
       .filter(({ id }) => stackViews.get(id) !== "disbanded")
       .map((stack) => [stack.representative.id, stack]));
     const collapsedStacks = new Map<string, string>();
     const collapsedMembers = new Map<string, string>();
+    // Keep the selected sort and date order, even when a prompt recurs across
+    // several days. Identify each member, not only the leading thumbnail.
+    const members = new Map<string, { group: number; index: number; total: number; selected: boolean }>();
+    let group = 0;
     for (const stack of representatives.values()) {
-      if (stackViews.get(stack.id) === "expanded" || stack.workIds.some((id) => stackSelection?.has(id))) continue;
+      group++;
+      const selected = stack.workIds.some(id => stackSelection?.has(id));
+      if (stackViews.get(stack.id) === "expanded" || selected) {
+        stack.workIds.forEach((id, index) => members.set(id, { group, index: index + 1, total: stack.count, selected }));
+        continue;
+      }
       collapsedStacks.set(stack.representative.id, stack.id);
       for (const id of stack.workIds.slice(1)) collapsedMembers.set(id, stack.representative.id);
     }
     const visible = works.filter(({ id }) => !collapsedMembers.has(id))
-      .map((work) => ({ work, key: collapsedStacks.get(work.id) ?? `work:${work.id}` }));
-    return { representatives, collapsedStacks, collapsedMembers, visible };
+      .map((work) => ({
+        work, key: collapsedStacks.get(work.id) ?? `work:${work.id}`,
+        stackControls: representatives.has(work.id), stackIndex: members.has(work.id),
+      }));
+    return { representatives, collapsedStacks, collapsedMembers, members, visible };
   }, [stacks, stackViews, works, stackSelection]);
   if (stackViews.size > 0) {
     const candidates = new Set(stacks.map(({ id }) => id));
@@ -216,7 +230,7 @@ export default function LibraryGrid({
     if (currentViews.length !== stackViews.size) setStackViews(new Map(currentViews));
   }
   const { mounted, start, style, columns: virtualColumns, reveal } = useGalleryWindow(
-    gridRef, visible, size, aspect === "square", groupByDate, !!scoreField, grouped, filter,
+    gridRef, visible, size, aspect === "square", groupByDate, !!scoreField, filter,
   );
   const [focused, setFocused] = useState<string | null>(null);
   const focusedControl = useRef<{ cell: HTMLDivElement; element: Element } | null>(null);
@@ -226,7 +240,8 @@ export default function LibraryGrid({
   const drag = useRef<MarqueeDrag | null>(null);
   const [marquee, setMarquee] = useState<{ drag: MarqueeDrag; snapshot: MarqueeSnapshot } | null>(null);
   const requestedFocus = useRef<{ id: string; options?: FocusOptions } | null>(null);
-  const toggleButton = useRef<HTMLButtonElement>(null);
+  const localToggle = useRef<HTMLButtonElement>(null);
+  const toggleButton = stackControl?.toggle ?? localToggle;
   const active = mounted.find(({ key }) => key === focused) ?? mounted[0];
   const number = new Intl.NumberFormat(locale);
 
@@ -365,9 +380,14 @@ export default function LibraryGrid({
     onSelection(next);
   }
 
-  function changeStack(id: string, representative: string, view: StackView) {
+  function changeStack(id: string, representative: string, view: StackView | null) {
     requestedFocus.current = { id: representative };
-    setStackViews((current) => new Map(current).set(id, view));
+    setStackViews(current => {
+      const next = new Map(current);
+      if (view) next.set(id, view);
+      else next.delete(id);
+      return next;
+    });
   }
 
   function onCellFocus(event: FocusEvent<HTMLDivElement>, key: string) {
@@ -447,15 +467,20 @@ export default function LibraryGrid({
           const dimensionId = `${dimensions}-${encodeURIComponent(id)}`;
           const checked = selected.has(id);
           const level = work.detector_level;
-          const levelName = level === 3 ? "explicit" : level === 2 ? "mature" : level === 1 ? "sensitive" : level === 0 ? "safe" : null;
+          const levelName = level === 3 ? "explicit" : level === 2 ? "mature" : level === 1 ? "sensitive" : null;
           const blurred = blurMature && level !== undefined && level >= 2;
           const tabIndex = active?.key === key ? 0 : -1;
           const stack = representatives.get(id);
+          const member = members.get(id);
+          const after = visible[index + 1]?.work;
           const collapsed = collapsedStacks.has(id);
-          const controls = stack && <LibraryGrouped blurred={blurred} representative={work} title={title} thumbWidth={thumbWidth}
+          const controls = stack && <LibraryGrouped blurred={blurred} representative={work} title={title} thumbWidth={thumbWidth} count={number.format(stack.count)}
             expandLabel={t("library.stacks.expand", {
-              count: stack.count, number: number.format(stack.count), defaultValue: "Expand stack ({{number}} works)",
+              count: stack.count, number: number.format(stack.count), defaultValue: "Show stack ({{number}})",
             })}
+            collapseLabel={t("library.stacks.collapse", { number: number.format(stack.count), defaultValue: "Collapse stack ({{number}})" })}
+            selectionHint={member?.selected ? t("library.stacks.selectionHint", { defaultValue: "Clear the selection to collapse this stack" }) : undefined}
+            onCollapse={() => changeStack(stack.id, id, null)}
             disbandLabel={t("library.stacks.disband", { defaultValue: "Disband stack" })}
             tabIndex={tabIndex} onExpand={collapsed ? () => changeStack(stack.id, id, "expanded") : undefined}
             onDisband={() => changeStack(stack.id, id, "disbanded")} />;
@@ -470,14 +495,21 @@ export default function LibraryGrid({
             <Fragment key={key}>
               {heading}
               <div className="lb-cell" role="listitem" aria-posinset={index + 1} aria-setsize={visible.length} data-grid-work={id} data-selected={checked}
-                {...(blurred ? {} : events(work))}
+                data-stack={member?.group} data-stack-tone={member && member.group % 3}
+                data-stack-join={member && after && members.get(after.id)?.group === member.group || undefined}
+                data-stack-position={member && (member.index === 1 ? "first" : member.index === member.total ? "last" : "middle")}
                 onFocus={(event) => onCellFocus(event, key)}
                 onPointerDown={(event) => {
                   pointerStart.current = event.shiftKey ? { from: active?.work.id ?? null, ctrl: event.ctrlKey || event.metaKey } : null;
                 }}
                 onPointerCancel={() => { pointerStart.current = null; }}>
-                <button type="button" className="lb-tile" data-work-id={id} data-blurred={blurred ? "true" : undefined} tabIndex={tabIndex}
-                  aria-label={title} aria-describedby={describedBy(work) ?? dimensionId}
+                <button type="button" className="lb-tile" draggable={!blurred}
+                  onDragStart={event => {
+                    pointerStart.current = null;
+                    if (blurred) event.preventDefault();
+                    else dragWork(event, id);
+                  }} data-work-id={id} data-blurred={blurred ? "true" : undefined} tabIndex={tabIndex}
+                  aria-label={title} aria-describedby={dimensionId}
                   onClick={(event) => {
                     const from = pointerStart.current?.from ?? active?.work.id ?? null;
                     pointerStart.current = null;
@@ -486,9 +518,12 @@ export default function LibraryGrid({
                     else onOpen(id, event.currentTarget);
                   }}>
                   <HoverPicture key={id} id={id} width={work.width} height={work.height} thumbWidth={thumbWidth} />
-                  {levelName && <span className={`lb-detector-badge lb-detector-${levelName}`}>{translate(`detector.${levelName}` as "detector.safe")}</span>}
-                  {blurred && <span className="lb-detector-blur" aria-hidden="true">{translate("library.gallery.blurMature")}</span>}
+                  {levelName && <span className={`lb-detector-badge lb-detector-${levelName}`}>{translate(`detector.${levelName}` as const)}</span>}
                   <span id={dimensionId} className="lb-tile-size">
+                    {member && <span className="lb-stack-index">
+                      <Layers2 size={13} aria-hidden="true" />{number.format(member.group)}
+                      <span>{number.format(member.index)} / {number.format(member.total)}</span>
+                    </span>}
                     {scoreField && <span className="block">{translate(SCORE_LABELS[scoreField])}: {score == null ? "—" : number.format(score) + "/100"}</span>}
                     {`${number.format(work.width)} × ${number.format(work.height)}`}</span>
                 </button>
@@ -506,6 +541,7 @@ export default function LibraryGrid({
                 </label>
                 {!stack && <a className="lb-download" tabIndex={tabIndex}
                   title={downloadLabel} aria-label={downloadLabel}
+                  onClick={event => transferLink(event, id)}
                   href={exportUrl(art.fileUrl(id), downloadFormat)}
                   download={downloadFormat === "original" ? true : id + "." + downloadFormat}>
                   <Download size={16} aria-hidden="true" />
@@ -529,13 +565,16 @@ export default function LibraryGrid({
     </div>
   );
 
+  const toggleStacks = (
+    <button type="button" className="cr-chip lb-stack-toggle" title={t("library.stacks.toggle", { defaultValue: "Stack identical prompts" })} ref={toggleButton} aria-pressed={grouped}
+      onClick={() => setGrouped((enabled) => !enabled)}>
+      <Layers2 size={16} aria-hidden="true" /><span>{t("library.stacks.toggle", { defaultValue: "Stack identical prompts" })}</span>
+    </button>
+  );
+
   return (
     <>
-      {preview}
-      <button type="button" className="cr-chip self-start" ref={toggleButton} aria-pressed={grouped}
-        onClick={() => setGrouped((enabled) => !enabled)}>
-        {t("library.stacks.toggle", { defaultValue: "Stack identical prompts" })}
-      </button>
+      {!stackControl && toggleStacks}
       <div className="lb-marquee-surface" ref={surfaceRef}
         onPointerDown={startMarquee}
         onPointerMove={(event) => {

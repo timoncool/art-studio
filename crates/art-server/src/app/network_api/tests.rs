@@ -24,6 +24,8 @@ async fn call(app: &axum::Router, request: Request<Body>) -> (StatusCode, Value)
 #[test]
 fn the_gate_knows_the_routes_that_open_a_connection() {
     assert!(needs_network(&Method::GET, "/catalog/search"));
+    assert!(needs_network(&Method::GET, "/assistant/openrouter/models"));
+    assert!(!needs_network(&Method::GET, "/assistant/status"));
     assert!(needs_network(&Method::GET, "/assets/abc/updates"));
     assert!(needs_network(&Method::PUT, "/catalog/keys/civitai"));
     assert!(needs_network(&Method::POST, "/updates/install"));
@@ -43,6 +45,7 @@ async fn every_route_that_asks_the_network_is_refused_in_the_mode_without_it() {
     set_selection(&models_root, "offline", "on").unwrap();
     let asked = [
         ("GET", "/catalog/search?source=hf&text=a", None),
+        ("GET", "/assistant/openrouter/models", None),
         ("GET", "/catalog/entry?source=hf&id=a", None),
         ("POST", "/catalog/install", Some(json!({}))),
         ("PUT", "/catalog/keys/hf", Some(json!({ "key": "x" }))),

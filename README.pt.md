@@ -60,7 +60,7 @@ A skill fornecida pelo servidor está em [docs/mcp-skill.md](docs/mcp-skill.md).
 - **Grades de comparação** — compare prompts, modelos, intensidades de LoRA, sementes e tamanhos em até três eixos e salve a grade como imagem.
 - **Modelos e catálogos** — 12 conjuntos (19 famílias) com estimativa de VRAM e instalação com um clique, além de busca ao vivo no Civitai, Hugging Face, CivArchive, ModelScope e OpenModelDB.
 - **Motor e atualizações independentes** — compilações assinadas do `stable-diffusion.cpp` (CUDA 13, CUDA 12, Vulkan, Metal, CPU multi-variante) e o catálogo de modelos são atualizados separadamente do aplicativo, com retenção e reversão de versão.
-- **Cenários, nuvem e MCP** — cenários salvos, provedores em nuvem opcionais e interface MCP completa (`/mcp`).
+- A Biblioteca é uma seção separada. Gerencie motores em Configurações → Motores e abra o assistente pela barra superior. Treinamento, Cenários, Plugins e Animações são páginas de anúncio, não ferramentas ativas.
 - **Interface em seis idiomas** — inglês, russo, chinês, espanhol, francês e português.
 
 **Em desenvolvimento:** modelos reais de visão/profundidade (atualmente fixture CPU de depuração), treinamento de LoRA na própria GPU e expansão do ecossistema de plugins.
@@ -194,3 +194,17 @@ A escolha não altera obras existentes. Selecione obras para baixar um ZIP ou co
 ## Licença
 
 [MIT](LICENSE). Os modelos têm licenças próprias, exibidas no aplicativo antes de cada download.
+
+## Exemplos de uso
+
+- Retrato: abra a tela, cubra a falha e use o lápis ao lado de Iniciar para img2img.
+
+- Cartaz: selecione Ideogram, abra zonas e coloque caixas para título e ilustração.
+
+- Revisão: filtre por nota e duas cores, abra um resultado e compare. Escolha pastas em Auto ou Ctrl+P.
+
+### Sem conta / Novos fluxos
+
+Na configuração inicial, a caixa de estatísticas vem marcada. O envio só ocorre após confirmar o assistente. A recusa salva e a proibição pelo ambiente são respeitadas.
+
+**Exemplo de preenchimento.** Selecione uma área com o pincel de máscara, ajuste o tamanho do pincel e a região a redesenhar e escolha um modelo compatível instalado. A borracha MI-GAN é separada e requer seu modelo.

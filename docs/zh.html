@@ -236,14 +236,37 @@ footer p { margin: 0 0 8px; }
 <main class="wrap">
   <section class="hero">
     <h1>在本地创作与编辑图像。</h1>
-    <p class="lead">原生桌面应用，支持 19 个开源图像模型家族、图层画布编辑、对比网格、内置 VLM 助手与本地语音口述提示词，无需 Python 或云端订阅。</p>
+    <p class="lead">原生桌面应用，支持 开源图像模型家族、图层画布编辑、对比网格、内置 VLM 助手与本地语音口述提示词，无需 Python 或云端订阅。</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">下载 Windows 版<small data-release>v0.0.1</small></a>
+      <a class="btn" href="#recent-work">近期工作流程</a>
       <a class="btn" href="donate.html?lang=zh">支持项目</a>
     </div>
     <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows 便携 ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS (Apple silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
     <p class="note">支持 Windows 10/11 x64（CUDA 13、CUDA 12、Vulkan、CPU）、Linux x86-64 与 macOS Apple Silicon（Metal）。模型与引擎均在应用内下载并进行 SHA-256 校验。</p>
     <figure class="hero-shot"><img src="screenshots/zh-01-create.webp" alt="创作：提示词、语音输入、参考图、实时预览与模型设置。" width="923" height="1024" fetchpriority="high" /></figure>
+  </section>
+
+  <section id="recent-work">
+    <h2>近期工作流程</h2>
+    <h3>从任意一张作品继续创作</h3><p>自 <strong>0.0.1</strong> 以来，我们打通了生成、编辑和图库。在缩略图栏中选择一张已生成的图片，即可恢复它的提示词、模型和保存的参数。你可以再生成一个版本，也可以直接在画布上修改细节，原图仍保留在图库中。</p><p class="note">图库是独立区段。在设置的引擎区段管理引擎，从顶部栏打开助手。训练、场景、插件和动画目前是公告页面，并非可用工具。</p>
+    <div class="bento" style="align-items:start">
+      <details class="tile"><summary style="cursor:pointer"><strong>点一下选中物体，也可以说出它的名字</strong></summary><p>照片里，一只甲虫停在花上。用<strong>魔棒</strong>点一下甲虫，或画个框把它圈起来，EdgeTAM 就会勾出物体的轮廓。如果只选中了翅膀，就在虫背上再加一个点。要是多选了一片花瓣，就用减号点把它排除。</p><p>目标太小，点不准？选择“按文字查找物体”，输入 <code>beetle</code>。这时，工作室会用 <strong>SAM 3</strong> 来选取物体。应用前就能看见选区轮廓，可以先调整，再剪切。</p><p>对象选择需要对应的视觉模型已安装且可用。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>移动主角，补全身后的背景</strong></summary><p>选中对象并选择<strong>“剪切并填充”</strong>。剪切结果位于独立图层；MI-GAN 可用时，工作室会尝试恢复背景。移动或缩放剪切对象，不必移动整个场景。</p><p>普通<strong>局部重绘</strong>可用蒙版画笔涂抹或选取区域，再选择重绘和已安装的兼容模型。生成前调整画笔大小、区域扩展和融合。MI-GAN 橡皮擦是独立工具，结果会放在新图层。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>直接在图片上试排文字</strong></summary><p>选择 <strong>T</strong>，在招牌上点一下。也可以拖出一个文本框，长店名这样更容易排进去。文字会保留在独立的文本图层上，随时可以移动或重新打开编辑。</p><p>还可以画直线、矩形或圆形。形状能设置填充和描边，选区也可以只给轮廓上色。需要更复杂的处理时，从工作室打开 <strong>miniPaint</strong> 即可，完整编辑器会在用到时单独加载。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>把合成后的画面交给模型</strong></summary><p>编辑完成后，打开画布上方的<strong>“AI 图生图”</strong>。缩略图展示的就是模型将收到的画面，包括文字、手绘内容和移动过的物体。原作的提示词已经自动填好。</p><p>可以先把<strong>调整强度</strong>设低一点，让剪切边缘和背景衔接得更自然。想让模型重新构想整个场景，再调高强度。模型也可能重画文字，所以对字体和排版要求高时，最好最后再加字。要向外扩展画面，拖动画面边缘，再选择让模型参考多大范围的原图。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>Ideogram：给画面里的元素安排位置</strong></summary><p>不用费劲描述“靠左，比正中间稍低一点”，直接在物体该出现的位置画个框就行。<strong>每个区域都有自己的提示词</strong>。比如做海报时，可以把上方留给标题，中间放商品，角落放署名。</p><p>在框下面铺一张照片，摆放元素时就能对得更准。用来辅助定位的背景图并不等于发给模型的参考图。如果你习惯用 Ideogram 的结构化提示词，仍可切换到 <strong>JSON</strong> 模式。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>不想从空白提示框开始？</strong></summary><p>点一下提示框旁的骰子，就能从精选的 <strong>200 条 Civitai 详细提示词</strong>中随机抽取一条。示例中对他人 LoRA 的引用和程序专用标记都已清除。喜欢其中的光线或拍摄角度？保留这部分，换个主题试试。</p><p>想用自己的示例？打开工作室数据目录中的 <code>prompts/examples.txt</code>，每行写一条提示词。保存文件后再点骰子就行，不必重启工作室。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>看图提问</strong></summary><p>把图片从画布或图库拖进聊天窗口，附件就会显示为缩略图。你可以问：“要在傍晚重现这样的光线，提示词该怎么写？”<strong>仅仅拖入图片不会发送任何内容。</strong></p><p>可以选择支持视觉的本地模型，也可以接入 OpenRouter。列表里会标明哪些模型能接收图片，哪些只处理文字。本地助手还可以复用已下载的图像生成模型套件中的编码器，旁边会注明它来自哪个套件。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>趁灵感还在，直接说出来</strong></summary><p>点击目标输入框旁的<strong>麦克风</strong>，说说你想要的画面。识别出的文字会追加到已输入的内容后面。无论是向助手提问，还是描述海报上的某个区域，都可以在发送前修改识别结果。</p><p>在<strong>“语音输入”</strong>中选择语言包和设备。语音识别在本机完成。如果还没下载语言包，工作室会显示文件大小和安装进度。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>先选模型，再选合适的大小</strong></summary><p>在<strong>“基础模型”</strong>中，各个版本按模型系列分组。选中模型后，可以比较不同的量化版本。同一套权重经过不同程度的量化，文件大小也不同，方便你按可用空间选择。生成界面会标出当前选中的版本，以及磁盘上已有的版本。</p><p>不同模型各有自己的初始设置。不妨试试<strong>“快速”“均衡”和“高质量”</strong>三个预设。要更精细地控制生成过程，可以展开步数和采样器设置。在 Hugging Face 目录中按基础模型搜索时，结果还会包含它的微调版和合并模型。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>从 Civitai 示例出发，做出自己的版本</strong></summary><p>在模型卡片中打开喜欢的示例，点击说明下方的<strong>“生成”</strong>。工作室会选择可用的本地模型，并带入示例中兼容的参数。开始前就能看到将使用的模型和图片尺寸。</p><p>如果作者没有列出全部设置，或你使用的权重不同，生成的图片会与示例有所不同。工作室不会自动下载别人用过的附加组件。模糊处理的缩略图现在也有单独的显示按钮了。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>看着一组图片逐渐成形，不必盯着计数器</strong></summary><p>生成时，画布会显示中间画面。如果你去翻看了以前的作品，点击<strong>“返回当前生成任务”</strong>就能回来。支持批处理的模型可以同时生成多个版本，每张图都会保留各自的参数和种子。</p><p>在队列中，把鼠标悬停在缩略图上就能细看结果，展开任务行可以复制提示词。也可以让生成在当前这张图完成后停止。想展示一张图是怎么逐步成形的？开启预览录制，就能把生成过程导出为 <strong>GIF、WebP 或 MP4</strong>。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>凭颜色找回那张图</strong></summary><p>记得深蓝色的大海和橙色的披风，却想不起提示词？在作品库的筛选条件中勾选<strong>这两种颜色</strong>，还可以再加第三种。想按内容搜索，可以输入场景描述，也可以从一张熟悉的图片出发，查看相似作品。</p><p>把好用的筛选组合保存下来，下次就能直接使用。向下滚动时，作品库会陆续加载更多作品。选中多张原图后，还可以打包成一个 ZIP 文件下载。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>从大批图片中挑出佳作</strong></summary><p>在图库中按 <strong>AI 评分</strong>范围筛选经过视觉评估的作品。评分来自可选的本地视觉助手，并非每张图都有。细节、亮度和饱和度等技术测量与审美判断不同。</p><p>在检测器设置中选择标签集。可启用多个预设、创建自己的预设并扫描已有作品。评分和标签仅供参考，最终由你决定。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>对比两个版本，放大更好的那张</strong></summary><p>在查看器中开启<strong>“对比”</strong>，点击缩略图选取第二张图片。来回拖动分界线，仔细看看发丝、招牌边缘或织物纹理。如果两张图构图不同，并排查看更方便。</p><p>要放大最终选定的图片，可以在模型页打开 <strong>OpenModelDB</strong>，安装合适的 ESRGAN 或 MoSR 放大模型。大图可以分块处理，开始前还能调整增强强度。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>按自己的习惯布置工作区</strong></summary><p>在右侧切换<strong>“生成”和“编辑”</strong>。拖动面板把手，就能把图层、历史记录等面板单独移出来。工具栏可以停靠在画布的任意一边。</p><p>制作系列作品时，打开顶栏的<strong>“自动”</strong>。你可以按日期、模型或提示词开头的几个词分组，也可以让整个会话的作品都保存在同一个文件夹里。所有作品仍会出现在统一的作品库中。选中其中一张图片，就能把它的提示词和参数带回生成界面。</p></details>
+    </div>
   </section>
 
   <section id="features">
@@ -255,7 +278,7 @@ footer p { margin: 0 0 8px; }
         <p>直接输入或通过本地 Parakeet v3 语音输入提示词；内置 Qwen3.5 VLM 一键润色与翻译，支持参考图与 LoRA 叠加。</p>
       </article>
       <article class="tile">
-        <h3>19 个模型家族、12 套精选组合与在线目录</h3>
+        <h3>模型家族、精选组合与在线目录</h3>
         <figure class="shot"><img src="screenshots/zh-03-models.webp" alt="模型：显存适配组合、模型家族与在线目录。" loading="lazy" width="1024" height="640" /></figure>
         <p>涵盖 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3、Z-Image Turbo（Q4–Q8 GGUF），自动测算显存并直连 Civitai、Hugging Face、ModelScope 等目录。</p>
       </article>
@@ -313,7 +336,7 @@ footer p { margin: 0 0 8px; }
     <h2>默认本地隐私</h2>
     <p class="sub">你的提示词、模型和生成图片只保存在本地磁盘。</p>
     <div class="bento">
-      <div class="tile"><h3>无需账号</h3><p>无需注册登录，也没有强制遥测或订阅。</p></div>
+      <div class="tile"><h3>无需账号</h3><p>无需注册或订阅。 初始设置中统计复选框默认勾选。只有确认设置后才会发送。已保存的关闭选项和环境禁令始终生效。</p></div>
       <div class="tile"><h3>默认本地运行</h3><p>生图、VLM 助手与语音识别全部在你的电脑上运行。</p></div>
       <div class="tile"><h3>云端按需开启</h3><p>OpenRouter、fal.ai 和 Runware 在填入密钥前默认完全关闭。</p></div>
     </div>

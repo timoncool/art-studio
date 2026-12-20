@@ -49,6 +49,9 @@ pub(crate) struct Project {
     pub(crate) boards: Vec<Board>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) canvas: BTreeMap<String, CanvasHistory>,
+    /// None predates the distinction between a project and loose-work storage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) canvas_storage: Option<bool>,
     #[serde(default)]
     pub(crate) revision: u64,
     /// Who saved last: `window:<tab>`, `agent` or `api`.
@@ -57,6 +60,32 @@ pub(crate) struct Project {
 }
 
 impl Project {
+    pub(super) fn is_canvas_storage(&self) -> bool {
+        if self.pinned || !self.settings.is_empty() || !self.prompt_history.is_empty() || !self.boards.is_empty()
+            || self.canvas.is_empty() || self.canvas.values().any(|doc| doc.source_work.is_none())
+        {
+            return false;
+        }
+        if let Some(storage) = self.canvas_storage {
+            return storage;
+        }
+        // A legacy loose open created one project and its first work document
+        // in the same write. Never infer storage from a numbered name alone.
+        let Some((prefix, number)) = self.name.rsplit_once(' ') else { return false };
+        if !matches!(prefix, "Project" | "Проект" | "Proyecto" | "Projet" | "Projeto" | "项目")
+            || !number.parse::<u32>().is_ok_and(|n| n > 0 && n.to_string() == number)
+            || self.canvas.len() != 1 || self.opened_at != self.created_at
+        {
+            return false;
+        }
+        self.canvas.values().all(|doc| {
+            let Some(first) = doc.steps.first() else { return false };
+            first.info.at == self.created_at && first.info.parent.is_none()
+                && doc.source_work.as_ref().is_some_and(|work| first.document.work_ids.contains(work))
+                && ((self.revision == 1 && doc.head_revision == 0) || self.revision == doc.head_revision)
+        })
+    }
+
     pub(super) fn fresh(name: String, now: u64) -> Self {
         Project {
             version: VERSION,
@@ -69,6 +98,7 @@ impl Project {
             prompt_history: Vec::new(),
             boards: Vec::new(),
             canvas: BTreeMap::new(),
+            canvas_storage: Some(false),
             revision: 0,
             author: String::new(),
         }
@@ -98,6 +128,7 @@ pub(crate) struct Summary {
     pub(crate) pinned: bool,
     pub(crate) revision: u64,
     pub(crate) boards: usize,
+    pub(crate) is_canvas_storage: bool,
     pub(crate) group: &'static str,
     /// How many pictures of the project are queued or being made.
     pub(crate) running: u32,

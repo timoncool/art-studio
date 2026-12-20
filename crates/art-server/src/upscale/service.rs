@@ -1458,14 +1458,6 @@ fn detail_zones(deps: &Deps, mut source: Pixels, plan: ZonePlan, progress: &Prog
             report(update);
         });
         let run = region::run_region(deps, &source, &mask, &spec, &zone_progress).map_err(failure)?;
-        if !run.accepted {
-            let mut error = Failure::from(UpscaleError::new("upscale_zone_review", format!("#{zone} / {class} / {bounds:?} / {}", run.recipe["review"]["check"])));
-            error.details["zone"] = json!(zone);
-            error.details["class"] = json!(class);
-            error.details["box"] = json!(bounds);
-            error.details["attempts"] = json!(run.attempts);
-            return Err(error);
-        }
         source = run.image;
         add_timings(&mut timings, run.timings);
         records.push(json!({

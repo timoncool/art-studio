@@ -155,6 +155,12 @@ mod tests {
         assert_eq!(schema["properties"]["min_score"]["minimum"], 0);
         assert_eq!(schema["properties"]["min_score"]["maximum"], 10_000);
         assert_eq!(schema["properties"]["min_score"]["default"], 8000);
+        assert_eq!(schema["properties"]["min_technical_score"]["maximum"], 100);
+        assert_eq!(schema["properties"]["max_technical_score"]["maximum"], 100);
+        let filtered = (tool.call)(&json!({
+            "anchor": "snow", "min_score": 8572, "min_technical_score": 0, "max_technical_score": 75,
+        })).unwrap();
+        assert_eq!(filtered.path, "/works/prompts/similar?max_technical_score=75&min_technical_score=0&anchor=snow&min_score=8572");
         assert_eq!(schema["properties"]["limit"]["maximum"], 100);
         for name in SIMILAR_FORBIDDEN {
             assert!(schema["properties"].get(*name).is_none());

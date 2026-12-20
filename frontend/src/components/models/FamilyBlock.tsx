@@ -5,15 +5,18 @@ import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, Sl
 import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
 import { familyCoverUrl } from "../../lib/familyCovers";
-import { setSizes, type FamilyView, type Overview, type SelectionRow, type SetView, type Variant } from "../../lib/families";
+import { api } from "../../lib/api";
+import type { ModelInstall } from "../create/useModelInstall";
+import ComponentActions from "../setup/ComponentActions";
+import DownloadConfirm from "../DownloadConfirm";
+import { allVersionFiles, baseGroups, hasLocalWeights, partialQuant, type BaseGroup } from "./baseCatalog";
+import { setSizes, type PartFile, type FamilyView, type Overview, type SelectionRow, type SetView, type Variant } from "../../lib/families";
 import { checkProgram, shellChanged, useUpdateCheck } from "../../lib/shell";
-import { useStore } from "../../store";
-import { useCreate } from "../create/createStore";
 import { askPromptFocus } from "../create/promptFocus";
 import { categoryLabel, matchesCatalogue } from "./catalogueSearch";
 import { applySettings, supportsPreset } from "./applySettings";
-import { catalogueLine, chosenVariant, engineBytes, engineNeed, engineOf, fitOf, formatText, leastGb, membersOf, quantMark, slotChoices, statusOf, usableCard, wantedOf, type StatusView } from "./familiesLogic";
-import { useFamilies } from "./familiesStore";
+import { catalogueLine, chosenVariant, engineBytes, engineNeed, engineOf, fitOf, formatText, leastGb, quantMark, requiredCount, slotChoices, statusOf, usableCard, wantedOf, type StatusView } from "./familiesLogic";
+import { downloadBase, restrictedAccess, useFamilies } from "./familiesStore";
 import { PartsList } from "./FamilyBits";
 import Failure from "./Failure";
 import StatusLine, { StatusIcon, StatusReason } from "./StatusLine";
@@ -33,7 +36,7 @@ function stepQuant(event: KeyboardEvent<HTMLDivElement>, family: FamilyView) {
   buttons[names.indexOf(to)]?.focus();
 }
 
-function Quants({ overview, family, taken }: { overview: Overview; family: FamilyView; taken: Variant | null }) {
+function Quants({ overview, family, taken, tools }: { tools?: FileTools; overview: Overview; family: FamilyView; taken: Variant | null }) {
   const { t } = useTranslation();
   return (
     <section className="fm-section" aria-label={t("models.families.quant")}>
@@ -44,10 +47,13 @@ function Quants({ overview, family, taken }: { overview: Overview; family: Famil
           const on = taken?.quant === variant.quant;
           const { exception } = statusOf({ ...fitOf(family, variant), compat: null });
           return (
-            <button key={variant.quant} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`md-pick${on ? " on" : ""}`}
+            <button key={variant.quant} type="button" role="radio" aria-checked={on}
+              title={exception ? t(exception.short) : undefined} tabIndex={on || (!taken && variant === family.variants[0]) ? 0 : -1} className={`md-pick${on ? " on" : ""}`}
               onClick={() => useFamilies.getState().chooseQuant(family.id, variant.quant)}>
               <b>{variant.quant}</b> <span className="mono">{fmtBytes(variant.bytes)}</span>
               {exception && <StatusIcon tone={exception.tone} />}
+              {mark === "picked" && variant.installed && <Check size={14} {...named(t("setup.installed"))} />}
+              {partialQuant(variant, tools?.install.status) && <span className="fm-qmark">{t("models.baseCatalog.partial")}</span>}
               {mark && <span className="fm-qmark">{t(mark === "picked" ? "models.families.quantPicked" : "models.families.quantInstalled")}</span>}
             </button>
           );
@@ -138,7 +144,7 @@ export function SelectionPlatforms({ row }: { row: SelectionRow }) {
   );
 }
 
-function Detail({ overview, status }: { overview: Overview; status: Extract<StatusView, { kind: "family" }> }) {
+function Detail({ overview, status, tools }: { tools?: FileTools; overview: Overview; status: Extract<StatusView, { kind: "family" }> }) {
   const { t, i18n } = useTranslation();
   const { family, wanted } = status;
   const cards = useFamilies((s) => s.cards);
@@ -152,25 +158,24 @@ function Detail({ overview, status }: { overview: Overview; status: Extract<Stat
   const compatException = statusOf({ kind: "fit", fit: null, fitText: null, compat: family.compat }).exception;
   const gb = leastGb(family.memory_min_bytes);
   const choices = slotChoices(family);
-  const usable = usableCard(family, cards);
+  const usable = wanted.exact && usableCard(family, cards);
   return (
     <div className="fm-detail">
       {gb !== null && <p className="fm-memory">{t("models.families.memory", { gb })}</p>}
-      {family.variants.length > 0 && <Quants overview={overview} family={family} taken={wanted.variant} />}
       <StatusReason exception={quantException} />
       <section className="fm-section">
         <span className="md-kick">{t("models.families.parts")}</span>
-        <PartsList files={wanted.files} />
+        {tools ? <VersionFiles family={family} selected={wanted.files} tools={tools} /> : <PartsList files={wanted.files} />}
         {choices.map((choice) => (
           <p key={choice.slot} className="md-quiet">{choice.taken
             ? t("models.families.choices", { slot: choice.label, taken: choice.taken.name, others: choice.others.map((file) => file.name).join(", ") })
             : t("models.families.choicesNone", { slot: choice.label, others: choice.others.map((file) => file.name).join(", ") })}</p>
         ))}
         {!wanted.exact && <p className="md-quiet">{t("models.families.partsPending")}</p>}
-        {wanted.exact && wanted.missing.length > 0 && (
+        {!tools && wanted.exact && wanted.missing.length > 0 && (
           <div className="fm-row">
             {wanted.missing.map((file) => (
-              <button key={file.id} type="button" className="cr-chip" onClick={() => useFamilies.getState().askFamily(family.id, [file.id])}>
+              <button key={file.id} type="button" className="cr-chip" onClick={() => void downloadBase({ family: family.id, only: [file.id] })}>
                 <Download size={14} />{t("models.families.getPart", { name: file.name, size: fmtBytes(file.bytes) })}
               </button>
             ))}
@@ -200,7 +205,7 @@ function Detail({ overview, status }: { overview: Overview; status: Extract<Stat
           </ul>
         ) : <p className="md-quiet">{t("models.families.selection.unavailable")}</p>}
       </section>
-      {family.optional_files?.map((file) => (
+      {!tools && family.optional_files?.map((file) => (
         <div className="fm-row" key={file.id}>
           <span>{file.name}</span>
           {file.presence === "installed" ? <span className="md-quiet">{t("setup.installed")}</span> :
@@ -221,53 +226,150 @@ function Detail({ overview, status }: { overview: Overview; status: Extract<Stat
             <SlidersHorizontal size={14} />{preset.name}
           </button>
         ))}
-        {!usable && <p className="md-quiet">{t("models.families.applyFirst", { name: family.name })}</p>}
+        {!usable && !wanted.variant?.installed && <p className="md-quiet">{t("models.families.applyFirst", { name: family.name })}</p>}
       </div>
     </div>
   );
 }
 
-function FamilyCard({ overview, family }: { overview: Overview; family: FamilyView }) {
+type FileTools = { install: ModelInstall; changed: () => void };
+
+function VersionFiles({ family, selected, tools }: { family: FamilyView; selected: PartFile[]; tools: FileTools }) {
+  const { t } = useTranslation();
+  const [problem, setProblem] = useState("");
+  const [ask, requestFile] = useState<string | null>(null);
+  const { install, changed } = tools;
+  const components = new Map(install.status?.components.map(component => [component.id, component]));
+  const current = new Set(selected.map(file => file.id));
+  const extras = family.optional_files ?? [];
+  const optional = new Set(extras.map(file => file.id));
+  const others = allVersionFiles(family).filter(file => !current.has(file.id) && !optional.has(file.id));
+  const row = (file: PartFile) => {
+    const component = components.get(file.id);
+    return <li className="fm-file" key={file.id}>
+      <span className="fm-file-name">{file.name}</span>
+      <span className="md-quiet mono">
+        {component?.installed || file.presence === "installed" ? <Check size={14} {...named(t("setup.installed"))} />
+          : component?.bytesOnDisk ? fmtBytes(component.bytesOnDisk) + " / " : null}
+        {fmtBytes(file.bytes)}
+      </span>
+      {component && <ComponentActions component={component} compact busy={install.downloading}
+        onDownload={id => {
+          // A missing part in the active plan gets the same licence and
+          // free-space checks as its family. A re-download is a setup job.
+          const planned = (selected === family.files && current.has(id)) || optional.has(id);
+          if (component.installed || file.presence !== "missing") requestFile(id);
+          else if (optional.has(id)) useFamilies.getState().askFamily(family.id, [id]);
+          else if (planned) void downloadBase({ family: family.id, only: [id] }, install.reload);
+          else if (restrictedAccess(family) || (install.status?.freeBytes != null && component.spaceNeeded > install.status.freeBytes)) requestFile(id);
+          else void install.start([id]);
+        }} onError={setProblem}
+        onStatus={() => { setProblem(""); install.reload(); changed(); }} />}
+      {!component && ((selected === family.files && current.has(file.id)) || optional.has(file.id)) && file.presence === "missing" && (
+        <button type="button" className="md-btn" disabled={install.downloading} onClick={() => {
+          if (optional.has(file.id)) useFamilies.getState().askFamily(family.id, [file.id]);
+          else void downloadBase({ family: family.id, only: [file.id] }, install.reload);
+        }}>
+          <Download size={14} />{t("setup.downloadOne")}
+        </button>
+      )}
+    </li>;
+  };
+  return <>
+    {ask && install.status && components.has(ask) && <DownloadConfirm ids={[ask]} status={install.status}
+      onCancel={() => requestFile(null)} onConfirm={() => {
+        requestFile(null);
+        if (!install.downloading) void install.start([ask]);
+      }} />}
+    {problem && <p className="md-quiet" role="alert">{problem}</p>}
+    <ul className="fm-files">{selected.filter(file => !optional.has(file.id)).map(row)}</ul>
+    {extras.length > 0 && <>
+      <span className="md-kick">{t("create.parts.diagnosisOptional")}</span>
+      <ul className="fm-files" aria-label={t("create.parts.diagnosisOptional")}>{extras.map(row)}</ul>
+    </>}
+    {others.length > 0 && <details>
+      <summary>{t("models.baseCatalog.other")} · {others.length}</summary>
+      <ul className="fm-files">{others.map(row)}</ul>
+    </details>}
+  </>;
+}
+
+function FamilyCard({ overview, family, tools }: { overview: Overview; family: FamilyView; tools?: FileTools }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [issue, setIssue] = useState("");
   const chosen = useFamilies((s) => s.quants[family.id] ?? null);
   const engine = useFamilies((s) => engineBytes(engineNeed(family, s.cards, s.components)));
+  const card = useFamilies((s) => usableCard(family, s.cards));
   const wanted = wantedOf(family, chosen);
   const status = { kind: "family", family, wanted } as const;
-  const missing = wanted.missing.length;
-  const lacks = wanted.missing.map((file) => file.name).join(", ");
+  const quant = wanted.variant;
+  const starting = useFamilies((s) => s.starting);
+  const needsFiles = engine > 0 || (wanted.missing.length > 0 && (!wanted.exact || !requiredCount(family).complete));
+  const activateQuant = async (value: string) => {
+    setSaving(true);
+    setIssue("");
+    try {
+      await api.setSelection("quant." + family.id, value);
+      if (tools) tools.changed();
+      else await useFamilies.getState().load();
+    } catch (error) {
+      setIssue(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <article className="fm-card" aria-label={family.name} data-family={family.id}>
       <header className="fm-head">
-        <button type="button" className="fm-open" aria-expanded={open} {...named(t("models.families.details", { name: family.name }))} onClick={() => setOpen(!open)}>
-          {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}<b>{family.name}</b>
-        </button>
+        <b>{family.name}</b>
         <StatusLine view={status} showReason={!open} />
-        <span className="md-grow" />
-        {missing > 0 && (
-          <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askFamily(family.id)}>
-            <Download size={14} />{t(wanted.exact ? "models.families.getAll" : "models.families.getAllLeast", { size: fmtBytes(wanted.missingBytes + engine) })}
+      </header>
+      {family.variants.length > 0 && <Quants overview={overview} family={family} taken={quant} tools={tools} />}
+      <div className="fm-row">
+        {needsFiles && (
+          <button type="button" className="md-btn main" disabled={starting || tools?.install.downloading}
+            onClick={() => void downloadBase({ family: family.id }, tools?.install.reload)}>
+            <Download size={14} />{t(wanted.exact ? "models.baseCatalog.download" : "models.baseCatalog.downloadFrom",
+              { quant: quant?.quant ?? family.name, size: fmtBytes(wanted.missingBytes + engine) })}
           </button>
         )}
-      </header>
-      {missing > 0 && <p className="md-quiet fm-lacks">{t("models.families.lacks", { names: lacks })}</p>}
-      {open && <Detail overview={overview} status={status} />}
+        {quant?.installed && !quant.picked && !needsFiles ? (
+          <button type="button" className="md-btn main" disabled={saving} onClick={() => void activateQuant(quant.quant)}>
+            {t("models.baseCatalog.use", { quant: quant.quant })}
+          </button>
+        ) : card && !needsFiles && <button type="button" className="md-btn main" onClick={() => {
+          if (applySettings(family)) askPromptFocus();
+        }}>
+          <Sparkles size={14} />{t("models.sets.openInCreate")}
+        </button>}
+        <button type="button" className="fm-open md-btn" aria-expanded={open}
+          onClick={() => setOpen(!open)}>
+          {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}{t("models.baseCatalog.details")}
+        </button>
+      </div>
+      {issue && <p className="md-quiet" role="alert">{issue}</p>}
+      {open && <Detail overview={overview} status={status} tools={tools} />}
     </article>
   );
 }
 
-function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
+function SetHead({ overview, set, tools }: { overview: Overview; set: SetView; tools?: FileTools }) {
   const { t } = useTranslation();
   const { total } = setSizes(set);
+  const starting = useFamilies((s) => s.starting);
+  const members = overview.families.filter((family) => set.families.includes(family.id));
+  const readiness = members.length === set.families.length ? requiredCount(...members) : undefined;
   const engine = useFamilies((s) => engineBytes(engineOf(overview, { set: set.id }, s.cards, s.components)));
   return (
     <div className="fm-sethead">
       <div className="fm-row">
         <b>{set.name}</b>
-        <StatusLine view={{ kind: "set", set }} />
+        <StatusLine view={{ kind: "set", set, readiness }} />
         <span className="md-grow" />
-        {!set.complete && set.missing.length > 0 && (
-          <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askSet(set.id)}>
+        {!readiness?.complete && !set.complete && set.missing.length > 0 && (
+          <button type="button" className="md-btn main" disabled={starting || tools?.install.downloading} onClick={() => void downloadBase({ set: set.id }, tools?.install.reload)}>
             <Download size={14} />{t("models.families.installSet", { name: set.name, size: fmtBytes(set.missing_bytes + engine) })}
           </button>
         )}
@@ -288,15 +390,6 @@ const SET_CATEGORIES = [
   { id: "light", key: "models.sets.light" },
 ] as const satisfies readonly { id: SetCategory; key: ParseKeys }[];
 
-const ROLE_KEY = {
-  main: "models.sets.flagships",
-  top: "models.sets.badgeTop",
-  photo: "models.sets.photo",
-  text: "models.sets.text",
-  composition: "models.sets.edit",
-  light: "models.sets.light",
-} as const satisfies Record<string, ParseKeys>;
-
 function matchesCategory(set: SetView, category: SetCategory): boolean {
   switch (category) {
     case "all": return true;
@@ -309,79 +402,7 @@ function matchesCategory(set: SetView, category: SetCategory): boolean {
   }
 }
 
-function SetShowcaseCard({ overview, set, expanded, onToggle }: {
-  overview: Overview;
-  set: SetView;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const { t, i18n: { language: overviewLanguage } } = useTranslation();
-  const { total } = setSizes(set);
-  const engine = useFamilies((s) => engineBytes(engineOf(overview, { set: set.id }, s.cards, s.components)));
-  const cards = useCreate((s) => s.models);
-  const setSection = useStore((s) => s.setSection);
-  const cover = familyCoverUrl(set.families[0], set.id);
-  const usableCard = cards.find((card) => !card.unavailable && set.families.includes(card.family));
-  const roleKey = Object.hasOwn(ROLE_KEY, set.role) ? ROLE_KEY[set.role as keyof typeof ROLE_KEY] : null;
-  const roleLabel = roleKey ? t(roleKey) : categoryLabel(set, overviewLanguage);
-  const isLeader = set.recommended || set.role === "top" || set.role === "main";
-  return (
-    <article className={`fm-set-card${expanded ? " expanded" : ""}${set.complete ? " installed" : ""}`} data-set-card={set.id}>
-      <div className="fm-set-cover">
-        {cover
-          ? <img src={cover} alt="" loading="lazy" draggable={false} />
-          : <div className="fm-set-cover-ph" aria-hidden="true">{set.name}</div>}
-        <div className="fm-set-badges">
-          {set.recommended && (
-            <span className="fm-badge accent"><Star size={12} aria-hidden="true" />{t("models.families.recommended")}</span>
-          )}
-          {!set.recommended && isLeader && roleLabel && (
-            <span className="fm-badge">{roleLabel}</span>
-          )}
-          {!isLeader && roleLabel && (
-            <span className="fm-badge">{roleLabel}</span>
-          )}
-          {set.complete && (
-            <span className="fm-badge good"><Check size={12} aria-hidden="true" />{t("setup.installed")}</span>
-          )}
-        </div>
-      </div>
-      <div className="fm-set-body">
-        <div className="fm-set-title-row">
-          <b>{set.name}</b>
-          <span className="fm-set-vram mono">{t("models.families.forGb", { gb: set.for_gb.from })}</span>
-        </div>
-        {roleKey && set.role_text && <p className="md-quiet fm-set-desc">{set.role_text}</p>}
-        <div className="fm-set-meta">
-          <StatusLine view={{ kind: "set", set }} />
-          {total !== null && <span className="md-quiet mono">{fmtBytes(total)}</span>}
-        </div>
-        <div className="fm-set-acts">
-          {!set.complete && set.missing.length > 0 && (
-            <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askSet(set.id)}>
-              <Download size={14} />{t("models.families.installSet", { name: set.name, size: fmtBytes(set.missing_bytes + engine) })}
-            </button>
-          )}
-          {set.complete && usableCard && (
-            <button type="button" className="md-btn main" onClick={() => {
-              useCreate.getState().set({ modelId: usableCard.id });
-              askPromptFocus();
-              setSection("create");
-            }}>
-              <Sparkles size={14} />{t("models.sets.openInCreate")}
-            </button>
-          )}
-          <button type="button" className="md-btn" aria-expanded={expanded} onClick={onToggle}>
-            <ChevronDown size={14} className={expanded ? "rotate-180 transition-transform" : "transition-transform"} aria-hidden="true" />
-            {expanded ? t("models.sets.hideVariants") : t("models.sets.variantsCount", { count: set.families.length })}
-          </button>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-export default function FamilyBlock({ recommendedOnly = false, query = "" }: { recommendedOnly?: boolean; query?: string }) {
+export default function FamilyBlock({ query = "", tools }: { query?: string; tools?: FileTools }) {
   const { t, i18n } = useTranslation();
   const overview = useFamilies((s) => s.overview);
   const phase = useFamilies((s) => s.phase);
@@ -393,37 +414,50 @@ export default function FamilyBlock({ recommendedOnly = false, query = "" }: { r
   const [picked, setPicked] = useState<string | null>(null);
   const [category, setCategory] = useState<SetCategory>("all");
   const [fitsOnly, setFitsOnly] = useState(false);
+  const [versionId, setVersionId] = useState<string | null>(null);
+  const [onlyLocal, setOnlyLocal] = useState(false);
   useEffect(() => { void useFamilies.getState().load(); }, []);
   const failure = problem ? <Failure row view={problem} onRetry={() => { void useFamilies.getState().load(); }} /> : null;
   if (phase === "failed" && failure) return failure;
   if (!overview) return <div className="md-rowline" role="status">{t("models.loading")}</div>;
-  if (overview.sets.length === 0) return <p className="md-quiet">{t("models.families.none")}</p>;
-  const reco = overview.sets.find((one) => one.id === overview.recommended_set) ?? null;
-  const singleMode = overview.sets.length === 1;
-  const categories: { id: string; label: string }[] = SET_CATEGORIES.map((item) => ({ id: item.id, label: t(item.key) }));
+  const groups = baseGroups(overview);
+  if (!groups.length) return <p className="md-quiet">{t("models.families.none")}</p>;
+  const categories: { id: string; label: string }[] = SET_CATEGORIES
+    .filter(item => item.id === "all" || overview.sets.some(set => matchesCategory(set, item.id)))
+    .map(item => ({ id: item.id, label: t(item.key) }));
   for (const set of overview.sets) {
     if (!categories.some((item) => item.id !== "all" && matchesCategory(set, item.id))) {
       categories.push({ id: "role:" + set.role, label: categoryLabel(set, i18n.language) });
     }
   }
   const selected = categories.some((item) => item.id === category) ? category : "all";
-  const visibleSets = overview.sets.filter((one) => {
-    if (!singleMode && !matchesCategory(one, selected)) return false;
-    const label = categories.find((item) => item.id !== "all" && matchesCategory(one, item.id))?.label ?? "";
-    if (!matchesCatalogue(one, membersOf(overview, one), query, label)) return false;
-    if (fitsOnly && one.fit === "does_not_fit") return false;
-    return true;
-  });
-  const activeSet = singleMode
-    ? visibleSets[0]
-    : (picked ? visibleSets.find((one) => one.id === picked) ?? null : null);
+  const local = (family: FamilyView) => hasLocalWeights(family, tools?.install.status);
+  const recommended = (group: BaseGroup) => group.sets.some(set => set.recommended || set.id === overview.recommended_set);
+  const visible = groups.map(group => ({
+    ...group,
+    versions: group.versions.filter(version => {
+      if (onlyLocal && !local(version)) return false;
+      if (fitsOnly && (version.pick?.fit === "does_not_fit" && !version.variants.some(v => v.fit !== "does_not_fit"))) return false;
+      const members = group.sets.filter(set => set.families.includes(version.id));
+      const sets = members.length ? members : group.sets;
+      if (!sets.length) return selected === "all" && matchesCatalogue({ ...group, role: "" }, [version], query, "");
+      return sets.some(set => {
+        if (!matchesCategory(set, selected)) return false;
+        const label = categories.find(item => item.id !== "all" && matchesCategory(set, item.id))?.label ?? "";
+        return matchesCatalogue(set, [version], query, group.name + " " + label);
+      });
+    }),
+  })).filter(group => group.versions.length);
+  const active = visible.find(group => group.id === picked) ?? visible.find(recommended) ?? visible[0];
+  const version = active && (active.versions.find(item => item.id === versionId)
+    ?? active.versions.find(local) ?? active.versions[0]);
   const { lead, tail, warn } = catalogueLine(catalogueBeforeRefresh ?? overview, refreshed, new Date(), i18n.language);
   return (
-    <section className="fm-block" aria-label={t("models.families.title")}>
+    <section className="fm-block" aria-label={t("models.baseCatalog.title")}>
       {failure}
       <div className="fm-catalogue-head">
         <div className="fm-row fm-catalogue-heading">
-          <span className="md-kick">{t(recommendedOnly ? "models.recommended" : "models.families.title")}</span>
+          <span className="md-kick">{t("models.baseCatalog.title")}</span>
           <span className="md-quiet fm-space">{overview.free_bytes === null ? t("models.families.spaceUnknown", { used: fmtBytes(overview.on_disk_bytes) }) : t("models.families.space", { used: fmtBytes(overview.on_disk_bytes), free: fmtBytes(overview.free_bytes) })}</span>
         </div>
         <p className="md-quiet fm-catalogue-line" role="status">
@@ -445,42 +479,59 @@ export default function FamilyBlock({ recommendedOnly = false, query = "" }: { r
           )}
         </div>
       )}
-      {singleMode && !activeSet && <p className="md-quiet">{t("models.sets.emptyFilter")}</p>}
-      {!singleMode && (
-        <>
-          <div className="fm-filter-row">
-            <div className="md-seg" role="group" aria-label={t("models.families.sets")}>
-              {categories.map((item) => (
-                <button key={item.id} type="button" className={selected === item.id ? "on" : ""} aria-pressed={selected === item.id} onClick={() => setCategory(item.id)}>
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <button type="button" className={`md-pick${fitsOnly ? " on" : ""}`} aria-pressed={fitsOnly} onClick={() => setFitsOnly((was) => !was)}>
-              {t("models.sets.fitsOnly")}
-            </button>
+      <div className="fm-filter-row">
+        {categories.length > 1 && <div className="md-seg" role="group" aria-label={t("models.families.sets")}>
+          {categories.map(item => <button key={item.id} type="button" className={selected === item.id ? "on" : ""}
+            aria-pressed={selected === item.id} onClick={() => setCategory(item.id)}>{item.label}</button>)}
+        </div>}
+        <button type="button" className={fitsOnly ? "md-pick on" : "md-pick"} aria-pressed={fitsOnly} onClick={() => setFitsOnly(!fitsOnly)}>
+          {t("models.sets.fitsOnly")}
+        </button>
+        <button type="button" className={onlyLocal ? "md-pick on" : "md-pick"} aria-pressed={onlyLocal} onClick={() => setOnlyLocal(!onlyLocal)}>
+          {t("models.baseCatalog.local")}
+        </button>
+        {overview.vram_bytes > 0 && <span className="md-quiet mono">{t("models.baseCatalog.vram", { vram: fmtBytes(overview.vram_bytes) })}</span>}
+      </div>
+      {!active || !version ? <p className="md-quiet">{t("models.sets.emptyFilter")}</p> :
+        <div className="fm-browser">
+          <div className="fm-families" role="group" aria-label={t("models.baseCatalog.family")}>
+            {visible.map(group => {
+              const cover = familyCoverUrl(group.versions[0].id, group.id);
+              const installed = group.versions.some(one => requiredCount(one).complete);
+              const partial = !installed && group.versions.some(local);
+              const recommendedForCard = recommended(group);
+              const vram = group.sets.find(set => set.recommended)?.for_gb.from ?? group.sets[0]?.for_gb.from;
+              return <button type="button" key={group.id} className="fm-family" data-set-card={group.id}
+                aria-pressed={active.id === group.id} onClick={() => { setPicked(group.id); setVersionId(null); }}>
+                {cover && <img src={cover} alt="" loading="lazy" />}
+                <span className="fm-family-name">
+                  <b>{group.name}</b>
+                  <small>{recommendedForCard ? t("models.families.recommended") : vram ? t("models.families.forGb", { gb: vram }) : null}</small>
+                </span>
+                {recommendedForCard && <Star size={14} aria-hidden="true" />}
+                {installed ? <Check size={15} {...named(t("setup.installed"))} /> :
+                  partial && <span className="md-quiet">{t("models.baseCatalog.partial")}</span>}
+              </button>;
+            })}
           </div>
-          {visibleSets.length === 0 ? (
-            <p className="md-quiet">{t("models.sets.emptyFilter")}</p>
-          ) : (
-            <div className="fm-sets-grid">
-              {visibleSets.map((set) => (
-                <SetShowcaseCard key={set.id} overview={overview} set={set} expanded={picked === set.id}
-                  onToggle={() => setPicked((was) => (was === set.id ? null : set.id))} />
-              ))}
-            </div>
-          )}
-        </>
-      )}
-      {activeSet && (
-        <div className="fm-expanded-box">
-          {!singleMode && <SetHead overview={overview} set={activeSet} />}
-          {singleMode && reco && <SetHead overview={overview} set={activeSet} />}
-          <div className="fm-cards">
-            {membersOf(overview, activeSet).map((family) => <FamilyCard key={family.id} overview={overview} family={family} />)}
+          <div className="fm-selected">
+            {active.versions.length > 1 && <div className="fm-row fm-versions" role="group" aria-label={t("models.baseCatalog.version")}>
+              {active.versions.map(one => <button type="button" key={one.id} data-version={one.id}
+                aria-pressed={one.id === version.id} className={one.id === version.id ? "md-pick on" : "md-pick"}
+                onClick={() => setVersionId(one.id)}>
+                {one.name}
+                {requiredCount(one).complete ? <Check size={14} {...named(t("setup.installed"))} /> : local(one) && <small>{t("models.baseCatalog.partial")}</small>}
+              </button>)}
+            </div>}
+            <FamilyCard key={version.id} family={version} overview={overview} tools={tools} />
+            {active.sets.filter(set => set.families.length > 1 && !query.trim() && !onlyLocal && !fitsOnly).map(set => (
+              <details key={set.id}>
+                <summary>{t("models.families.sets")} · {set.name}</summary>
+                <SetHead overview={overview} set={set} tools={tools} />
+              </details>
+            ))}
           </div>
-        </div>
-      )}
+        </div>}
     </section>
   );
 }

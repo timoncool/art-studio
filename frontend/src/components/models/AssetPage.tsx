@@ -4,8 +4,13 @@ import { ExternalLink, FileSearch, ShieldAlert, ShieldCheck, Sparkles, Trash2, T
 import { named } from "../../lib/a11y";
 import type { Asset, KeptExample, Media } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
+import { useStore } from "../../store";
+import { useCreate } from "../create/createStore";
+import { askPromptFocus } from "../create/promptFocus";
 import { useEscapeLayer } from "../../lib/escape";
 import { fmtBytes } from "../../lib/format";
+import { exampleFacts } from "./exampleFacts";
+import ExampleGenerate from "./ExampleGenerate";
 import Lightbox from "../viewer/Lightbox";
 import type { LightboxItem } from "../viewer/lightboxLogic";
 import { useAssets } from "./assetsStore";
@@ -28,6 +33,15 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
   const { t, i18n } = useTranslation();
   const adult = useModels((s) => s.adult);
   const close = () => useAssets.getState().open(null);
+  const id = asset.kind === "checkpoint" && asset.verified ? "checkpoint-" + asset.sha256.toLowerCase() : null;
+  const checkpoint = useCreate(s => id && s.models.find(m => m.id === id && m.place === "local" && !m.unavailable));
+  const chooseCheckpoint = () => {
+    if (!checkpoint || !useCreate.getState().models.includes(checkpoint)) return;
+    useCreate.getState().set({ modelId: checkpoint.id });
+    close();
+    askPromptFocus();
+    useStore.getState().setSection("create");
+  };
   useEscapeLayer(close, true, false);
   const sheet = useRef<HTMLElement>(null);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -42,6 +56,7 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
   const shown: LightboxItem[] = useMemo(
     () => asset.examples.filter((example) => blurRadius(example.adult_level, EXAMPLE_TILE, adult) === 0).map((example) => ({
       id: String(example.n), prompt: example.prompt ?? "", width: example.width ?? 0, height: example.height ?? 0,
+      ...exampleFacts(example.params),
       remote: { file: catalog.exampleUrl(asset.id, example.n, true), thumb: catalog.exampleUrl(asset.id, example.n) },
     })),
     [asset, adult],
@@ -88,6 +103,11 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
         </header>
         <div className="md-cols">
           <div className="md-left">
+            {asset.kind === "checkpoint" && <section className="md-block">
+              {checkpoint
+                ? <button type="button" className="md-btn" onClick={chooseCheckpoint}><Sparkles size={14} />{t("models.toCreate")}</button>
+                : <p className="md-quiet">{t("models.checkpointOffline")}</p>}
+            </section>}
             {description && (
               <section className="md-block">
                 <span className="md-kick">{t("models.page.description")}</span>
@@ -175,7 +195,12 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
             )}
           </div>
         </div>
-        {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}
+        {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)}
+          actions={item => {
+            const example = asset.examples.find(one => String(one.n) === item.id);
+            return example && <ExampleGenerate example={example} family={asset.family}
+              checkpoint={asset.kind === "checkpoint" ? asset.name : null} close={close} />;
+          }} />}
       </aside>
     </>
   );

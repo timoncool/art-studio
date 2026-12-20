@@ -27,6 +27,8 @@ mod memory_api;
 mod network_api;
 pub(crate) mod cloud_policy;
 mod cloud_policy_api;
+mod openrouter_catalog;
+mod cloud_generation;
 mod cloud_quote;
 mod pipelines_api;
 mod plugins_api;
@@ -78,7 +80,9 @@ pub(crate) use hub::{unit_done as hub_unit_done, UnitWork as HubUnitWork};
 mod fail;
 mod http;
 
-pub(crate) use context::{carry, carry_job};
+pub(crate) use context::{carry, carry_job, output_folder};
+#[cfg(test)]
+pub(crate) use context::RequestContext;
 pub(crate) use revisions::{last_author, revision, save_with_revision, seed as seed_revision, PROJECT_CHANGED};
 
 pub(crate) fn check_project_revision(dir: &std::path::Path) -> Result<(), String> {

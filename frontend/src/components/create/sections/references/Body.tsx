@@ -5,6 +5,7 @@ import { useSections } from "../../sections";
 import { sectionEnabled } from "../../form/sectionSwitches";
 import { useSize } from "../../form/hooks";
 import { accepts } from "../../form/size";
+import AccessoryDownloads from "../../../models/AccessoryDownloads";
 import SketchReference from "./SketchReference";
 import { PoseReference } from "../../../pose/PoseReference";
 import type { ModelCard } from "../../../../lib/art";
@@ -202,6 +203,9 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         takeDrop(event.dataTransfer, slotId);
       }}
     >
+      {model?.place === "local" && limitOf(model.caps) > 0 && model.model_parts?.reference_downloads && (
+        <AccessoryDownloads owner={model.id} target="references" offers={model.model_parts.reference_downloads} />
+      )}
       {size && model && <SketchReference size={size} disabled={why !== null || !accepts(model.size, size)} />}
       <PoseReference disabled={why !== null} add={addFiles} />
       <div className="cr-ref-bar">

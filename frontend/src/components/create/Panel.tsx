@@ -1,10 +1,12 @@
-import { modelLabel } from "./modelLabel";
+import { modelChoiceLabel, modelLabel } from "./modelLabel";
 import PanelResize from "./PanelResize";
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import HudGroup from "./HudGroup";
+import EditHud from "./EditHud";
+import { useEffect, useId, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, PanelRightClose, PanelRightDashed, PictureInPicture2 } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
-import { ModelCover } from "./ModelList";
+import { ModelCover, QuantLine } from "./ModelList";
 import { useFloatable } from "../../lib/useFloatable";
 import { Tip } from "../Hint";
 import PanelHelp from "../shell/PanelHelp";
@@ -26,6 +28,9 @@ import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
 import { canSwitchSection, sectionEnabled } from "./form/sectionSwitches";
 import { isTuned } from "./form/settings";
 import SizeMenu from "./form/SizeMenu";
+import CloudOptions from "./form/CloudOptions";
+import RankingSource from "./RankingSource";
+import { useCloudForm } from "./form/useCloudForm";
 import { unavailableKey } from "./modelDownload";
 import type { ModelInstall } from "./useModelInstall";
 import { SECTIONS, toggleSection, useSections, type Section } from "./sections";
@@ -117,9 +122,21 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
   );
 }
 
-export default function Panel({ model, open, install }: { model: ModelCard | undefined; open: boolean; install: ModelInstall }) {
+type PanelProps = {
+  model: ModelCard | undefined;
+  open: boolean;
+  install: ModelInstall;
+  settingsRequest?: number;
+  editRequest?: number;
+  editDock?: (onDock: () => void) => ReactNode;
+};
+
+export default function Panel({ model, open, install, settingsRequest, editRequest, editDock }: PanelProps) {
   const { t } = useTranslation();
   const models = useCreate((s) => s.models);
+  const cloudRoute = useCreate(s => s.cloudCreate);
+  const cloud = model?.place === "cloud";
+  const schema = useCloudForm(models, model);
   const label = model ? modelLabel(model, models) : t("create.noModel");
   const { count, size: batchSize, limit, total, maxCount, automatic } = useBatch();
   const setForm = useCreate(s => s.setForm);
@@ -141,7 +158,8 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const [sizesOpen, setSizesOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const basicSections = SECTIONS.filter((section) => !ADVANCED_SECTIONS.has(section.id));
+  const basicSections = SECTIONS.filter(({ id }) => !ADVANCED_SECTIONS.has(id)
+    && ((!cloud && !cloudRoute) || id === "style" || (id === "references" && !!model?.caps.references)));
   const advancedSections = SECTIONS.filter((section) => ADVANCED_SECTIONS.has(section.id));
   const advancedChanged = automatic || batchSize > 1 || gridOn || loop || seedMode !== "random" || advancedSections.some((section) => section.changed());
   const advancedExpanded = moreOpen || gridOn || (askedSection !== null && ADVANCED_SECTIONS.has(askedSection));
@@ -151,6 +169,30 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const float = useFloatable("create.settings", { x: window.innerWidth - 380, y: 72 }, { geometry, writeGeometry });
   const compact = useCreate((s) => !!s.desktopSidebars);
   const floating = float.floating && !compact;
+  const id = useId();
+  const askedAt = useSections(s => s.asked?.at);
+  const [selection, select] = useState({ editRequest, settingsRequest, askedAt, edit: false });
+  // Loading a picture into the editable surface is not a request to switch panels.
+  // Keep the choice while the next gallery picture is loading, even across a temporary lack of a canvas.
+  if (selection.editRequest !== editRequest || selection.settingsRequest !== settingsRequest || selection.askedAt !== askedAt) {
+    select({ editRequest, settingsRequest, askedAt, edit: selection.editRequest !== editRequest });
+  }
+  const edit = !!editDock && selection.edit;
+  const choose = (value: boolean) => select({ editRequest, settingsRequest, askedAt, edit: value });
+  const openDock = (value: boolean) => {
+    choose(value);
+    set({ panelOpen: true });
+  };
+  const tabs = useRef<HTMLDivElement>(null);
+  const onTabKey = (event: ReactKeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = event.key === "Home" ? false : event.key === "End" ? true : !edit;
+    choose(next);
+    tabs.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[Number(next)]?.focus();
+  };
   useEffect(() => {
     const stop = followLaunches();
     return () => {
@@ -160,9 +202,13 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   }, []);
   useGridCommands(model);
   const closeSettings = () => set({ panelOpen: false });
-  useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true), models: () => setListOpen(true) }, open ? closeSettings : undefined);
+  useFormCommands(model, {
+    sizes: () => { choose(false); setSizesOpen(true); },
+    presets: () => { choose(false); setPresetsOpen(true); },
+    models: () => { choose(false); setListOpen(true); },
+  }, open ? closeSettings : undefined);
   const onEscape = (event: ReactKeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || (!presetsOpen && !sizesOpen && !listOpen)) return;
+    if (edit || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || (!presetsOpen && !sizesOpen && !listOpen)) return;
     event.preventDefault();
     event.stopPropagation();
     if (presetsOpen) setPresetsOpen(false);
@@ -184,79 +230,108 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
               {floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
             </button>
           </Tip>}
-          <PresetsButton open={presetsOpen} onToggle={() => setPresetsOpen(!presetsOpen)} />
+          <PresetsButton open={!edit && presetsOpen} onToggle={() => { choose(false); setPresetsOpen(edit || !presetsOpen); }} />
           <Tip text={t("create.closeSettings")}>
             <button type="button" className="cr-icon" data-close-settings aria-label={t("create.closeSettings")} onClick={closeSettings}><PanelRightClose size={16} /></button>
           </Tip>
         </div>
-        <UndoNote />
-        <FormNotice />
-        {presetsOpen && <Presets onApplied={() => setPresetsOpen(false)} />}
-        <div>
-          <div className="cr-label gr-label">{t("create.model")}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} label={t("grid.compareModels")} />}</div>
-          <button type="button" className="cr-chip cr-model-card" aria-label={t("create.chooseModel")} aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
-            <span className="cr-model-who">
-              <ModelCover model={model} />
-              <span className="cr-model-text">
-                <b title={model && label !== model.name ? label : undefined}>{label}</b>
-                {model?.unavailable && <small className="bad">{t(unavailableKey(model.unavailable.code))}</small>}
-                {tuned && <small className="cr-tuned" title={t("create.form.tunedHint")}>{t("create.form.tuned")}</small>}
-                <ModelNeeds model={model} />
-              </span>
-            </span>
-            <ChevronDown size={16} />
-          </button>
-          {model && !model.unavailable && !mode && !gridOn && plan.state === "refused" && !plan.refusal.asset && (
-            <p className="cr-note warn">{t("create.launch.problem.refused", { text: plan.text })}</p>
-          )}
-          <ModelFit model={model} install={install} />
-          {listOpen && <ModelPicker models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}
-        </div>
-        <QualityRow model={model} />
-        <div className="cr-size-block">
-          <div className="cr-size-count">
-            <div className="cr-label gr-label">{t("create.size")}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
-            {(batchSize > 1 || automatic) && <output className="cr-batch-total mono">{automatic && t("settings.auto") + " · "}{t("batching.total", { total })}</output>}
-          </div>
-          {model && <SizeMenu key={model.id} model={model} open={sizesOpen} toggle={() => setSizesOpen(!sizesOpen)} />}
-          <Quantity label={t(batchSize === 1 ? "batching.pictures" : "batching.count")}
-            value={count} max={maxCount} onChange={count => set({ count })} />
-        </div>
-        <div className="cr-layers">
-          {basicSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
-          <div className="cr-adv-group">
-            <button type="button" className="cr-layer cr-adv-toggle" aria-expanded={advancedExpanded} onClick={() => setMoreOpen((was) => !was)}>
-              <span className="cr-l">
-                <ChevronRight size={16} aria-hidden="true" />
-                {t("create.advancedGroup")}
-                {advancedChanged && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
-              </span>
-            </button>
-            {advancedExpanded && (
-              <div className="cr-adv-body">
-                {advancedSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
-                <SeedRow onResize={() => setSizesOpen(true)} />
-                <AdvancedRow model={model} />
-                {limit > 1 && (
-                  <div className="cr-parallel">
-                    <Quantity label={t("batching.parallel")} description={batchHint} disabled={automatic}
-                      value={automatic ? autoPlan?.batch_size ?? 1 : batchSize} max={automatic ? limit : maxSize}
-                      onChange={batchSize => setForm({ batchSize })} />
-                    <button className="cr-batch-auto" type="button" role="switch" aria-checked={automatic}
-                      aria-label={t("settings.auto")} aria-description={t("batching.autoHint")}
-                      onClick={() => setForm({ batchSize: automatic ? 1 : "auto" })}>
-                      <span className={automatic ? "cr-tg on" : "cr-tg"} aria-hidden="true" />
-                      {t("settings.auto")}
-                      {autoPlan && <span className="mono">{autoPlan.batch_count}×{autoPlan.batch_size}</span>}
-                    </button>
-                    <p className="cr-note">{automatic ? batchHint : t("batching.advice")}</p>
+        {editDock && <div className="cr-dock-tabs" ref={tabs} role="tablist" aria-label={t("create.settings")} onKeyDown={onTabKey}>
+          <button type="button" role="tab" id={id + "-gen"} aria-controls={id + "-generation"}
+            aria-selected={!edit} tabIndex={edit ? -1 : 0} onClick={() => choose(false)}>{t("create.generationTab")}</button>
+          <button type="button" role="tab" id={id + "-edit"} aria-controls={id + "-editing"}
+            aria-selected={edit} tabIndex={edit ? 0 : -1} onClick={() => choose(true)}>{t("create.editTab")}</button>
+        </div>}
+        <div className="cr-generation-dock" id={id + "-generation"} role={editDock ? "tabpanel" : undefined}
+          aria-labelledby={editDock ? id + "-gen" : undefined} hidden={edit}>
+          <UndoNote />
+          <FormNotice />
+          {presetsOpen && <Presets onApplied={() => setPresetsOpen(false)} />}
+          <HudGroup group="generation">
+          <EditHud id="model" label={t("create.model")} className="cr-hud-model" minW={268} autoHeight
+              forceDock={compact} onDock={() => openDock(false)} place={() => ({ x: 68, y: 86, w: 332, h: 380 })}
+              headerAction={model && !cloud && <CompareButton what="model" values={[model.id]} name={t("create.model")} label={t("grid.compareModels")} />}>
+            <div>
+              <button type="button" className="cr-chip cr-model-card" aria-label={t("create.chooseModel")} aria-description={model && modelChoiceLabel(model, models)} aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
+                <span className="cr-model-who">
+                  <ModelCover model={model} />
+                  <span className="cr-model-text">
+                    <b title={model && label !== model.name ? label : undefined}>{label}</b>
+                    {model && <QuantLine card={model} error={!!model.unavailable} status={model.unavailable && t(unavailableKey(model.unavailable.code))} />}
+                    {tuned && <small className="cr-tuned" title={t("create.form.tunedHint")}>{t("create.form.tuned")}</small>}
+                    {!cloud && <ModelNeeds model={model} />}
+                  </span>
+                </span>
+                <ChevronDown size={16} />
+              </button>
+              {model && !model.unavailable && !mode && !gridOn && plan.state === "refused" && !plan.refusal.asset && (
+                <p className="cr-note warn">{t("create.launch.problem.refused", { text: plan.text })}</p>
+              )}
+              {cloud && !listOpen && <RankingSource models={[model]} />}
+              {cloudRoute && !models.length && <p className="cr-note" role="status">{t("create.cloudControls.none")}</p>}
+              {!cloud && !cloudRoute && <ModelFit model={model} install={install} />}
+              {listOpen && <ModelPicker key={cloudRoute ? "cloud" : "local"} models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}
+            </div>
+          </EditHud>
+          <EditHud id="quality" className="cr-hud-quality" minW={268} autoHeight
+              label={cloud ? t("viewer.parameters") : t("create.layer.quality") + " · " + t("create.size")} forceDock={compact}
+              onDock={() => openDock(false)} place={() => ({ x: 86, y: 202, w: 332, h: 380 })}>
+            <div className="cr-dock-quality">
+              {cloud ? <CloudOptions model={model} schema={schema} open={sizesOpen} toggle={() => setSizesOpen(!sizesOpen)} />
+                : !cloudRoute && <QualityRow model={model} />}
+              <div className="cr-size-block">
+                {!cloud && !cloudRoute && <div className="cr-size-count">
+                  <div className="cr-label gr-label">{t("create.size")}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
+                  {(batchSize > 1 || automatic) && <output className="cr-batch-total mono">{automatic && t("settings.auto") + " · "}{t("batching.total", { total })}</output>}
+                </div>}
+                {!cloud && model && <SizeMenu key={model.id} model={model} open={sizesOpen} toggle={() => setSizesOpen(!sizesOpen)} />}
+                <Quantity label={t(batchSize === 1 ? "batching.pictures" : "batching.count")}
+                  value={count} max={maxCount} onChange={count => set({ count })} />
+              </div>
+            </div>
+          </EditHud>
+          <EditHud id="extras" label={t("viewer.parameters")} className="cr-hud-extras" minW={268} autoHeight
+              forceDock={compact} onDock={() => openDock(false)} place={() => ({ x: 104, y: 310, w: 332, h: 410 })}>
+            <div className="cr-layers">
+              {basicSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
+              {!cloud && !cloudRoute && <div className="cr-adv-group">
+                <button type="button" className="cr-layer cr-adv-toggle" aria-expanded={advancedExpanded} onClick={() => setMoreOpen((was) => !was)}>
+                  <span className="cr-l">
+                    <ChevronRight size={16} aria-hidden="true" />
+                    {t("create.advancedGroup")}
+                    {advancedChanged && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
+                  </span>
+                </button>
+                {advancedExpanded && (
+                  <div className="cr-adv-body">
+                    {advancedSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
+                    <SeedRow onResize={() => setSizesOpen(true)} />
+                    <AdvancedRow model={model} />
+                    {limit > 1 && (
+                      <div className="cr-parallel">
+                        <Quantity label={t("batching.parallel")} description={batchHint} disabled={automatic}
+                          value={automatic ? autoPlan?.batch_size ?? 1 : batchSize} max={automatic ? limit : maxSize}
+                          onChange={batchSize => setForm({ batchSize })} />
+                        <button className="cr-batch-auto" type="button" role="switch" aria-checked={automatic}
+                          aria-label={t("settings.auto")} aria-description={t("batching.autoHint")}
+                          onClick={() => setForm({ batchSize: automatic ? 1 : "auto" })}>
+                          <span className={automatic ? "cr-tg on" : "cr-tg"} aria-hidden="true" />
+                          {t("settings.auto")}
+                          {autoPlan && <span className="mono">{autoPlan.batch_count}×{autoPlan.batch_size}</span>}
+                        </button>
+                        <p className="cr-note">{automatic ? batchHint : t("batching.advice")}</p>
+                      </div>
+                    )}
+                    <LoopRow />
                   </div>
                 )}
-                <LoopRow />
-              </div>
-            )}
-          </div>
+              </div>}
+            </div>
+          </EditHud>
+          </HudGroup>
         </div>
+        {editDock && <div className="cr-edit-dock" id={id + "-editing"} role="tabpanel" aria-labelledby={id + "-edit"} hidden={!edit}>
+          {editDock(() => openDock(true))}
+        </div>}
       </div>
       {open && !compact && <PanelResize left={false} floating={floating} label={t("create.settings")} />}
     </aside>

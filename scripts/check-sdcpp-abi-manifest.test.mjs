@@ -40,3 +40,15 @@ test('checks both log callback ABIs independently', () => {
     const newOnly = source.replace('fn(LogCb, *mut c_void),', 'fn(LogCb, *mut c_void, bool),');
     assert.deepEqual(checkSdcppAbi(newOnly), ['Changed signature for required export: sd_set_log_callback']);
 });
+
+test('checks the upscale callback separately from mandatory engine exports', () => {
+    const name = 'sd_upscaler_set_progress_callback';
+    const error = 'Expected one typed, upscale-only lookup: ' + name;
+    const lookup = 'get::<UpscaleProgressFn>(b"' + name + '\\0")';
+    assert.deepEqual(checkSdcppAbi(source.replace(lookup, '')), [error]);
+    assert.deepEqual(checkSdcppAbi(source + '\nlib.' + lookup), [error]);
+    assert.deepEqual(checkSdcppAbi(source.replace('fn upscale_progress(', 'fn load_extra(')), [error]);
+    assert.deepEqual(checkSdcppAbi(source.replace('fn(*mut Upscaler, Option<ProgressCbV2>', 'fn(*mut Ctx, Option<ProgressCbV2>')), [error]);
+    assert.deepEqual(checkSdcppAbi(source.replace(declaration, entry + '\n' + entry.replace('sd_version', name))),
+        ['Unexpected required export: ' + name]);
+});

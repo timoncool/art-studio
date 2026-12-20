@@ -1,3 +1,4 @@
+import PromptVoice from "../../../voice/PromptVoice";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, FilePlus2, ImagePlus, Palette, Pencil, Plus, Search, Star, Upload, X } from "lucide-react";
@@ -137,9 +138,13 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
             <FaultNote fault={renderError} what={t("prompts.style.renderFailed", { detail: renderError.detail })} why={t("prompts.fix.other")}
               action={model ? { label: t("create.prompt.retry"), run: () => renderPreviews() } : undefined} />
           )}
-          <label className="st-subject">{t("prompts.style.subject")}
-            <input className="cr-input" value={subject} placeholder={t("prompts.style.subjectPlaceholder")} onChange={(event) => useStyle.getState().setSubject(event.target.value)} />
-          </label>
+          <div className="flex items-end gap-2">
+            <label className="st-subject min-w-0 flex-1">{t("prompts.style.subject")}
+              <input className="cr-input" value={subject} placeholder={t("prompts.style.subjectPlaceholder")} onChange={(event) => useStyle.getState().setSubject(event.target.value)} />
+            </label>
+            <PromptVoice fieldKey="style:subject" label={t("prompts.style.subject")} value={subject}
+              onChange={next => useStyle.getState().setSubject(next)} disabled={queuing} />
+          </div>
           <div className="st-import">
             <input className="cr-input mono" value={path} placeholder={t("prompts.style.importUrlOrPathPlaceholder")} aria-label={t("prompts.style.importUrlOrPathPlaceholder")} onChange={(event) => setPath(event.target.value)} />
             <button type="button" className="cr-chip cr-small" disabled={path.trim() === ""} onClick={() => void importFile()}><Upload size={14} />{t("prompts.style.import")}</button>

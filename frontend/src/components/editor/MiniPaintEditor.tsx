@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { transferImages } from "../create/imageTransfer";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { Images, Loader2 } from "lucide-react";
 import { art } from "../../lib/art";
 import { getCoded, sendCoded } from "../../lib/api";
 import { errorText } from "../../lib/errorText";
@@ -8,9 +9,9 @@ import { useEscapeLayer } from "../../lib/escape";
 import { THEME_EVENT } from "../../lib/theme";
 import { currentProjectVersion } from "../projects/current";
 import { forgetEditorSource, rememberEditorSource } from "./editorReload";
-import { useEditor } from "./editorStore";
+import { protectEditor, useEditor } from "./editorStore";
 import { topModal } from "../../lib/modal";
-import { useModalTab } from "../../lib/modalTab";
+import { useStore } from "../../store";
 import ConfirmDialog from "../ConfirmDialog";
 import "./editor.css";
 
@@ -42,7 +43,7 @@ function installEditor(): Promise<string | undefined> {
 
 type MiniPaintWindow = Window & {
   State?: { action_history: unknown[]; action_history_index: number };
-  AppConfig?: { WIDTH: number; HEIGHT: number };
+  AppConfig?: { WIDTH: number; HEIGHT: number; layers?: { type: string; link?: HTMLImageElement }[] };
   Layers?: {
     convert_layers_to_canvas: (context: CanvasRenderingContext2D) => void;
     insert: (layer: Record<string, unknown>) => Promise<unknown>;
@@ -61,7 +62,7 @@ function studioThemeStyle(): string {
   const bg = v("--color-bg"), surface = v("--color-surface"), surface2 = v("--color-surface-2"), overlay = v("--color-overlay");
   const border = v("--color-border"), text = v("--color-text"), muted = v("--color-muted");
   const accent = v("--color-accent"), accentFill = v("--color-accent-fill"), accent2 = v("--color-accent-2");
-  const radius = getComputedStyle(document.querySelector(".ed-back") ?? document.documentElement).borderRadius;
+  const radius = v("--radius-md") || "6px";
   const vars = (dark: boolean) => `
     --background: ${bg};
     --text-color: ${text};
@@ -97,7 +98,9 @@ function studioThemeStyle(): string {
     --button-border-radius: ${radius};
     --input-border-radius: ${radius};
   `;
-  return `body.theme-dark { ${vars(true)} } body.theme-light { ${vars(false)} }`;
+  return `body.theme-dark { ${vars(true)} } body.theme-light { ${vars(false)} }
+    body.theme-light .submenu a.logo::after { filter: brightness(0) opacity(.8); }
+  `;
 }
 
 function paintTheme(win: MiniPaintWindow): void {
@@ -126,17 +129,33 @@ async function insertPicture(win: MiniPaintWindow, work: string, name: string, c
   });
   if (!current()) return;
   const img = win.document.createElement("img");
-  img.src = dataUrl;
-  await (img.decode ? img.decode() : new Promise<void>((resolve, reject) => {
-    img.onload = () => resolve();
-    img.onerror = () => reject(new Error("image failed"));
-  }));
+  if (img.decode) {
+    img.src = dataUrl;
+    await img.decode();
+  } else {
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("image failed"));
+      img.src = dataUrl;
+    });
+  }
   if (!current()) return;
   await win.Layers!.insert({
     name, type: "image", data: img,
     width: img.naturalWidth, height: img.naturalHeight,
     width_original: img.naturalWidth, height_original: img.naturalHeight,
   });
+  if (!current()) return;
+  // miniPaint 4.16 clones the decoded image. Its insert promise alone does not
+  // guarantee that the displayed layer is ready for the first PNG export.
+  const config = win.AppConfig;
+  const layer = config?.layers?.find(item => item.type === "image")?.link;
+  if (layer?.decode) await layer.decode();
+  if (!current()) return;
+  if (config && (config.WIDTH !== img.naturalWidth || config.HEIGHT !== img.naturalHeight ||
+      (config.layers && (!layer || layer.naturalWidth !== img.naturalWidth || layer.naturalHeight !== img.naturalHeight)))) {
+    throw new Error("editor_image_size_mismatch");
+  }
 }
 
 function lastEdit(win: MiniPaintWindow | null) {
@@ -144,7 +163,7 @@ function lastEdit(win: MiniPaintWindow | null) {
   return state && state.action_history_index > 0 ? state.action_history[state.action_history_index - 1] : null;
 }
 
-async function downloadCopy(win: MiniPaintWindow, work: string) {
+function encodeCopy(win: MiniPaintWindow) {
   const canvas = win.document.createElement("canvas");
   const config = win.AppConfig;
   if (!config?.WIDTH || !config.HEIGHT || !win.Layers) throw new Error("editor_not_ready");
@@ -153,30 +172,38 @@ async function downloadCopy(win: MiniPaintWindow, work: string) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("canvas_unavailable");
   win.Layers.convert_layers_to_canvas(context);
-  const png = await new Promise<Blob>((resolve, reject) => {
+  return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("png_encode_failed")), "image/png");
   });
-  const url = URL.createObjectURL(png);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = work + "-edit.png";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** The full miniPaint editor over the studio window, with a way back. */
-export default function MiniPaintEditor() {
+/** Keep the actual iframe mounted when another section is shown. */
+export default function MiniPaintEditor({ active = true }: { active?: boolean }) {
   const work = useEditor((s) => s.work);
-  return work ? <EditorSession key={work} work={work} /> : null;
+  const { t } = useTranslation();
+  if (!work) return active ? (
+    <section className="ed-body" aria-label={t("editor.title")}>
+      <div className="ed-card">
+        <h1>{t("editor.title")}</h1>
+        <p>{t("editor.choose")}</p>
+        <div className="ed-acts">
+          <button type="button" className="ed-main" onClick={() => useStore.getState().setSection("library")}>
+            <Images size={16} aria-hidden />{t("editor.library")}
+          </button>
+          <button type="button" className="cr-chip ed-back" onClick={() => useStore.getState().setSection("create")}>{t("rail.create")}</button>
+        </div>
+      </div>
+    </section>
+  ) : null;
+  return <EditorSession key={work} work={work} active={active} />;
 }
 
-function EditorSession({ work }: { work: string }) {
+function EditorSession({ work, active }: { work: string; active: boolean }) {
+  const pending = useEditor(s => s.pending);
+  const replace = useEditor(s => s.replace);
   const recovered = useEditor(s => s.recovered);
   const [projectVersion] = useState(currentProjectVersion);
-  const modal = useRef<HTMLDivElement>(null);
-  useModalTab(modal);
+
   const [modified, setModified] = useState(false);
   const [inserted, setInserted] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -186,12 +213,13 @@ function EditorSession({ work }: { work: string }) {
   const { t, i18n } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const main = useRef<HTMLButtonElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
+  const region = useRef<HTMLElement>(null);
   const attempt = useRef(0);
   const [settled, setSettled] = useState<{ work: string; check: number; phase: Phase } | null>(null);
   const [check, setCheck] = useState(0);
   const generation = useRef(0);
   const [loaded, setLoaded] = useState(0);
+  const [navigation, setNavigation] = useState(0);
   const resetFrame = (ok: boolean) => {
     generation.current += 1;
     setLoaded(ok ? generation.current : 0);
@@ -213,8 +241,26 @@ function EditorSession({ work }: { work: string }) {
   const busy = phase.kind === "installing";
   const problem = failure?.work === work ? failure.detail : null;
 
+  // A navigation that never emits load used to leave an empty editor forever.
+  // Retry only once and only before load: never replace a document being edited.
   useEffect(() => {
-    if (!inserted) return;
+    if (!ready || problem || inserted) return;
+    const target = frame.current;
+    const token = generation.current;
+    const timer = window.setTimeout(() => {
+      if (!target || target !== frame.current || token !== generation.current) return;
+      if (!loaded && navigation === 0) {
+        setNavigation(1);
+      } else {
+        generation.current += 1;
+        setFailure({ work, detail: notReady });
+      }
+    }, loaded ? 45_000 : 12_000);
+    return () => window.clearTimeout(timer);
+  }, [ready, problem, inserted, loaded, navigation, work, notReady]);
+
+  useEffect(() => {
+    if (!inserted || !active) return;
     const remember = (event: PageTransitionEvent) => {
       if (!event.persisted) rememberEditorSource(work, projectVersion);
     };
@@ -223,14 +269,29 @@ function EditorSession({ work }: { work: string }) {
       window.removeEventListener("pagehide", remember);
       forgetEditorSource();
     };
-  }, [inserted, projectVersion, work]);
+  }, [inserted, projectVersion, work, active]);
 
   const requestClose = useCallback(() => {
     if (saving) return;
     if (inserted && lastEdit(frame.current?.contentWindow ?? null) !== baseline.current) setModified(true);
     else close();
   }, [close, inserted, saving]);
-  useEscapeLayer(requestClose, !modified, true, modal);
+  useLayoutEffect(() => {
+    const protectedWork = () => saving || (inserted &&
+      lastEdit(frame.current?.contentWindow ?? null) !== baseline.current);
+    const release = protectEditor(protectedWork);
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!protectedWork()) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      release();
+    };
+  }, [saving, inserted]);
+  useEscapeLayer(requestClose, active && !modified && !pending, false);
 
   const saveCopy = async () => {
     const win = frame.current?.contentWindow;
@@ -238,7 +299,7 @@ function EditorSession({ work }: { work: string }) {
     setSaving(true);
     setSaveError(null);
     try {
-      await downloadCopy(win, work);
+      await transferImages([{ work, name: work + "-edit.png", source: () => encodeCopy(win) }]);
     } catch (error) {
       setSaveError(errorText(error));
     } finally {
@@ -288,9 +349,11 @@ function EditorSession({ work }: { work: string }) {
   };
 
   useEffect(() => {
+    if (!active) return;
     const opener = document.activeElement;
-    back.current?.focus();
+    region.current?.focus({ preventScroll: true });
     return () => {
+      if (document.activeElement !== document.body && document.activeElement?.closest("nav, header")) return;
       if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected &&
         !opener.closest("[hidden],[inert],[aria-hidden=true]") && !opener.matches(":disabled")) {
         opener.focus();
@@ -299,15 +362,15 @@ function EditorSession({ work }: { work: string }) {
       Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-work-id]"))
         .find(tile => tile.dataset.workId === work && !tile.closest("[hidden],[inert],[aria-hidden=true]"))?.focus();
     };
-  }, [work]);
+  }, [work, active]);
 
   const card = phase.kind === "missing" || phase.kind === "offer" || phase.kind === "error" ? phase.kind : null;
   useEffect(() => {
-    if (card) main.current?.focus();
-  }, [card]);
+    if (active && card) main.current?.focus();
+  }, [card, active]);
 
   useEffect(() => {
-    if (!work || !ready || !loaded) return;
+    if (!work || !ready || !loaded || problem) return;
     let cancelled = false;
     const win = frame.current?.contentWindow as MiniPaintWindow | null;
     if (!win) return;
@@ -340,27 +403,20 @@ function EditorSession({ work }: { work: string }) {
       window.removeEventListener(THEME_EVENT, onTheme);
       scheme?.removeEventListener?.("change", onTheme);
     };
-  }, [work, ready, loaded, layerName, notReady]);
+  }, [work, ready, loaded, layerName, notReady, problem]);
 
   return (
-    <div ref={modal} className="ed-overlay" onKeyDown={event => {
+    <section hidden={!active} ref={region} tabIndex={-1} className="ed-overlay" onKeyDown={event => {
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.nativeEvent.isComposing ||
         (event.code !== "KeyS" && event.key.toLowerCase() !== "s") || event.defaultPrevented) return;
-      if (modified || topModal(document) !== modal.current) return;
+      if (!active || modified || pending || topModal(document)) return;
       event.preventDefault();
       event.stopPropagation();
       if (inserted && !event.repeat) void saveCopy();
-    }} role="dialog" aria-modal="true" aria-label={t("editor.title")}>
-      <header className="ed-head">
-        <button type="button" ref={back} className="cr-chip ed-back" disabled={saving} onClick={requestClose}>
-          <ArrowLeft size={15} aria-hidden />{t("editor.back")}
-        </button>
-        <span className="ed-title">{t("editor.title")}</span>
-        {inserted && <button type="button" className="ed-main ed-save" disabled={saving} onClick={() => void saveCopy()}>
-          {saving && <Loader2 size={14} className="ed-spin" aria-hidden />}{t("editor.exportCopy")}
-        </button>}
-      </header>
-      {modified && <ConfirmDialog danger title={t("editor.back")} message={t("editor.unsaved")}
+    }} aria-label={t("editor.title")}>
+      {active && pending && <ConfirmDialog danger title={t("editor.replace")} message={t("editor.unsaved")}
+        confirmLabel={t("editor.discardOpen")} disabled={saving} onConfirm={() => replace(true)} onCancel={() => replace(false)} />}
+      {active && !pending && modified && <ConfirmDialog danger title={t("editor.back")} message={t("editor.unsaved")}
         confirmLabel={t("editor.discard")} onConfirm={close} onCancel={() => setModified(false)} />}
       {recovered && inserted && <div className="cr-note" role="status">{t("editor.sourceRestored")}</div>}
       {saveError && <div className="ed-problem" role="alert">{t("editor.exportError", { detail: saveError })}</div>}
@@ -369,12 +425,20 @@ function EditorSession({ work }: { work: string }) {
         <button type="button" className="ed-main" onClick={() => {
           setFailure(null);
           resetFrame(false);
+          setNavigation(0);
           void install();
         }}>{t("editor.tryAgain")}</button>
       </div>}
       {ready ? (
-        <iframe key={work} tabIndex={0} ref={frame} hidden={!!problem} inert={!inserted} className="ed-frame" title={t("editor.title")} src={src} onErrorCapture={() => { resetFrame(false); setFailure({ work, detail: notReady }); }}
-          onLoad={() => resetFrame(true)} />
+        <div className="ed-viewport" hidden={!!problem}>
+          <iframe key={navigation} tabIndex={0} ref={frame} hidden={!!problem} inert={!inserted} className="ed-frame" title={t("editor.title")} src={src}
+            onErrorCapture={() => { resetFrame(false); setFailure({ work, detail: notReady }); }}
+            onLoad={event => { if (!problem && frame.current === event.currentTarget) resetFrame(true); }} />
+          {!inserted && !problem && <div role="status" className="ed-loading">
+            <Loader2 size={22} className="ed-spin" aria-hidden />
+            {loaded ? t("upscale.loading") : t("canvas.opening")}
+          </div>}
+        </div>
       ) : (
         <div className="ed-body">
           {phase.kind === "checking" ? (
@@ -410,6 +474,6 @@ function EditorSession({ work }: { work: string }) {
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

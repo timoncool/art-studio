@@ -38,7 +38,6 @@ impl crate::app::Localize for UpscaleError {
             "upscale_request_failed" | "upscale_invalid_tiles" => t!("upscale-request-failed", detail = detail),
             "upscale_method_unavailable" => t!("upscale-method-unavailable", detail = detail),
             "upscale_zone_invalid" | "yolo_unknown_layout" => t!("upscale-zone-invalid", detail = detail),
-            "upscale_zone_review" => t!("upscale-zone-review", detail = detail),
             _ => t!("upscale-request-invalid", detail = detail),
         }
     }

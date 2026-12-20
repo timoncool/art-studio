@@ -1,5 +1,5 @@
-import { ChevronDown } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Check, ChevronDown, X } from "lucide-react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SearchState } from "../create/search/worksQuery";
 import { useLibrarySearch } from "./librarySearch";
@@ -38,12 +38,22 @@ export function LibraryColorFilter({ value, onChange, inline = false }: {
   value: Color; onChange: (value: Color) => void; inline?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const palette = useLibrarySearch((state) => state.facets?.palette) ?? EMPTY_PALETTE;
+  const hintId = useId();
+  const controlsRef = useRef<HTMLDetailsElement>(null);
+  // Search clears facets while loading. The palette excludes the color predicate,
+  // so keep the same buttons and keyboard focus until the next response arrives.
+  const scope = useLibrarySearch((s) => JSON.stringify([s.projectId, { ...s.state, color: undefined }]));
+  const incoming = useLibrarySearch((s) => s.facets?.palette);
+  const loading = useLibrarySearch((s) => s.phase === "loading");
+  const [cached, setCached] = useState({ scope, palette: incoming });
+  if (scope !== cached.scope || (incoming && incoming !== cached.palette)) setCached({ scope, palette: incoming });
+  const palette = incoming ?? (loading && scope === cached.scope ? cached.palette : undefined) ?? EMPTY_PALETTE;
+  const selected = value ? [value.hex, ...(value.extra ?? [])].map((entry) => entry.toLowerCase()) : [];
   const [draft, setDraft] = useState<string | null>(null);
   const hex = draft ?? value?.hex ?? palette[0]?.hex ?? "";
   const [distance, setDistance] = useState(value?.distance ?? 48);
   const [theme, setTheme] = useState<Theme>("all");
-  const external = value ? `${value.hex}:${value.distance}` : "";
+  const external = value ? `${selected.join(",")}:${value.distance}` : "";
   const [synced, setSynced] = useState(external);
   if (external !== synced) {
     setSynced(external);
@@ -52,32 +62,58 @@ export function LibraryColorFilter({ value, onChange, inline = false }: {
   }
   const valid = /^#[0-9a-f]{6}$/i.test(hex);
   const shown = useMemo(() => palette.filter((swatch) => matchesTheme(swatch.hex, theme)), [palette, theme]);
+  const update = (colors: string[], nextDistance = distance) => {
+    const [first, ...extra] = colors;
+    setDraft(null);
+    onChange(first ? { hex: first, distance: nextDistance, ...(extra.length && { extra }) } : undefined);
+  };
   const commit = (nextHex: string, nextDistance = distance) => {
     if (!/^#[0-9a-f]{6}$/i.test(nextHex)) return;
     const normalized = nextHex.toLowerCase();
-    if (normalized === value?.hex.toLowerCase() && nextDistance === value.distance) return;
-    onChange({ hex: normalized, distance: nextDistance });
+    const adding = !selected.includes(normalized);
+    if (adding && selected.length >= 16) return;
+    if (!adding && nextDistance === value?.distance) { setDraft(null); return; }
+    update(adding ? [...selected, normalized] : selected, nextDistance);
   };
+  const remove = (entry: string) => update(selected.filter((item) => item !== entry));
+  const selection = selected.length > 0 && (
+    <div className="lb-color-selected" role="group" aria-label={t("library.color.selected")}>
+      {selected.map((entry) => <button key={entry} type="button" className="cr-chip cr-small"
+        aria-label={t("library.color.remove", { hex: entry })} onClick={(event) => {
+          const button = event.currentTarget;
+          const adjacent = button.nextElementSibling ?? button.previousElementSibling;
+          (adjacent instanceof HTMLElement ? adjacent : controlsRef.current?.querySelector("summary"))?.focus();
+          remove(entry);
+        }}>
+        <span className="inline-block size-3 rounded-full" style={{ backgroundColor: entry }} />
+        {entry}<X size={12} aria-hidden="true" />
+      </button>)}
+      <button type="button" className="cr-chip cr-small" onClick={() => {
+        controlsRef.current?.querySelector("summary")?.focus();
+        update([]);
+      }}>{t("studioTools.clear")}</button>
+    </div>
+  );
+  const help = <p id={hintId} className="cr-note">{t("library.color.combine")}</p>;
   const swatches = (
-    <div className="lb-color-swatches" role="group" aria-label={t("library.color.palette")}>
+    <div className="lb-color-swatches" role="group" aria-describedby={hintId} aria-label={t("library.color.palette")}>
       {shown.map((swatch) => {
-        const selected = value?.hex.toLowerCase() === swatch.hex.toLowerCase();
+        const entry = swatch.hex.toLowerCase();
+        const checked = selected.includes(entry);
         return <button key={swatch.hex} type="button" className="lb-color-swatch"
-          style={{ backgroundColor: swatch.hex }} aria-pressed={selected}
+          style={{ backgroundColor: swatch.hex }} aria-pressed={checked} disabled={!checked && selected.length >= 16}
           aria-label={t("library.color.swatch", { hex: swatch.hex, count: swatch.count })}
           title={`${swatch.hex} · ${swatch.count.toLocaleString(i18n.language)}`}
-          onClick={() => {
-            setDraft(null);
-            if (selected) onChange(undefined);
-            else commit(swatch.hex);
-          }} />;
+          onClick={() => checked ? remove(entry) : commit(entry)}>
+          {checked && <Check aria-hidden="true" size={16} />}
+        </button>;
       })}
     </div>
   );
-  const controls = <details className={inline ? "lb-filter-color" : "lb-popover"}
+  const controls = <details ref={controlsRef} className={inline ? "lb-filter-color" : "lb-popover"}
     onToggle={(event) => { if (inline && !event.currentTarget.open) setTheme("all"); }}>
     <summary>{value && <span className="inline-block size-3 rounded-full" style={{ backgroundColor: value.hex }} />}
-      {value?.hex ?? t("studioTools.color")}<ChevronDown size={14} aria-hidden="true" /></summary>
+      {selected.length > 1 ? `${t("studioTools.color")} · ${selected.length}` : value?.hex ?? t("studioTools.color")}<ChevronDown size={14} aria-hidden="true" /></summary>
     <div className={inline ? "lb-gallery-fields" : "lb-gallery-fields lb-popover-panel"}>
       {palette.length > 0 ? <>
         <div className="lb-color-themes" role="group" aria-label={t("library.color.themes")}>
@@ -89,6 +125,7 @@ export function LibraryColorFilter({ value, onChange, inline = false }: {
         {!inline && swatches}
         {shown.length === 0 && <p className="cr-note">{t("library.color.none")}</p>}
       </> : <p className="cr-note">{t("library.color.empty")}</p>}
+      {!inline && <>{help}{selection}</>}
       <label>{t("studioTools.hex")}
         <input className="cr-input" value={hex} maxLength={7} aria-invalid={draft !== null && !valid}
           style={{ minHeight: 36 }} onChange={(event) => setDraft(event.currentTarget.value)}
@@ -110,12 +147,13 @@ export function LibraryColorFilter({ value, onChange, inline = false }: {
             }
           }} />
       </label>
-      {value && <button type="button" className="cr-chip" onClick={() => onChange(undefined)}>{t("studioTools.clear")}</button>}
     </div>
   </details>;
   if (!inline) return controls;
   return <div className="lb-color-quick">
     {controls}
     {palette.length > 0 && swatches}
+    {selection}
+    {help}
   </div>;
 }

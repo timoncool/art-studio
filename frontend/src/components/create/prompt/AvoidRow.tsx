@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
+import PromptVoice from "../../voice/PromptVoice";
 import { useCreate } from "../createStore";
 import { avoidReasonKey, type AvoidState } from "./avoid";
 import { usePromptUi } from "./promptUi";
@@ -8,6 +9,7 @@ import { usePromptUi } from "./promptUi";
 export default function AvoidRow({ state }: { state: AvoidState }) {
   const { t } = useTranslation();
   const negative = useCreate((s) => s.negative);
+  const target = useCreate(s => `avoid:${s.modelId}:${s.activeTask}:${s.activeUnit}`);
   const set = useCreate((s) => s.set);
   const open = usePromptUi((s) => s.avoidOpen);
   const toggle = usePromptUi((s) => s.toggleAvoid);
@@ -20,6 +22,9 @@ export default function AvoidRow({ state }: { state: AvoidState }) {
         {t("create.prompt.avoid")}
         {negative.trim() !== "" && <span className="pf-dot" role="img" aria-label={t("create.prompt.avoidFilled")} />}
       </button>
+      {shown && <span className="pf-avoid-voice">
+        <PromptVoice label={t("create.prompt.avoid")} fieldKey={target} value={negative} onChange={next => set({ negative: next })} />
+      </span>}
       {reason && <span className="pf-why">{reason}{negative.trim() !== "" ? ` ${t("create.prompt.avoidKept")}` : ""}</span>}
       {shown && (
         <textarea

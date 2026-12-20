@@ -197,10 +197,20 @@ it("renders one property dock before the tool options and leaves Smart Select an
   expect(select('.cv-inspector section[aria-label="History"]')).not.toBeNull();
   expect(button("Undo").closest(".cv-options")).not.toBeNull();
   const smart = button(en.canvasRegion.smart);
+  const frame = button(en.canvasRegion.frame);
+  const regionTools = select('.cv-rail .region-rail[role="group"]');
+  for (const tool of [smart, frame]) {
+    expect(tool.parentElement).toBe(regionTools);
+    expect(tool.classList.contains("region-icon")).toBe(false);
+    expect(tool.querySelector("svg")?.getAttribute("width")).toBe("17");
+    expect(tool.getAttribute("aria-pressed")).toBe("false");
+  }
   smart.focus();
   expect(document.activeElement).toBe(smart);
   await act(async () => { expect(press(smart, "s", { code: "KeyS" }).defaultPrevented).toBe(true); });
   expect(tab().tool).toBe("smart");
+  expect(button(en.canvasRegion.smart).getAttribute("aria-pressed")).toBe("true");
+  expect(button(en.canvasRegion.frame).getAttribute("aria-pressed")).toBe("false");
   await act(async () => button("Mask from layer").click());
   const clear = button("Clear layer mask");
   clear.focus();

@@ -8,6 +8,7 @@ import { engineLabel, modelLabel } from "../create/modelLabel";
 import { useCreate } from "../create/createStore";
 import { isNotInstalled, unavailableKey } from "../create/modelDownload";
 import { InstallBar, InstallButton } from "../create/ModelInstall";
+import { startBaseDownload } from "../create/startBaseDownload";
 import { askPromptFocus } from "../create/promptFocus";
 import type { ModelInstall } from "../create/useModelInstall";
 import Cover from "./Cover";
@@ -29,7 +30,7 @@ export default function SetTiles({ sets, families, install }: { sets: ModelCard[
     const family = families.find((one) => one.id === card.family)?.name ?? card.name;
     const primary = () => {
       if (usable) toCreate(card);
-      else if (view && !view.running && !install.downloading && view.need.ids.length > 0) install.ask(view.need.ids);
+      else if (view) startBaseDownload(install, view, card.family);
     };
     return (
       <div key={card.id} data-tile={`set:${card.id}`} tabIndex={0} role="group" aria-label={modelLabel(card, sets)} className={`md-tile md-set${usable ? " installed" : ""}`}
@@ -45,7 +46,7 @@ export default function SetTiles({ sets, families, install }: { sets: ModelCard[
           {!view && card.unavailable?.detail && <span className="md-quiet md-set-cause" title={card.unavailable.detail}>{card.unavailable.detail}</span>}
           {view?.running && <InstallBar pct={view.pct} />}
           <span className="md-set-acts">
-            {view && <InstallButton install={install} view={view} />}
+            {view && <InstallButton familyId={card.family} install={install} view={view} />}
             {usable && <button type="button" className="cr-chip" onClick={() => toCreate(card)}><Sparkles size={14} />{t("models.toCreate")}</button>}
           </span>
         </span>

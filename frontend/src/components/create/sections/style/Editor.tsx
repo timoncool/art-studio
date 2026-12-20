@@ -1,3 +1,4 @@
+import PromptVoice from "../../../voice/PromptVoice";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -65,8 +66,16 @@ export default function Editor({ style, onDone }: { style: PromptStyle | null; o
     <form className="st-editor" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <b>{style ? t("prompts.style.editTitle") : t("prompts.style.newTitle")}</b>
       <label>{t("prompts.style.name")}<input className="cr-input" value={name} onChange={(event) => setName(event.target.value)} autoFocus /></label>
-      <label>{t("prompts.style.text")}<textarea className="cr-input st-text mono" value={prompt} placeholder={t("prompts.style.textPlaceholder")} onChange={(event) => setPrompt(event.target.value)} /></label>
-      <label>{t("prompts.style.negative")}<textarea className="cr-input st-text mono" value={negative} onChange={(event) => setNegative(event.target.value)} /></label>
+      <div className="flex items-end gap-2">
+        <label className="min-w-0 flex-1">{t("prompts.style.text")}<textarea className="cr-input st-text mono" value={prompt} placeholder={t("prompts.style.textPlaceholder")} onChange={(event) => setPrompt(event.target.value)} /></label>
+        <PromptVoice fieldKey={"style:text:" + (style?.id ?? "new")} label={t("prompts.style.text")}
+          value={prompt} onChange={setPrompt} disabled={busy || asked} />
+      </div>
+      <div className="flex items-end gap-2">
+        <label className="min-w-0 flex-1">{t("prompts.style.negative")}<textarea className="cr-input st-text mono" value={negative} onChange={(event) => setNegative(event.target.value)} /></label>
+        <PromptVoice fieldKey={"style:negative:" + (style?.id ?? "new")} label={t("prompts.style.negative")}
+          value={negative} onChange={setNegative} disabled={busy || asked} />
+      </div>
       <small className="st-muted">{t("prompts.style.slotHint")}</small>
       <fieldset className="st-params">
         <legend>{t("prompts.style.paramsTitle")}</legend>

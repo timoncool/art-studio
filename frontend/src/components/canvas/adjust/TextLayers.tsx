@@ -1,4 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { Type } from "lucide-react";
+import PromptVoice from "../../voice/PromptVoice";
+import { useEffect, useImperativeHandle, type Ref, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../lib/api";
 import { art, ArtError, type ModelCard } from "../../../lib/art";
@@ -202,6 +204,7 @@ function RefineEditor({ panel, close }: EditorProps) {
   const [attempt, setAttempt] = useState(0);
   const [modelId, setModelId] = useState("");
   const [prompt, setPrompt] = useState("");
+  const promptId = useId();
   const [strength, setStrength] = useState(0.5);
   const [results, setResults] = useState<StagedTextResult[]>([]);
   const { busy, problem, stale, run } = useTextAction(panel.session);
@@ -248,8 +251,15 @@ function RefineEditor({ panel, close }: EditorProps) {
           {models.map(card => <option key={card.id} value={card.id}>{card.name}</option>)}
         </select>
       </label>
-      <label className={field}>{t("canvas.text.prompt")}<input className={input} value={prompt}
-        onChange={event => setPrompt(event.currentTarget.value)} /></label>
+      <div className={field}>
+        <div className="flex items-center justify-between gap-1">
+          <label htmlFor={promptId}>{t("canvas.text.prompt")}</label>
+          <PromptVoice value={prompt} onChange={setPrompt} label={t("canvas.text.prompt")}
+            fieldKey={JSON.stringify(["refine-text", panel.session.tab.incarnation, panel.session.layerId])}
+            disabled={busy || stale || results.length > 0} />
+        </div>
+        <input id={promptId} className={input} value={prompt} onChange={event => setPrompt(event.currentTarget.value)} />
+      </div>
       <label className={field}>{t("canvas.text.strength")}
         <input className={input} type="range" min={0} max={maximum} step={0.01} value={Math.min(strength, maximum)}
           onChange={event => setStrength(event.currentTarget.valueAsNumber)} />
@@ -266,7 +276,10 @@ function RefineEditor({ panel, close }: EditorProps) {
   </>;
 }
 
-export default function TextLayers({ tab }: { tab: CanvasTab }) {
+export type TextLayerEdit = (live: CanvasTab, button: HTMLButtonElement) => void;
+export default function TextLayers({ tab, editRef }: {
+  tab: CanvasTab; editRef?: Ref<TextLayerEdit>;
+}) {
   const { t } = useTranslation();
   const [panel, setPanel] = useState<Panel>();
   const [issue, setIssue] = useState<{ layer: string | null; reason: "invalidRecipe" | "locked" | "incompatible" | "stale" }>();
@@ -286,9 +299,10 @@ export default function TextLayers({ tab }: { tab: CanvasTab }) {
     session.current = null;
     setPanel(undefined);
   };
-  const open = (event: MouseEvent<HTMLButtonElement>, mode: "new" | "edit" | "refine") => {
-    if (panel) return;
-    const fail = (reason: NonNullable<typeof issue>["reason"]) => setIssue({ layer: tab.activeLayerId, reason });
+  const open = (button: HTMLButtonElement, mode: "new" | "edit" | "refine", currentTab = tab) => {
+    if (panel || currentTab.incarnation !== tab.incarnation) return;
+    const selected = currentTab.layers.find(layer => layer.id === currentTab.activeLayerId && layer.kind === "text");
+    const fail = (reason: NonNullable<typeof issue>["reason"]) => setIssue({ layer: currentTab.activeLayerId, reason });
     let draft: TextDraft = { text: "", boxWidth: Math.min(480, tab.doc.width), style: DEFAULT_TEXT, anchor: { x: 0, y: 0 } };
     let layerId: string | null = null;
     if (mode !== "new") {
@@ -301,23 +315,24 @@ export default function TextLayers({ tab }: { tab: CanvasTab }) {
     }
     if (mode === "refine" && !tab.doc.sourceWork) { fail("incompatible"); return; }
     try {
-      const current = startTextSession(tab, layerId);
+      const current = startTextSession(currentTab, layerId);
       session.current = current;
-      trigger.current = event.currentTarget;
+      trigger.current = button;
       setIssue(undefined);
       setPanel({ kind: mode === "refine" ? "refine" : "text", session: current, draft });
     } catch {
       fail("stale");
     }
   };
+  useImperativeHandle(editRef, () => (live, trigger) => open(trigger, "edit", live));
   const reason = issue?.layer === tab.activeLayerId && issue.reason;
   return (
-    <div className="grid min-w-0 gap-2 px-2 pb-2">
+    <div className="cv-text-trigger grid min-w-0 gap-2">
       <div className={panel ? "hidden" : "flex flex-wrap gap-1"}>
-        <button ref={addTrigger} type="button" className={button} onClick={event => open(event, "new")}>{t("canvas.text.add")}</button>
+        <button ref={addTrigger} type="button" className={button} title={t("canvas.text.add")} aria-label={t("canvas.text.add")} onClick={event => open(event.currentTarget, "new")}><Type size={15} /><span>{t("canvas.text.add")}</span></button>
         {selected && <>
-          <button type="button" className={button} onClick={event => open(event, "edit")}>{t("canvas.text.edit")}</button>
-          <button type="button" className={button} onClick={event => open(event, "refine")}>{t("canvas.text.refine")}</button>
+          <button type="button" className={button} onClick={event => open(event.currentTarget, "edit")}>{t("canvas.text.edit")}</button>
+          <button type="button" className={button} onClick={event => open(event.currentTarget, "refine")}>{t("canvas.text.refine")}</button>
         </>}
       </div>
       {!panel && reason && <p role="status">{t(reason === "stale" ? "canvas.stale" : `canvas.text.${reason}`)}</p>}

@@ -38,6 +38,13 @@ beforeEach(async () => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path = new URL(url, "http://localhost").pathname;
+    if (path === "/engine/settings") return Response.json({ selection: { preview_mode: "proj" } });
+    if (path === "/jobs") return Response.json({ jobs: [] });
+    // These tests assert stage transitions and frame numbers, not RGB decoding.
+    return Response.json({ error: "no_preview" }, { status: 404 });
+  }));
   useCreate.setState(useCreate.getInitialState(), true);
   useCreate.setState({ models: [previewModel, noPreviewModel], modelId: noPreviewModel.id });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -46,7 +53,11 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  // Dropping one watch can promote a queued job into the two SSE slots.
+  // Drain every subscription before restoring the network globals.
+  useCreate.setState(useCreate.getInitialState(), true);
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function StageFixture() {
@@ -117,6 +128,21 @@ describe("waiting for the first preview on the Create stage", () => {
     expect(host.querySelector('.cr-bar, [role="timer"]')).toBeNull();
     expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
     expect(host.querySelector(".cr-hero canvas")).toBeNull();
+  });
+
+  it.each(["queued", "running"] as const)("shows the actual flattened input while a refinement is %s", (status) => {
+    const previous = { ...running, jobId: "old", status: "done", work: "unmodified" } satisfies UnitView;
+    const original = { ...task, id: "base", units: [previous] };
+    const edited = { ...task, operation: "refine", units: [{ ...running, status }],
+      recipe: { model: task.model, operation: "refine" as const, source: { input: "with-text", strength: 0.33 } } };
+    useCreate.setState({ held: { task: edited.id, work: previous.work, size: previous.size } });
+    render(previous, original, [edited]);
+    expect(host.querySelector(".cr-preview-backdrop")?.getAttribute("src")).toBe(art.inputUrl("with-text"));
+    expect(host.querySelector(".cr-picture-open, .cr-preview-pending")).toBeNull();
+    // A queue reattachment has no previous gallery item to fall back to.
+    act(() => useCreate.setState({ held: null }));
+    render({ ...running, status }, edited);
+    expect(host.querySelector(".cr-preview-backdrop")?.getAttribute("src")).toBe(art.inputUrl("with-text"));
   });
 
   it("uses the replacement model and shows its live frames instead of the earlier picture", () => {
@@ -211,8 +237,6 @@ describe("a Create batch queued over a finished picture", () => {
     await act(async () => { expect(await useCreate.getState().enqueue(recipe)).toBe(true); });
   });
 
-  afterEach(() => vi.unstubAllGlobals());
-
   it("replaces a held work with the running job's frames and restores it on cancellation", () => {
     send(0, { type: "progress", step: 1 });
     expect(picture()).toBeNull();
@@ -224,6 +248,51 @@ describe("a Create batch queued over a finished picture", () => {
     send(1, { type: "progress", preview: 2 });
     expect(picture()).toBeNull();
     expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("2");
+  });
+
+  it.each([false, true])("holds only this job's painted canvas during final decode (switch=%s)", async switched => {
+    vi.stubGlobal("ImageData", class { data = new Uint8ClampedArray(4); width = 1; height = 1; });
+    const draw = vi.fn();
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({ putImageData: draw } as unknown as CanvasRenderingContext2D);
+    const request = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) =>
+      url.includes("/jobs/batch-0/preview?raw=")
+        ? new Response(Uint8Array.of(1, 2, 3), { headers: { "content-type": "application/octet-stream; width=1; height=1; channels=3" } })
+        : request(url, options)));
+    send(0, { type: "progress", preview: 1 });
+    await act(async () => { await Promise.resolve(); });
+    expect(draw).toHaveBeenCalled();
+    const live = host.querySelector(".cr-hero .cr-frame[data-painted]");
+    expect(live).not.toBeNull();
+    send(0, { type: "done", result: { work: "final", seed: 1, width: 1024, height: 1024 } });
+    expect(host.querySelector(".cr-hero .cr-frame")).toBe(live);
+    const final = picture() as HTMLImageElement;
+    expect(final.style.visibility).toBe("hidden");
+    let resolve!: () => void;
+    const decoded = new Promise<void>(done => { resolve = done; });
+    Object.defineProperty(final, "decode", { value: () => decoded });
+    act(() => { final.dispatchEvent(new Event("load")); });
+    expect(host.querySelector(".cr-hero .cr-frame")).toBe(live);
+    if (switched) {
+      act(() => { useCreate.getState().select(previousTask.id, 0); });
+      expect(picture()?.getAttribute("src")).toBe(art.fileUrl(previous.work));
+      expect(host.querySelector(".cr-hero .cr-frame")).toBeNull();
+    }
+    await act(async () => { resolve(); await decoded; });
+    expect(host.querySelector(".cr-hero .cr-frame")).toBeNull();
+    expect((picture() as HTMLImageElement).style.visibility).toBe("");
+    expect(picture()?.getAttribute("src")).toBe(art.fileUrl(switched ? previous.work : "final"));
+  });
+
+  it("keeps an active replacement visible when another request is queued", async () => {
+    send(0, { type: "progress", preview: 1 });
+    vi.mocked(art.create).mockResolvedValueOnce({
+      id: "later", recipe, units: units.map(unit => ({ ...unit, job_id: "later-" + unit.index })),
+    });
+    await act(async () => { expect(await useCreate.getState().enqueue(recipe)).toBe(true); });
+    expect(useCreate.getState().held?.task).toBe("batch");
+    send(0, { type: "progress", preview: 2 });
+    expect(host.querySelector(".cr-hero .cr-frame")?.getAttribute("data-frame")).toBe("2");
   });
 
   it("follows the second live picture until the user picks a result", () => {

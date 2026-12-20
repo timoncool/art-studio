@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Aperture, Copy, Eraser, Images, Library, Pencil, Plus, Trash2 } from "lucide-react";
 import framePreviews from "../../../data/frame-previews.json";
 import { art } from "../../../lib/art";
+import PromptVoice from "../../voice/PromptVoice";
 import { basePlanForLaunch, useCreate } from "../createStore";
 import { wordsStops } from "../launch";
 import { problemsOf, SECTIONS, useSections } from "../sections";
@@ -131,6 +132,9 @@ function PresetEditor({
                 aria-label={t("create.frame.presets.blockName")}
                 onChange={(e) => setBlocks((prev) => prev.map((b, i) => (i === index ? { ...b, label: e.target.value } : b)))}
               />
+              <PromptVoice fieldKey={`frame:${initial.id}:${block.id}`} value={block.text} separator={"\n"}
+                label={block.label.trim() || t("create.frame.presets.optionsPlaceholder")}
+                onChange={next => setBlocks(prev => prev.map(b => b.id === block.id ? { ...b, text: next } : b))} />
               {blocks.length > 1 && (
                 <button
                   type="button"

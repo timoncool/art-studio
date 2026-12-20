@@ -3,9 +3,13 @@ import { URL as NodeURL } from "node:url";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { allVersionFiles, baseGroups, partialQuant } from "../src/components/models/baseCatalog";
+import type { ModelInstall } from "../src/components/create/useModelInstall";
+import * as notices from "../src/lib/notices";
+import { InstallTrouble } from "../src/components/models/FamilyBits";
 import FamilyBlock from "../src/components/models/FamilyBlock";
-import { catalogueLine, statusOf, wantedOf } from "../src/components/models/familiesLogic";
-import { useFamilies } from "../src/components/models/familiesStore";
+import { catalogueLine, requiredCount, statusOf, wantedOf } from "../src/components/models/familiesLogic";
+import { downloadBase, useFamilies } from "../src/components/models/familiesStore";
 import { familiesApi, type FamilyView, type Overview, type PartFile, type SetView, type Variant } from "../src/lib/families";
 import i18n from "../src/lib/i18n";
 
@@ -40,6 +44,24 @@ const overview: Overview = {
 };
 
 describe("neutral status summaries", () => {
+  it("counts a decoder group once and never counts optional extras as missing core weights", () => {
+    const identity = { ...file, id: "identity", role: "lora", required: false, presence: "missing" } as const;
+    const full = { ...file, id: "vae", role: "vae", slot: "vae", required: false } as const;
+    const preview = { ...full, id: "tae", slot: "tae", presence: "missing" } as const;
+    const slots = [full, preview].map(part => ({
+      slot: part.slot, role: part.role, label: part.id, required: false, one_of: "decoder", default: false, encoder: null, choices: [part],
+    }));
+    const complete = { ...family, files: [file, full, preview, identity], slots, files_total: 4, files_on_disk: 2, complete: false };
+    expect(requiredCount(complete)).toEqual({ done: 2, total: 2, complete: true });
+    expect(statusOf({ kind: "family", family: complete, wanted: wantedOf(complete, null) }).parts)
+      .toContainEqual({ kind: "label", key: "models.families.installed" });
+    const sibling = { ...complete, id: "sibling", files: [{ ...file, id: "other-model" }, full, identity] };
+    expect(requiredCount(complete, sibling)).toEqual({ done: 3, total: 3, complete: true });
+    const incomplete = { ...complete, files: [file, preview, identity], blocking: [{ slot: "vae", text: "No decoder" }] };
+    expect(requiredCount(incomplete)).toEqual({ done: 1, total: 2, complete: false });
+    expect(statusOf({ kind: "family", family: incomplete, wanted: wantedOf(incomplete, null) }).parts)
+      .toContainEqual({ kind: "files", done: 1, total: 2 });
+  });
   it("lists quant, size, fit and installation without a works badge", () => {
     expect(statusOf({ kind: "family", family, wanted: wantedOf(family, null) })).toEqual({
       exception: null,
@@ -186,6 +208,143 @@ it("shows a refused catalogue as quiet status and puts tone only on icons", asyn
     expect(summary?.querySelectorAll("svg.tone-bad")).toHaveLength(1);
     const details = [...card!.querySelectorAll(".fm-detail .fm-reason")].map((line) => line.textContent);
     expect(details).toEqual([fitText, tooLarge.compat.text]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps sibling modifications outside install sets without silently expanding the install plan", () => {
+  const sets = ["flux3-klein", "krea2-turbo", "ideogram4", "ideogram4-6"]
+    .map(id => ({ ...recommended, id, name: id, families: [id] }));
+  const families = [...sets.map(set => set.id), "flux3-klein-base", "krea2-raw", "future"]
+    .map(id => ({ ...family, id, name: id }));
+  const grouped = baseGroups({ ...overview, sets, families });
+  expect(grouped.map(group => group.versions.map(v => v.id))).toEqual([
+    ["flux3-klein", "flux3-klein-base"], ["krea2-turbo", "krea2-raw"], ["ideogram4", "ideogram4-6"], ["future"],
+  ]);
+  expect(sets[0].families).toEqual(["flux3-klein"]);
+  expect(sets[1].families).toEqual(["krea2-turbo"]);
+  expect(grouped[2].sets).toHaveLength(2);
+});
+
+it("distinguishes a partial quant from an installed one and includes auxiliary parts only once", () => {
+  const extra = { ...file, id: "extra" };
+  const incomplete = { ...variant, installed: false, files: [file, { ...extra, presence: "missing" as const }] };
+  const model = { ...family, variants: [incomplete], optional_files: [extra], complete: false };
+  expect(partialQuant(incomplete)).toBe(true);
+  expect(partialQuant(variant)).toBe(false);
+  expect(allVersionFiles(model).map(part => part.id)).toEqual(["weights", "extra"]);
+});
+
+it.each(["access", "original_access"] as const)("preserves the question for restricted %s", async key => {
+  const install = vi.spyOn(familiesApi, "install");
+  const missing: PartFile = { ...file, presence: "missing" };
+  const gated: FamilyView = { ...family, [key]: "on_request", files: [missing], missing: [missing], complete: false };
+  useFamilies.setState({ overview: { ...overview, families: [gated] } });
+  await downloadBase({ family: family.id });
+  expect(useFamilies.getState().asking?.ask).toEqual({ family: family.id });
+  expect(install).not.toHaveBeenCalled();
+});
+
+it("switches family, version and quant directly and starts just that quant on one click", async () => {
+  const notice = vi.spyOn(notices, "notify").mockImplementation(() => {});
+  const install = vi.spyOn(familiesApi, "install").mockResolvedValue({
+    download: {}, ids: ["q8"], bytes: 803, free_bytes: null, outdated: { files: [], text: null },
+    unrecognised: { files: [], text: null }, wont_run: [],
+  });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await i18n.changeLanguage("en");
+  const q8File: PartFile = { ...file, id: "q8", quant: "Q8", bytes: 803, presence: "missing" };
+  const q8: Variant = { ...variant, quant: "Q8", format: "q8", bytes: q8File.bytes, installed: false, picked: false, files: [q8File] };
+  const turbo = { ...family, id: "krea2-turbo", name: "Krea Turbo" };
+  const raw = { ...family, id: "krea2-raw", name: "Krea Raw", variants: [variant, q8] };
+  const set = { ...recommended, id: turbo.id, name: turbo.name, recommended: false, families: [turbo.id] };
+  useFamilies.setState({
+    overview: { ...overview, families: [family, turbo, raw], sets: [set, recommended] },
+    phase: "ready", load: vi.fn().mockResolvedValue(undefined),
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const click = async (selector: string) => act(async () => host.querySelector<HTMLButtonElement>(selector)!.click());
+  try {
+    await act(async () => root.render(createElement(FamilyBlock)));
+    expect(host.querySelectorAll("[data-family]")).toHaveLength(1);
+    expect(host.querySelector("[data-family]")?.getAttribute("data-family")).toBe(family.id);
+    await click('[data-set-card="krea2-turbo"]');
+    await click('[data-version="krea2-raw"]');
+    const radios = host.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    expect(radios).toHaveLength(2);
+    expect(radios[1].textContent).toContain("Q8");
+    await act(async () => {
+      radios[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(radios[1]);
+    expect(radios[1].getAttribute("aria-checked")).toBe("true");
+    expect(useFamilies.getState().asking).toBeNull();
+    await click('[data-family="krea2-raw"] .md-btn.main');
+    expect(install).toHaveBeenCalledExactlyOnceWith({ family: raw.id, quant: q8.quant });
+    expect(useFamilies.getState().asking).toBeNull();
+    expect(useFamilies.getState().last?.consent).toMatchObject({ ask: { family: raw.id, quant: q8.quant }, bytes: 803, exact: false });
+    await act(async () => root.render(createElement(FamilyBlock, { query: "raw Q8" })));
+    expect(host.querySelectorAll("[data-set-card]")).toHaveLength(1);
+    expect(host.querySelector("[data-family]")?.getAttribute("data-family")).toBe(raw.id);
+    await act(async () => root.render(createElement(InstallTrouble)));
+    expect(host.textContent).toBe("");
+    await act(async () => root.render(createElement(InstallTrouble)));
+    expect(notice).toHaveBeenCalledExactlyOnceWith(i18n.t("models.families.started", { name: raw.name }), "success");
+    const last = useFamilies.getState().last!;
+    await act(async () => { useFamilies.setState({ last: { ...last, answer: { ...last.answer, outdated: { files: ["q8"], text: "Obsolete file" } } } }); });
+    expect(host.textContent).toContain("Obsolete file");
+    expect(host.textContent).toContain(i18n.t("models.families.update"));
+    expect(notice).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("offers re-download, import and removal of installed or partial weights only after expanding files", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await i18n.changeLanguage("en");
+  const other: PartFile = { ...file, id: "extra", name: "Other", presence: "missing", quant: "Q8" };
+  const identity: PartFile = { ...other, required: false, id: "identity", name: "Identity Edit", role: "lora" };
+  const version = { ...family, optional_files: [identity], variants: [variant, { ...variant, quant: "Q8", picked: false, installed: false, files: [other] }] };
+  const start = vi.fn();
+  const install = {
+    downloading: false, start, status: {
+      active: null, components: [file, other].map(item => ({
+        ...item, size: item.bytes, delivery: "download", installed: item.id === file.id, bytesOnDisk: item.id === file.id ? item.bytes : 50,
+      })),
+    },
+  } as unknown as ModelInstall;
+  useFamilies.setState({ overview: { ...overview, families: [version] }, phase: "ready", load: vi.fn().mockResolvedValue(undefined) });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const labels = (name: string) => [...host.querySelectorAll('[role="group"]')].find(el => el.getAttribute("aria-label") === name)
+    ?.querySelectorAll("button");
+  try {
+    await act(async () => root.render(createElement(FamilyBlock, { tools: { install, changed: vi.fn() } })));
+    expect(labels(file.name)).toBeUndefined();
+    await act(async () => host.querySelector<HTMLButtonElement>(".fm-open")!.click());
+    expect(Array.from(labels(file.name) ?? [], button => button.getAttribute("aria-label"))).toEqual([
+      i18n.t("downloads.remove"), i18n.t("settings.browseFolder"), i18n.t("settings.redownload"),
+    ]);
+    const next = host.querySelectorAll<HTMLButtonElement>('[role="radio"]')[1];
+    expect(next.textContent).toContain(i18n.t("models.baseCatalog.partial"));
+    await act(async () => next.click());
+    expect(Array.from(labels(other.name) ?? [], button => button.getAttribute("aria-label"))).toEqual([
+      i18n.t("downloads.remove"), i18n.t("settings.browseFolder"), i18n.t("setup.downloadOne"),
+    ]);
+    expect(start).not.toHaveBeenCalled();
+    expect(useFamilies.getState().asking).toBeNull();
+    const optional = host.querySelector<HTMLUListElement>("ul.fm-files[aria-label]");
+    expect(optional?.getAttribute("aria-label")).toBe(i18n.t("create.parts.diagnosisOptional"));
+    expect(optional?.textContent).toContain(identity.name);
+    expect(optional?.closest("details:not([open])")).toBeNull();
+    await act(async () => optional!.querySelector("button")!.click());
+    expect(useFamilies.getState().asking?.ask).toEqual({ family: family.id, only: [identity.id] });
+    expect(start).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     host.remove();

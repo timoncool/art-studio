@@ -67,7 +67,55 @@ pub(crate) struct ProgramDownload {
     pub(crate) markers: &'static [Marker],
 }
 
-fn load(doc: Doc, origin: Origin) -> &'static Loaded {
+/// A built-in optional download, not a change to the signed bytes. Never replace
+/// a publisher's entry or claim an existing destination on an updated catalogue.
+fn add_krea_style(doc: &mut Doc) {
+    let id = super::KREA_STYLE;
+    let dest = "models/image/krea2_style_reference.safetensors";
+    if doc.files.iter().any(|f| f.id == id || f.dest.eq_ignore_ascii_case(dest)) {
+        return;
+    }
+    let Some(krea) = doc.families.iter_mut().find(|f| f.id == "krea2-turbo" && f.engine == "sdcpp") else { return };
+    if !krea.extras.iter().any(|extra| extra.file == super::KREA_PROJECTOR) {
+        return;
+    }
+    doc.files.push(doc::FileEntry {
+        id: id.into(),
+        name: "Krea 2 Turbo Style Reference (Ostris)".into(),
+        role: PartRole::Lora,
+        quant: None,
+        url: "https://huggingface.co/ostris/krea2_turbo_style_reference/resolve/269e1e4266b89bbabdc64a4f8cebfa0b7254078a/krea2_style_reference.safetensors".into(),
+        bytes: 457_111_760,
+        sha256: "f50df5a9e62e4be8aa926a63dd5bb1a64770c4004f763c1208007ae13daa82b8".into(),
+        dest: dest.into(),
+        replaces: Vec::new(),
+    });
+    krea.extras.push(doc::Extra { file: id.into(), default: false });
+}
+
+/// Older signed catalogues opted into standalone LoRAs and assistant/reference projectors.
+/// Keep every verified pin selectable, but never add these to a normal generation install.
+fn separate_accessories(doc: &mut Doc) {
+    for family in &mut doc.families {
+        for extra in &mut family.extras {
+            if doc.files.iter().any(|file| file.id == extra.file && matches!(file.role, PartRole::Lora | PartRole::Projector)) {
+                extra.default = false;
+            }
+        }
+        // Do not change dedicated edit checkpoints (Fibo 2 Edit needs vision), or a mandatory slot.
+        if family.engine == "sdcpp" && matches!(family.id.as_str(), "qwen-image-21" | "qwen-image-21-turbo" | "qwen-image-21-uncensored" | "p-h3-image" | "fibo2-dev") {
+            for slot in &mut family.slots {
+                if slot.role == PartRole::Projector && !slot.required && slot.one_of.is_none() {
+                    slot.default = false;
+                }
+            }
+        }
+    }
+}
+
+fn load(mut doc: Doc, origin: Origin) -> &'static Loaded {
+    separate_accessories(&mut doc);
+    add_krea_style(&mut doc);
     let doc: &'static Doc = Box::leak(Box::new(doc));
     let specs: &'static [FileSpec] = Box::leak(
         doc.files.iter().map(|file| FileSpec { url: &file.url, dest_rel: &file.dest, size: file.bytes, sha256: &file.sha256, extract: Extract::None }).collect::<Vec<_>>().into_boxed_slice(),

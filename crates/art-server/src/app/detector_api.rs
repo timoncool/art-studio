@@ -101,12 +101,16 @@ fn settings_error(detail: String) -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_settings_failed", "detail":detail}))).into_response()
 }
 
+fn detector_file(path: &std::path::Path) -> Value {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() && meta.len() > 0 => json!({"present": true, "bytes": meta.len()}),
+        _ => json!({"present": false}),
+    }
+}
+
 fn full_status(st: &crate::AppState) -> Result<Value, String> {
     let models = st.models_root.join("detector");
-    let file = |name: &str| match std::fs::metadata(models.join(name)) {
-        Ok(meta) => json!({"present": true, "bytes": meta.len()}),
-        Err(_) => json!({"present": false}),
-    };
+    let file = |name: &str| detector_file(&models.join(name));
     let labels_version = std::fs::read_to_string(models.join("labels.json")).ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|value| value.get("version").and_then(Value::as_str).map(str::to_owned));
@@ -120,6 +124,7 @@ fn full_status(st: &crate::AppState) -> Result<Value, String> {
         "preset_error": effective.as_ref().err(),
         "enabled": config["enabled"] == true,
         "active_preset": active,
+        "provider": "cpu",
         "models": {
             "mobileclip2_s2": file("mobileclip2_s2_vision.onnx"),
             "freepik_nsfw": file("freepik_nsfw_int8.onnx"),
@@ -127,6 +132,7 @@ fn full_status(st: &crate::AppState) -> Result<Value, String> {
             "lumina": file("lumina_v2.int8.onnx"),
             "text": file("mobileclip2_s2_text.onnx"),
             "tokenizer": file("vocab.json"),
+            "merges": file("merges.txt"),
         },
         "labels_version": labels_version,
         "presets": preset_entries(&st, active),
@@ -153,7 +159,7 @@ pub(super) async fn presets_get(State(st): State<crate::AppState>) -> Json<Value
     }))
 }
 
-const PRESET_PATCH_KEYS: &[&str] = &["id", "title", "base", "update", "site", "checks", "limits", "tag_threshold_scale", "label_sets"];
+const PRESET_PATCH_KEYS: &[&str] = &["id", "title", "base", "update", "checks", "limits", "tag_threshold_scale", "label_sets"];
 const PRESET_CHECKS: &[&str] = &["levels", "categories", "tags", "signals", "embedding", "boxes", "quality"];
 
 fn slug_preset_id(title: &str) -> String {
@@ -176,13 +182,6 @@ fn apply_preset_patch(base: &art_engine_detector::Preset, body: &Value) -> Resul
         let title = title.as_str().map(str::trim).filter(|title| !title.is_empty() && title.len() <= 80)
             .ok_or("title must be a nonempty string up to 80 bytes")?;
         preset.title = title.to_string();
-    }
-    if let Some(site) = object.get("site") {
-        preset.site = match site {
-            Value::Null => None,
-            Value::String(site) if !site.trim().is_empty() && site.len() <= 32 => Some(site.trim().to_string()),
-            _ => return Err("site must be a nonempty string up to 32 bytes or null".into()),
-        };
     }
     if let Some(checks) = object.get("checks") {
         let checks = checks.as_object().ok_or("checks must be an object")?;
@@ -231,7 +230,7 @@ fn apply_preset_patch(base: &art_engine_detector::Preset, body: &Value) -> Resul
     Ok(preset)
 }
 
-/// POST /detector/presets {title, base?, id?, update?, site?, checks?, limits?, tag_threshold_scale?, label_sets?}
+/// POST /detector/presets {title, base?, id?, update?, checks?, limits?, tag_threshold_scale?, label_sets?}
 /// copies a preset into a user preset (`user-...json`) and answers `{preset}`; with update=true and an
 /// existing user id it saves the patched fields in place, keeping the previous file for rollback.
 pub(super) async fn presets_create(State(st): State<crate::AppState>, Json(body): Json<Value>) -> Response {
@@ -310,7 +309,6 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
     for (key, value) in fields {
         match key.as_str() {
             "enabled" if value.is_boolean() || value.is_null() => {}
-            "site" if value.is_string() || value.is_null() => {}
             "preset" if value.is_string() => {}
             "checks" if value.as_object().is_some_and(|checks| checks.iter().all(|(check, flag)| {
                 matches!(check.as_str(), "levels" | "categories" | "tags" | "signals" | "embedding" | "boxes" | "quality")
@@ -325,7 +323,7 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
         Err(detail) => return (StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error":"detector_settings_failed", "detail":detail}))).into_response(),
     };
-    for key in ["enabled", "site", "tag_threshold_scale"] {
+    for key in ["enabled", "tag_threshold_scale"] {
         if let Some(value) = patch.get(key) {
             if key == "tag_threshold_scale" && !value.is_null()
                 && !(value.as_f64().is_some_and(|scale| scale > 0.0 && scale <= 1.0))
@@ -407,8 +405,10 @@ fn config_at(path: &Path) -> Result<Value, String> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(json!({"enabled": false})),
         Err(err) => return Err(err.to_string()),
     };
-    let config: Value = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
-    if !config.is_object() { return Err("invalid detector settings".into()); }
+    let mut config: Value = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
+    // Migrate on read; the next settings save persists the new format. Never
+    // rewrite a signed preset, or change a user's files just for opening Studio.
+    config.as_object_mut().ok_or("invalid detector settings")?.remove("site");
     Ok(config)
 }
 
@@ -603,6 +603,7 @@ fn detect_one(
         let mut report = serde_json::to_value(&detection).map_err(|error| error.to_string())?;
         report["preset"] = json!(preset.id);
         report["preset_title"] = json!(preset.title);
+        report["tag_vocabulary"] = json!("studio-1");
         annotate_label_hits(&mut report, preset);
         report["box_space"] = json!({"width": img.width(), "height": img.height()});
         reports.push((preset.id.clone(), report));
@@ -835,9 +836,6 @@ fn load_preset_for(presets_dir: &Path, id: &str) -> Result<art_engine_detector::
 }
 
 fn apply_config_overrides(mut preset: art_engine_detector::Preset, value: &Value) -> art_engine_detector::Preset {
-    if let Some(site) = value["site"].as_str() {
-        preset.site = Some(site.to_string());
-    }
     if let Some(checks) = value.get("checks").and_then(serde_json::Value::as_object) {
         if let Some(v) = checks.get("levels").and_then(serde_json::Value::as_bool) { preset.checks.levels = v; }
         if let Some(v) = checks.get("categories").and_then(serde_json::Value::as_bool) { preset.checks.categories = v; }
@@ -891,6 +889,30 @@ mod tests {
     use axum::body::Body;
     use axum::http::{header, Method, Request};
     use tower::ServiceExt;
+
+    #[test]
+    fn detector_status_rejects_empty_files_and_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("vocab.json");
+        assert_eq!(detector_file(root.path())["present"], false);
+        assert_eq!(detector_file(&path)["present"], false);
+        std::fs::write(&path, []).unwrap();
+        assert_eq!(detector_file(&path)["present"], false);
+        std::fs::write(&path, b"{}").unwrap();
+        assert_eq!(detector_file(&path), json!({"present": true, "bytes": 2}));
+    }
+
+    #[test]
+    fn old_site_override_is_not_applied_or_advertised() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("detector.json");
+        std::fs::write(&path, br#"{"enabled":true,"site":"other","limits":{"max_tags":8}}"#).unwrap();
+        let config = config_at(&path).unwrap();
+        assert_eq!(config, json!({"enabled":true,"limits":{"max_tags":8}}));
+        let active = primary_preset(&config, root.path()).unwrap();
+        assert_eq!(active.limits.max_tags, 8);
+        assert!(apply_preset_patch(&active, &json!({"site":"other"})).is_err());
+    }
 
     #[test]
     fn custom_tag_titles_are_scoped_to_their_set_and_preserve_the_index_key() {

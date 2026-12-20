@@ -8,16 +8,18 @@ import CanvasSession from "../src/components/canvas/CanvasSession";
 import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { createCanvasStore, useCanvas } from "../src/components/canvas/canvasStore";
 import type { CanvasNode, LayerTag, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
+import { useCreate } from "../src/components/create/createStore";
 import { useKept } from "../src/components/create/form/kept";
 import i18n from "../src/lib/i18n";
 import {
   outcome, regionApi, vision, type Host, type RegionRun, type Run, type VisionPort, type VisionResult,
 } from "../src/components/canvas/region/regionApi";
 import RegionTools from "../src/components/canvas/region/RegionTools";
+import OperationSelector from "../src/components/canvas/region/OperationSelector";
 import {
   band, boxBetween, DEFAULT_AREA, defaultOperation, deferDiscard, DISCARD_MS, exactInsertion, frameBounds,
   captureRegionSource, initialState, insertResult, moveFrameEdge, operationReason, prepareRun, regionMethod, registeredMask, regionBarPosition, rememberRun, smartPrompt, stageJob, useRegion, visionRequests, hoverRequests, maskAlpha, maskCoverage, summarizeMask,
-  type Staged,
+  areaForModel, effectiveOperation, inpaintChoice, patchSizes, usesLocalPrompt, type Staged,
 } from "../src/components/canvas/region/regionState";
 
 const size = { width: 3, height: 2 };
@@ -202,6 +204,7 @@ describe("canvas region request", () => {
 
   it("uses the displayed region input, repeats its snapshot, and accepts an independent frame through CanvasSession", { timeout: 15_000 }, async () => {
     const { strokeRect } = drawing();
+    const { prompt, extendContext } = useCreate.getState();
     vi.stubGlobal("crypto", webcrypto);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const expanded = { width: size.width + 1, height: size.height };
@@ -278,8 +281,8 @@ describe("canvas region request", () => {
     const key = JSON.stringify(["project", "tab", "source"]);
     const state = () => useRegion.getState().documents[key];
     const posts = () => fetch.mock.calls.filter(([, request]) => request?.method === "POST");
-    const primary = () => mount.querySelector<HTMLButtonElement>(".region-bar .region-primary")!;
-    const words = () => mount.querySelector<HTMLInputElement>(".region-words")!;
+    const primary = () => document.querySelector<HTMLButtonElement>(".region-bar .region-primary")!;
+    const words = () => document.querySelector<HTMLInputElement>(".region-words")!;
     const row = (id: string) => [...mount.querySelectorAll<HTMLButtonElement>(".cv-layer-name")].find((button) => button.textContent === id)!;
     const stack = (kind: string) => [...mount.querySelectorAll(`[data-layer-stack="${kind}"] .cv-layer-name`)].map((node) => node.textContent);
     const checkbox = () => mount.querySelector<HTMLInputElement>('.region-panel input[type="checkbox"]');
@@ -330,6 +333,30 @@ describe("canvas region request", () => {
       await act(async () => { previous.patchLayer(tabKey, "first", { meta: { prompt: "updated first prompt" } }); });
       await vi.waitFor(() => expect(primary().disabled).toBe(false));
       expect(words().value).toBe("updated first prompt");
+      const resolution = () => document.querySelector<HTMLSelectElement>(".region-resolution select")!;
+      const chooseResolution = (side: string) => act(async () => {
+        resolution().value = side;
+        resolution().dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const settings = document.querySelector<HTMLButtonElement>(".region-settings-toggle")!;
+      expect(settings.getAttribute("aria-expanded")).toBe("false");
+      await act(async () => settings.click());
+      expect(settings.getAttribute("aria-expanded")).toBe("true");
+      expect(document.querySelector(".region-settings [name=guidance]")).toBeNull();
+      const typeSetting = (name: string, value: string) => act(async () => {
+        const field = document.querySelector<HTMLInputElement>(`.region-settings input[name=${name}]`)!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await typeSetting("steps", "2");
+      await typeSetting("seed", "0");
+      expect(resolution().value).toBe("");
+      expect(resolution().options[0].textContent).toContain("3");
+      expect(primary().getAttribute("aria-label")).toBe(i18n.t("canvasRegion.generate"));
+      expect(primary().querySelector(".lucide-arrow-up")).not.toBeNull();
+      expect(document.querySelector(".region-operation")?.textContent).toContain(i18n.t("canvasRegion.verb.redraw"));
+      await chooseResolution("8");
+      expect(state().draft.area.target_long_side).toBe(8);
       expect(read.mock.calls.filter(([, , hash]) => hash === "first").length).toBeGreaterThan(coverageReads);
       expect(saveDocument).toHaveBeenCalledOnce();
       expect(tab().saving).toBe(true);
@@ -338,6 +365,7 @@ describe("canvas region request", () => {
       await act(async () => primary().click());
       expect(state().preparing).toBe(true);
       expect(primary().getAttribute("aria-busy")).toBe("true");
+      expect(primary().querySelector(".lucide-arrow-up")).not.toBeNull();
       expect(primary().disabled).toBe(true);
       await act(async () => { primary().click(); keyboard(words(), "Enter", true); });
       expect(posts()).toEqual([]);
@@ -346,14 +374,40 @@ describe("canvas region request", () => {
       expect(tab()).toMatchObject({ saved: editedGeneration, generation: editedGeneration });
       expect(primary().getAttribute("aria-busy")).toBe("false");
       const firstRequest = await expectEdit("updated first prompt", firstMask, true);
+      expect(firstRequest.area.target_long_side).toBe(8);
+      expect(firstRequest.options).toMatchObject({ steps: 2, seed: 0 });
+      expect(firstRequest.options).not.toHaveProperty("guidance");
+      await typeSetting("steps", "5");
+      await typeSetting("seed", "");
+      await chooseResolution("");
+      expect(state().draft.area).not.toHaveProperty("target_long_side");
       expect(state().staged).toContainEqual(expect.objectContaining({ id: "edit-result-1", status: "accepted" }));
+      const candidate = () => mount.querySelector(".region-candidate img")?.getAttribute("src");
+      expect(candidate()).toContain("/works/edit-result-1/display");
+      const beforePreview = tab().doc;
+      const toggle = button(".region-results button", i18n.t("canvasRegion.resultPreview"));
+      await act(async () => toggle.click());
+      expect(candidate()).toBeUndefined();
+      await act(async () => toggle.click());
+      expect(candidate()).toContain("/works/edit-result-1/display");
+      expect(tab().doc).toBe(beforePreview);
+      await act(async () => useRegion.getState().stage(key, { ...staged, id: "record", status: "to_check" }));
+      expect(candidate()).toContain("/works/edit-result-1/display");
+      expect(mount.querySelector(".region-results")?.textContent).not.toContain(i18n.t("canvasRegion.review"));
+      expect(mount.querySelector('[src*="/works/record/"]')).toBeNull();
+      expect(fetch.mock.calls.some(([url]) => url.includes("/region/review"))).toBe(false);
 
       let fail!: (error: Error) => void;
       const delayedMask = new Promise<Blob>((_resolve, reject) => { fail = reject; });
       read.mockImplementation((pid, doc, hash) => hash === "second" ? delayedMask : readMedia(pid, doc, hash));
       await select("second");
       expect(words()).toMatchObject({ value: "second prompt", readOnly: true });
-      expect(mount.querySelector<HTMLInputElement>(".cv-inspector label > input.cr-input")!.disabled).toBe(true);
+      const layerPrompt = [...mount.querySelectorAll<HTMLLabelElement>(".cv-layer-properties label")]
+        .find(label => label.textContent?.trim() === i18n.t("canvasRegion.prompt"));
+      expect(layerPrompt?.htmlFor).toBeTruthy();
+      const layerInput = [...mount.querySelectorAll<HTMLInputElement>(".cv-layer-properties input")]
+        .find(input => input.id === layerPrompt?.htmlFor);
+      expect(layerInput).toMatchObject({ value: "second prompt", disabled: true });
       expect(checkbox()).toBeNull();
       expect(primary().disabled).toBe(true);
       await act(async () => { primary().click(); keyboard(words(), "Enter", true); });
@@ -383,10 +437,14 @@ describe("canvas region request", () => {
       expect(checkbox()?.checked).toBe(false);
       await settleRun();
       await expectEdit("second prompt", secondMask, false);
+      expect(candidate()).toContain("/works/edit-result-2/display");
+      await act(async () => button(".region-results button", i18n.t("canvasRegion.previous")).click());
+      expect(candidate()).toContain("/works/edit-result-1/display");
 
       await act(async () => { previous.patchLayer(tabKey, "first", { meta: { prompt: "changed prompt" } }); });
       await settleRun(button(".region-results button", i18n.t("canvasRegion.retry")));
       const repeated = await expectEdit("updated first prompt", firstMask, true);
+      expect(candidate()).toContain("/works/edit-result-3/display");
       expect(repeated.area).toEqual(firstRequest.area);
       expect(repeated.options).toEqual(firstRequest.options);
       expect(tab().activeLayerId).toBe("second");
@@ -516,7 +574,8 @@ describe("canvas region request", () => {
       expect(tab().tool).toBe("frame");
       expect(tab().selection).not.toBeNull();
       expect(save.disabled).toBe(true);
-      expect(words()).toMatchObject({ value: "general prompt", readOnly: false });
+      expect(words()).toBeNull();
+      expect(primary().textContent).toBe(i18n.t("canvasRegion.verb.extend"));
       expect(mount.querySelector(".region-selection")).toBeNull();
       expect(primary().disabled).toBe(true);
       await act(async () => primary().click());
@@ -538,22 +597,22 @@ describe("canvas region request", () => {
       expect(primary().disabled).toBe(false);
       await vi.waitFor(() => expect(strokeRect.mock.calls.length).toBeGreaterThanOrEqual(2));
       expect(tab().notice).toBeNull();
+      await act(async () => useCreate.setState({ prompt: "  live prompt // note  ", extendContext: 1 }));
       await settleRun();
       const [composite, task] = posts();
       expect(posts()).toHaveLength(2);
       expect(composite[0]).toMatch(/\/inputs$/);
       expect(await (composite[1]!.body as Blob).text()).toBe(await full.text());
       expect(task[0]).toMatch(/\/tasks$/);
-      expect(JSON.parse(task[1]!.body as string)).toMatchObject({ ...expanded, operation: "extend", prompt: "general prompt", extend: { right: 1 } });
+      expect(JSON.parse(task[1]!.body as string)).toMatchObject({ ...expanded, operation: "extend", prompt: "live prompt", extend: { right: 1 }, extend_context: 1, source: { preserve_alpha: true } });
       expect(state().staged).toContainEqual(expect.objectContaining({ id: "result", status: "accepted" }));
-      const next = button(".region-results button", i18n.t("canvasRegion.next"));
-      for (const item of state().staged) {
-        if (item.id === "result") break;
-        await act(async () => next.click());
-      }
+      // The newest result is selected on completion, not a previous attempt.
+      expect(mount.querySelector(".region-candidate img")?.getAttribute("src")).toContain("/works/result/display");
+      expect(tab().doc.layers.some(layer => layer.meta.regionWork === "result")).toBe(false);
       expect(mount.querySelector(".region-thumb")?.getAttribute("src")).toContain("/works/result/");
       await act(async () => button(".region-results button", i18n.t("canvasRegion.accept")).click());
       await vi.waitFor(() => expect(tab().doc).toMatchObject(expanded));
+      expect(mount.querySelector(".region-candidate")).toBeNull();
       expect(tab().doc.layers).toContainEqual(expect.objectContaining({ meta: expect.objectContaining({ regionWork: "result" }) }));
       expect(state().error).toBeNull();
       expect(tab().notice).toBeNull();
@@ -586,6 +645,7 @@ describe("canvas region request", () => {
     } finally {
       releaseSave();
       await act(async () => root.unmount());
+      useCreate.setState({ prompt, extendContext });
       useCanvas.setState(previous, true);
       useKept.setState({ aspects });
       mount.remove();
@@ -740,6 +800,8 @@ describe("canvas region request", () => {
     expect(nudged).toEqual({ ...margins, left: 16 });
     expect(moveFrameEdge(source, margins, "left", grid, { drag: 25 })).toEqual(nudged);
     expect(frameBounds(source, nudged).width).toBe(1024);
+    expect(moveFrameEdge(source, nudged, "left", grid, { nudge: -1 })).toEqual(margins);
+    expect(moveFrameEdge(source, nudged, "left", grid, { drag: -40 })).toEqual(margins);
     const larger = moveFrameEdge(source, nudged, "left", grid, { nudge: 1 });
     expect(frameBounds(source, larger).width).toBe(1088);
     expect(moveFrameEdge(source, larger, "left", grid, { nudge: -1 })).toEqual(nudged);
@@ -869,27 +931,28 @@ describe("Smart Select", () => {
       });
       expect(text).toHaveBeenCalledWith({ source_work: "source", text: "boat" }, expect.any(AbortSignal));
       expect(base.setSelection).not.toHaveBeenCalled();
-      expect(slots.viewport.querySelector<HTMLButtonElement>(".region-primary")?.disabled).toBe(true);
+      expect(document.querySelector<HTMLButtonElement>(".region-primary")?.disabled).toBe(true);
       const run = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true });
-      await act(async () => { slots.viewport.querySelector(".region-words")!.dispatchEvent(run); });
+      await act(async () => { document.querySelector(".region-words")!.dispatchEvent(run); });
       expect(fetch.mock.calls.some(([url]) => url.endsWith("/inputs") || url.endsWith("/region/edit"))).toBe(false);
-      const whole = slots.viewport.querySelector<HTMLButtonElement>(".region-reason + button")!;
+      const whole = document.querySelector<HTMLButtonElement>(".region-reason + button")!;
       await act(async () => { whole.click(); });
-      expect(slots.viewport.querySelector<HTMLButtonElement>(".region-primary")?.disabled).toBe(false);
+      expect(document.querySelector<HTMLButtonElement>(".region-primary")?.disabled).toBe(false);
 
       const withSelection = { ...base, tool: "rect", selection: { mask, bounds, areas: 1 } };
       await act(async () => { root.render(createElement(RegionTools, { host: withSelection, slots })); });
       const tab = () => new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
       // A bare selection must not cover the prompt with an empty result toolbar.
       expect(slots.results.childElementCount).toBe(0);
-      const results = slots.properties.querySelector<HTMLButtonElement>(".region-open-review")!;
-      expect(results.textContent).toBe(i18n.t("canvasRegion.review"));
-      results.focus();
-      expect(results.dispatchEvent(tab())).toBe(true);
-      expect(document.activeElement).toBe(results);
+      expect(slots.properties.querySelector(".region-open-review")).toBeNull();
+      expect(fetch.mock.calls.some(([url]) => url.includes("/region/review"))).toBe(false);
+      const panel = slots.properties.querySelector<HTMLElement>(".region-panel summary")!;
+      panel.focus();
+      expect(panel.dispatchEvent(tab())).toBe(true);
+      expect(document.activeElement).toBe(panel);
       base.viewport.focus();
       expect(base.viewport.dispatchEvent(tab())).toBe(false);
-      expect(document.activeElement).toBe(slots.viewport.querySelector(".region-words"));
+      expect(document.activeElement).toBe(document.querySelector(".region-words"));
 
       slots.results.classList.add("cv-results-docked");
       await act(async () => { root.render(createElement(RegionTools, { host: { ...withSelection }, slots })); });
@@ -897,9 +960,40 @@ describe("Smart Select", () => {
       expect(slots.results.querySelector(".region-words")).not.toBeNull();
       expect(slots.viewport.querySelector(".region-words")).toBeNull();
       await act(async () => { dockButton(slots.results).click(); });
-      expect(document.activeElement).toBe(dockButton(slots.viewport));
+      const bar = document.body.querySelector<HTMLElement>(':scope > .region-bar[data-docked="false"]')!;
+      expect(bar.parentElement).toBe(document.body);
+      expect(document.activeElement).toBe(dockButton(bar));
+      expect(slots.viewport.querySelector(".region-bar")).toBeNull();
       expect(slots.results.childElementCount).toBe(0);
-      await act(async () => { dockButton(slots.viewport).click(); });
+      const handle = bar.querySelector<HTMLButtonElement>(".region-grip")!;
+      handle.setPointerCapture = vi.fn();
+      Object.defineProperties(bar, { offsetWidth: { value: 400 }, offsetHeight: { value: 80 } });
+      const previousZoom = document.documentElement.style.zoom;
+      const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
+      const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(900);
+      try {
+        document.documentElement.style.zoom = "1.25";
+        window.dispatchEvent(new Event("resize"));
+        expect(bar.style.transform).toBe("translate(312px, 622px)");
+        const pointer = (type: string, x: number, y: number) => handle.dispatchEvent(
+          new PointerEvent(type, { pointerId: 1, bubbles: true, button: 0, clientX: x, clientY: y }));
+        await act(async () => { pointer("pointerdown", 420, 800); pointer("pointermove", 545, 675); });
+        expect(bar.style.transform).toBe("translate(412px, 522px)");
+        await act(async () => { pointer("pointermove", 1300, 0); pointer("pointerup", 1300, 0); });
+        expect(bar.style.transform).toBe("translate(618px, 6px)");
+        width.mockReturnValue(640);
+        height.mockReturnValue(450);
+        window.dispatchEvent(new Event("resize"));
+        expect(bar.style.transform).toBe("translate(106px, 6px)");
+        await act(async () => { handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+        expect(bar.style.transform).toBe("translate(94px, 6px)");
+      } finally {
+        width.mockRestore();
+        height.mockRestore();
+        document.documentElement.style.zoom = previousZoom;
+      }
+      await act(async () => { dockButton(bar).click(); });
+      expect(bar.isConnected).toBe(false);
       expect(document.activeElement).toBe(dockButton(slots.results));
       expect(slots.results.querySelector(".region-words")).not.toBeNull();
     } finally {
@@ -933,6 +1027,11 @@ describe("Smart Select", () => {
   it("clamps the stored region bar offset so one arrow step moves it off the edge", () => {
     const view = { width: 375, height: 600 };
     const bar = { width: 300, height: 120 };
+    const start = { x: 400, y: 100, width: 520, height: 380 };
+    const place = (x: number, y: number) => regionBarPosition({ width: 1268, height: 708 }, { width: 500, height: 100 }, { x, y }, start);
+    expect(place(0, 0)).toMatchObject({ left: 410, top: 368 });
+    expect(place(-999, -999)).toMatchObject({ left: 0, top: 0 });
+    expect(place(999, 999)).toMatchObject({ left: 768, top: 608 });
     const edge = regionBarPosition(view, bar, { x: 9999, y: -9999 });
     expect(edge).toMatchObject({ left: 75, top: 0 });
     expect(regionBarPosition(view, bar, { x: edge.offset.x - 12, y: edge.offset.y + 12 }))
@@ -1057,11 +1156,11 @@ describe("Smart Select", () => {
       });
       await act(async () => root.render(createElement(CanvasSession)));
       const viewport = mount.querySelector<HTMLDivElement>(".cv-viewport")!;
-      const primary = () => mount.querySelector<HTMLButtonElement>(".region-primary")!;
+      const primary = () => document.querySelector<HTMLButtonElement>(".region-primary")!;
       const selection = () => useCanvas.getState().tabs[tab].selection;
       const attemptRun = () => {
         primary().click();
-        const prompt = mount.querySelector(".region-words")!;
+        const prompt = document.querySelector(".region-words")!;
         for (const ctrlKey of [true, false]) {
           prompt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey, bubbles: true, cancelable: true }));
         }
@@ -1411,7 +1510,173 @@ describe("staged region work", () => {
   });
 });
 
+describe("local inpaint model routing", () => {
+  const soft: ModelCard = { ...model, inpaint: "software", caps: { ...model.caps, mask: "none", max_refine_strength: 0.4 } };
+  const latent: ModelCard = { ...model, id: "latent", inpaint: "latent" };
+  const dev: ModelCard = { ...model, id: "dev", family: "fibo2-dev", inpaint: "dedicated" };
+  const turbo: ModelCard = { ...dev, id: "turbo", family: "fibo2-edit-turbo", name: "Fibo 2.0 Edit Turbo" };
+  const cloud: ModelCard = { ...dev, id: "cloud", place: "cloud" };
+  const absent = { ...turbo, unavailable: { code: "not_installed", detail: "" } };
+  it("prefers a selected dedicated model, then installed Edit Turbo and Dev; never routes a manual choice elsewhere", () => {
+    const cards = [soft, cloud, latent, dev, turbo];
+    expect(inpaintChoice(cards, dev.id)).toBe(dev);
+    expect(inpaintChoice(cards, soft.id)).toBe(turbo);
+    expect(inpaintChoice(cards, latent.id)).toBe(turbo);
+    expect(inpaintChoice([soft, cloud, absent, dev], soft.id)).toBe(dev);
+    expect(inpaintChoice(cards, dev.id, soft.id)).toBe(soft);
+    expect(inpaintChoice(cards, dev.id, "missing")).toBeUndefined();
+    expect(inpaintChoice(cards, soft.id, cloud.id)).toBeUndefined();
+    expect(inpaintChoice([cloud, absent], cloud.id)).toBeUndefined();
+  });
+  it("keeps the selected compatible model without a dedicated model, including pre-inpaint servers", () => {
+    expect(inpaintChoice([latent, soft], soft.id)).toBe(soft);
+    expect(inpaintChoice([soft, latent], "missing")).toBe(latent);
+    expect(inpaintChoice([soft, absent], null)).toBe(soft);
+    expect(inpaintChoice([model, { ...turbo, inpaint: undefined }], model.id)).toBe(model);
+    const missing = { slot: "vae", label: "VAE", requirement: "required", reason: "missing_file", download: null, role: "vae" } as const;
+    expect(inpaintChoice([soft, { ...dev, model_parts: { quant: "Q8", missing: [missing] } }], soft.id)).toBe(soft);
+    expect(inpaintChoice([soft, { ...dev, model_parts: { quant: "Q8", missing: [{ ...missing, requirement: "optional" }] } }], soft.id)?.id).toBe(dev.id);
+  });
+  it("names the automatic model before a click, permits manual soft selection and resets incompatible patch sizes", async () => {
+    drawing();
+    serve();
+    vi.spyOn(art, "models").mockResolvedValue([soft, cloud, dev, { ...turbo, size: { ...turbo.size, multiple: 2 } }]);
+    vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: true, text: true, background: false, depth: false });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const previous = useCreate.getState();
+    useCreate.setState({ modelId: soft.id });
+    const base = host({ toViewport: point => point });
+    const key = JSON.stringify([base.doc.pid, base.doc.id, base.doc.sourceWork]);
+    const mount = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(mount.appendChild(document.createElement("div")));
+    mount.appendChild(base.viewport);
+    const slot = () => mount.appendChild(document.createElement("div"));
+    const slots = { viewport: base.viewport, options: slot(), properties: slot(), rail: slot(), results: slot() };
+    try {
+      await act(async () => root.render(createElement(RegionTools, { host: base, slots })));
+      const select = document.querySelector<HTMLSelectElement>(".region-model")!;
+      const choose = (id: string) => act(async () => {
+        select.value = id;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(select.title).toContain(turbo.name);
+      expect(select.options[0].textContent).toContain(turbo.name);
+      expect(Array.from(select.options, item => item.value)).not.toContain(cloud.id);
+      await choose(soft.id);
+      expect(select.title).toContain(i18n.t("canvasRegion.inpaint.software"));
+      expect(select.value).toBe(soft.id);
+      await act(async () => useRegion.getState().stage(key, staged));
+      expect(mount.querySelector(".region-candidate img")).not.toBeNull();
+      expect(document.querySelector<HTMLInputElement>(".region-strength input[type=range]")?.max).toBe("0.4");
+      await act(async () => {
+        const draft = useRegion.getState().documents[key].draft;
+        useRegion.getState().patch(key, { draft: { ...draft, area: { ...draft.area, target_long_side: 7 } } });
+      });
+      expect(useRegion.getState().documents[key].draft.area.target_long_side).toBe(7);
+      await choose("");
+      expect(select.title).toContain(turbo.name);
+      expect(mount.querySelector(".region-candidate img")).toBeNull();
+      expect(useRegion.getState().documents[key].staged).toHaveLength(1);
+      expect(useRegion.getState().documents[key].draft.area.target_long_side).toBeUndefined();
+      expect(useCreate.getState().modelId).toBe(soft.id);
+    } finally {
+      act(() => root.unmount());
+      mount.remove();
+      useCreate.setState(previous, true);
+    }
+  });
+});
+
 describe("region operations on plain refine models", () => {
+  it("uses the server pixel grid for presets and resets incompatible overrides without changing the mask", () => {
+    const card = { ...model, defaults: { ...model.defaults, width: 960, height: 1152 },
+      size: { min_side: 257, max_side: 4096, multiple: 64, max_pixels: 320 * 1540 } };
+    const { native, sides } = patchSizes(card);
+    expect(native).toBe(1152);
+    expect(sides).toContain(320);
+    expect(sides.at(-1)).toBe(1536);
+    expect(sides.every(n => n % 64 === 0)).toBe(true);
+    const area = { ...DEFAULT_AREA, target_long_side: 1536 };
+    expect(areaForModel(area, card)).toBe(area);
+    expect(areaForModel(area, model)).toEqual(DEFAULT_AREA);
+    expect(areaForModel({ ...area, target_long_side: 1200 }, card)).toEqual(DEFAULT_AREA);
+    expect(patchSizes({ ...card, size: { ...card.size, max_side: 16384, max_pixels: 0 } }).sides.at(-1)).toBe(8192);
+  });
+
+  it("projects old choices onto a local redraw but keeps the original choice for reference models", () => {
+    const plain = { ...model, caps: { ...model.caps, mask: "none" as const } };
+    const guided = { ...plain, caps: { ...plain.caps, refine: false, edit_by_words: true, references: 1 } };
+    for (const op of ["fill", "edit", "add", "replace", "refine"] as const) {
+      expect(effectiveOperation(op, guided, "bird")).toBe(op);
+      for (const local of [model, plain]) {
+        expect(usesLocalPrompt(local)).toBe(true);
+        expect(effectiveOperation(op, local, "")).toBe("fill");
+        expect(effectiveOperation(op, local, "bird")).toBe("edit");
+      }
+    }
+    expect(usesLocalPrompt(guided)).toBe(false);
+    expect(effectiveOperation("remove", model, "")).toBe("remove");
+    expect(effectiveOperation("extend", model, "")).toBe("extend");
+  });
+
+  it("selects a point inside a manual removal mask, never in a hole erased from its centre", async () => {
+    drawing();
+    serve();
+    const painted = [255, 0, 255, 255, 0, 255];
+    const manual = host({ selection: { mask: raster(painted), bounds: { x: 0, y: 0, ...size }, areas: 2 } });
+    const run = await prepareRun(manual, "remove", { ...options, prompt: "" }, DEFAULT_AREA, null, false, signal());
+    if (run.kind !== "region" || !run.point) throw Error("missing verification point");
+    expect(painted[run.point[1] * size.width + run.point[0]]).toBe(255);
+    expect(run.options.prompt).toBe("");
+    expect(operationReason("remove", model, "", false, bounds)).toBeNull();
+  });
+
+  it("portals the list, explains disabled rows and handles keyboard, pointer and model switches", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const mount = document.createElement("div");
+    mount.style.overflow = "hidden";
+    document.body.append(mount);
+    const root = createRoot(mount);
+    const select = vi.fn();
+    const render = (grouped: boolean) => act(async () => root.render(createElement(OperationSelector, {
+      key: String(grouped), operation: "edit", grouped, select,
+      reasonFor: value => value === "remove" ? "needSelection" : null,
+    })));
+    const trigger = () => mount.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    const rows = () => [...document.querySelectorAll<HTMLElement>(".region-operation-list [role=option]")];
+    const key = (value: string) => act(async () => {
+      trigger().dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
+    });
+    try {
+      await render(true);
+      trigger().focus();
+      await key("ArrowDown");
+      expect(mount.querySelector('[role="listbox"]')).toBeNull();
+      expect(rows()).toHaveLength(2);
+      expect(rows()[0].textContent).toContain(i18n.t("canvasRegion.outcome.redraw"));
+      expect(rows()[1].textContent).toContain(i18n.t("canvasRegion.reason.needSelection"));
+      await key("End");
+      await key("Enter");
+      expect(select).not.toHaveBeenCalled();
+      await key("Escape");
+      expect(rows()).toHaveLength(0);
+      expect(document.activeElement).toBe(trigger());
+      await render(false);
+      await act(async () => trigger().click());
+      expect(rows()).toHaveLength(6);
+      expect(rows().some(row => row.textContent?.includes(i18n.t("canvasRegion.verb.extend")))).toBe(false);
+      await key("ArrowDown");
+      await key("Enter");
+      expect(select).toHaveBeenCalledExactlyOnceWith("add");
+      await act(async () => trigger().click());
+      await act(async () => { mount.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+      expect(rows()).toHaveLength(0);
+    } finally {
+      await act(async () => root.unmount());
+      mount.remove();
+    }
+  });
+
   it("requires a real reference channel and prefers native editing to a guided crop", () => {
     const caps = { ...model.caps, mask: "none" as const, refine: false, edit_by_words: false, create: true, references: 1 };
     expect(regionMethod(caps)).toBe("reference_only");
@@ -1420,7 +1685,9 @@ describe("region operations on plain refine models", () => {
     expect(regionMethod({ ...caps, create: false })).toBeNull();
     expect(regionMethod({ ...caps, references: 0 })).toBeNull();
     expect(regionMethod({ ...caps, refine: true })).toBe("img2img");
-    expect(regionMethod({ ...caps, edit_by_words: true, refine: true })).toBe("marked_reference");
+    expect(regionMethod({ ...caps, edit_by_words: true, refine: false })).toBe("marked_reference");
+    expect(regionMethod({ ...caps, edit_by_words: true, refine: true })).toBe("img2img");
+    expect(regionMethod({ ...caps, edit_by_words: true, refine: true, mask: "native" })).toBe("native_mask");
     expect(regionMethod({ ...caps, mask: "native" })).toBe("native_mask");
   });
 
@@ -1428,9 +1695,8 @@ describe("region operations on plain refine models", () => {
     const plain = { ...model, caps: { ...model.caps, mask: "none" as const, refine: true } };
     const bare = { ...model, caps: { ...model.caps, mask: "none" as const, refine: false } };
     expect(operationReason("fill", plain, "", false, null)).toBeNull();
-    expect(operationReason("remove", plain, "", false, null, false)).toBe("noRemoval");
-    expect(operationReason("remove", plain, "", false, null, true)).toBeNull();
-    expect(operationReason("remove", bare, "", false, null, true)).toBe("unsupported");
+    expect(operationReason("remove", plain, "", false, null)).toBeNull();
+    expect(operationReason("remove", bare, "", false, null)).toBe("unsupported");
     expect(operationReason("add", plain, "a cat", false, null)).toBeNull();
     expect(operationReason("add", plain, "", false, null)).toBe("needPrompt");
     expect(operationReason("extend", plain, "", true, bounds)).toBe("unsupported");

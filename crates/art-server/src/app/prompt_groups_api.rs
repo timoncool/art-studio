@@ -375,6 +375,8 @@ mod tests {
         let (status, after) = response(&app, &format!("{base}&min_score=8572")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(after["prompts"], first["prompts"]);
+        assert_eq!(response(&app, &format!("{base}&min_score=8572&min_technical_score=0&max_technical_score=100")).await.0, StatusCode::OK);
+        assert_eq!(response(&app, &format!("{base}&min_score=8572&min_technical_score=101")).await.0, StatusCode::BAD_REQUEST);
         assert!(after.get("next").is_none());
 
         for changed in [

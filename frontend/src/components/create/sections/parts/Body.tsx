@@ -2,14 +2,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import { api, SELECTION_CHANGED, slot, type Selection } from "../../../../lib/api";
-import { art, type MissingModelPart, type ModelCard } from "../../../../lib/art";
+import type { MissingModelPart, ModelCard } from "../../../../lib/art";
+import { readGenerationModels } from "../../generationModels";
 import { fmtBytes } from "../../../../lib/format";
 import type { FamilyView, ModelTerms, PartFile } from "../../../../lib/families";
 import { SETTINGS_CHANGED } from "../../../../lib/mcpBridge";
-import { absent, engineBytes, engineNeed, familyOf, fitOf, leastGb, slotChoices, sumBytes, wantedOf, type Consent } from "../../../models/familiesLogic";
+import { absent, engineBytes, engineNeed, familyOf, slotChoices, sumBytes, wantedOf, type Consent } from "../../../models/familiesLogic";
 import { useFamilies } from "../../../models/familiesStore";
 import { CatalogueState, PartsList } from "../../../models/FamilyBits";
-import StatusLine from "../../../models/StatusLine";
+import FitSummary from "../../FitSummary";
 import { useCreate } from "../../createStore";
 import { unavailableKey } from "../../modelDownload";
 
@@ -31,8 +32,9 @@ let modelRead = 0;
 async function refreshModelCards() {
   if (!useCreate.getState().loaded) return;
   const request = ++modelRead;
-  const models = await art.models();
-  if (request === modelRead) useCreate.setState({ models });
+  const previous = useCreate.getState().models;
+  const catalogue = await readGenerationModels();
+  if (request === modelRead && previous === useCreate.getState().models) useCreate.setState(catalogue);
 }
 
 type PartDownload = NonNullable<MissingModelPart["download"]>;
@@ -314,20 +316,19 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
     return phase === "ready" ? <p className="cr-note">{t("create.parts.unlisted", { name: model.name })}</p> : <CatalogueState />;
   }
   const wanted = family && !diagnostics ? wantedOf(family, null) : null;
-  const variant = diagnostics ? family?.variants.find((one) => one.quant === diagnostics.quant) : wanted?.variant;
-  const fit = family && (variant || wanted) ? fitOf(family, variant ?? null) : null;
-  const gb = family ? leastGb(family.memory_min_bytes) : null;
+  const extras = diagnostics && family?.pick?.quant === diagnostics.quant
+    ? [...family.files.filter((file) => !file.slot), ...(family.optional_files ?? [])]
+      .filter((file) => !file.required && file.presence === "missing" && !diagnostics.missing.some((part) => part.slot === file.slot))
+    : [];
   return (
     <div className="fm-fit">
       <CatalogueState />
-      {(fit || gb !== null) && (
-        <div className="fm-fit-line">
-          {fit && <StatusLine view={fit} />}
-          {gb !== null && <span className="cr-muted">{t("models.families.memory", { gb })}</span>}
-        </div>
-      )}
+      <FitSummary model={model} />
       {engineReason && <p className="cr-note bad">{t(engineReason)}</p>}
       {diagnostics && <MissingParts model={model} parts={diagnostics} />}
+      {extras.length > 0 && <p className="cr-note">
+        {t("create.parts.optionalExtras", { names: extras.map((file) => file.name).join(", ") })}
+      </p>}
       {family && <PartPickers key={family.id} family={family} diagnostics={diagnostics} catalogue={wanted ? { files: wanted.files, engine } : undefined} />}
     </div>
   );

@@ -22,7 +22,7 @@ export function useGridCommands(model: ModelCard | undefined): void {
   const loras = entries.filter((entry) => entry.enabled);
   const group = t("create.layer.grid");
   const words = t("grid.compareWords");
-  useCommands("create-grid", [
+  useCommands("create-grid", model?.place === "cloud" ? [] : [
     ...fieldsNow(model).map((field) => {
       const name = "key" in field.label ? t(field.label.key) : field.label.text;
       return { id: `grid-field-${field.id}`, label: t("grid.compareField", { name }), group, run: () => compare("value", field.id) };

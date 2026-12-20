@@ -2,6 +2,7 @@ import { lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { api, SetupError } from "./lib/api";
+import { syncCloud } from "./lib/cloudSync";
 import { followTheme } from "./lib/accent";
 import { applyHints, followReturnToTask, useFrame } from "./lib/frame";
 import { useStore } from "./store";
@@ -17,6 +18,7 @@ import ResourceMonitor from "./components/ResourceMonitor";
 import BridgeHost from "./components/BridgeHost";
 import TopBar from "./components/shell/TopBar";
 import Rail from "./components/shell/Rail";
+import Upcoming from "./components/shell/Upcoming";
 import CreateScreen from "./components/create/CreateScreen";
 import HomeScreen from "./components/home/HomeScreen";
 import ProjectBars from "./components/projects/ProjectBars";
@@ -44,8 +46,7 @@ import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } 
 
 const FirstRun = lazy(() => import("./components/setup/FirstRun"));
 const LibraryScreen = lazy(() => import("./components/library/LibraryScreen"));
-const PipelineIndex = lazy(() => import("./components/scenarios/PipelineIndex"));
-const PluginsScreen = lazy(() => import("./components/plugins/PluginsScreen"));
+
 const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
 const QueueScreen = lazy(() => import("./components/queue/QueueScreen"));
 const HelpPanel = lazy(() => import("./components/shell/HelpPanel"));
@@ -167,6 +168,7 @@ export default function App() {
   useEffect(() => {
     if (stage !== "ready") return;
     let active = true;
+    void syncCloud().catch(() => {});
     void useProjects.getState().boot().then(() => { if (active) void resumeEditorSource(); });
     return () => { active = false; };
   }, [stage]);
@@ -206,15 +208,9 @@ export default function App() {
             <Rail />
             <main data-help-workspace data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
               <ProjectBars />
-              <GettingStarted />
-              {projectsPage ? <ProjectsPage /> : section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : section === "scenarios" ? <LazyPart><PipelineIndex /></LazyPart> : section === "plugins" ? <LazyPart><PluginsScreen /></LazyPart> : (
-                <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
-                  <div>
-                    <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
-                    <div className="mt-1 text-sm">{t("rail.soon")}</div>
-                  </div>
-                </div>
-              )}
+              <MiniPaintEditor active={!projectsPage && section === "editor"} />
+              {section !== "editor" && <GettingStarted />}
+              {projectsPage ? <ProjectsPage /> : section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : section === "editor" ? null : <Upcoming section={section} />}
             </main>
           </>
         ) : (
@@ -275,7 +271,6 @@ export default function App() {
         problem={{ text: t(closeMessage[closeBlock.reason]), code: closeBlock.code ?? null }}
         actions={[{ label: t("a11y.close"), run: () => setCloseBlock(null) }]} />}
       {(stage === "ready" || stage === "setup") && <ServiceWatch key={stage} />}
-      <MiniPaintEditor />
     </div>
   );
 }

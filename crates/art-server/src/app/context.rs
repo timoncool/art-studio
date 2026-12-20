@@ -25,6 +25,7 @@ pub(crate) struct RequestContext {
     actor: String,
     expected: Option<u64>,
     job: bool,
+    pub(crate) folder: crate::library::OutputFolder,
     outcome: Outcome,
 }
 
@@ -34,6 +35,7 @@ impl RequestContext {
             actor,
             expected,
             job: false,
+            folder: Default::default(),
             outcome: Outcome::default(),
         }
     }
@@ -69,6 +71,10 @@ pub(crate) fn save_origin() -> SaveOrigin {
         })
 }
 
+pub(crate) fn output_folder() -> crate::library::OutputFolder {
+    CURRENT.try_with(|context| context.folder.clone()).unwrap_or_default()
+}
+
 pub(crate) fn current_actor() -> String {
     CURRENT
         .try_with(|context| context.actor.clone())
@@ -95,6 +101,7 @@ pub(crate) fn carry_job<A, R>(work: impl FnOnce(A) -> R + Send + 'static) -> imp
     // A queued job inherits authorship, never the request's revision precondition or outcome.
     let context = RequestContext {
         job: true,
+        folder: output_folder(),
         ..RequestContext::new(current_actor(), None)
     };
     move |argument| CURRENT.sync_scope(context, || work(argument))

@@ -10,6 +10,31 @@ export type ConceptFolder = {
   works: WorkSummary[];
 };
 
+/** The folder is relative to works/. Keep server order and never infer a
+ * directory from a work's creation time or prompt. */
+export function diskFolders(works: WorkSummary[], unfiled: string, names: string[] = []): ConceptFolder[] {
+  const byFolder = new Map<string, ConceptFolder>();
+  const seen = new Set<string>();
+  for (const work of works) {
+    if (seen.has(work.id)) continue;
+    seen.add(work.id);
+    const folder = work.folder ?? "";
+    let item = byFolder.get(folder);
+    if (!item) {
+      item = { key: "disk:" + folder, name: folder || unfiled, date: "", works: [], covers: [] };
+      byFolder.set(folder, item);
+    }
+    item.works.push(work);
+    if (item.covers.length < 4) item.covers.push(work.id);
+  }
+  for (const name of names) {
+    if (name && !byFolder.has(name)) {
+      byFolder.set(name, { key: "disk:" + name, name, date: "", works: [], covers: [] });
+    }
+  }
+  return [...byFolder.values()];
+}
+
 const NO_MATCHES: readonly number[] = [];
 const substitutions = Object.entries(lexicon.substitutions);
 function normalizePrompt(text: string) {

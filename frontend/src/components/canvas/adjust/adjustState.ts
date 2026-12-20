@@ -6,7 +6,7 @@ export type TextStyle = {
   family: string; size: number; weight: number; italic: boolean; align: "left" | "center" | "right";
   tracking: number; lineSpacing: number; outline: number; opacity: number; colour: string; wider: number;
 };
-export type TextRecipe = { text: string; boxWidth: number; style: TextStyle };
+export type TextRecipe = { text: string; boxWidth: number; boxHeight?: number; style: TextStyle };
 export type StoredText = TextRecipe & { anchorOffset: Point };
 export type TextDraft = TextRecipe & { anchor: Point };
 
@@ -26,6 +26,7 @@ export function readText(layer: CanvasLayer): TextDraft | null {
     || ![style.size, style.weight, style.tracking, style.lineSpacing, style.outline, style.opacity, style.wider].every(Number.isFinite)) return null;
   return {
     text: recipe.text, boxWidth: recipe.boxWidth, style: { ...style },
+    ...(recipe.boxHeight && Number.isSafeInteger(recipe.boxHeight) && recipe.boxHeight > 0 ? { boxHeight: recipe.boxHeight } : {}),
     anchor: { x: layer.x + recipe.anchorOffset.x, y: layer.y + recipe.anchorOffset.y },
   };
 }

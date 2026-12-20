@@ -1,4 +1,4 @@
-//! Detector presets: what to run, which label site to use, and output limits.
+//! Detector presets: checks, label sets and output limits.
 //! Presets are data (JSON), shipped with the engine and replaceable by a signed
 //! catalogue update without rebuilding Art Studio.
 
@@ -81,8 +81,6 @@ pub struct Preset {
     #[serde(default = "one")]
     pub version: u32,
     #[serde(default)]
-    pub site: Option<String>,
-    #[serde(default)]
     pub checks: Checks,
     #[serde(default)]
     pub limits: Limits,
@@ -107,7 +105,6 @@ impl Preset {
             id: "library".into(),
             title: "Library".into(),
             version: 1,
-            site: None,
             checks: Checks::default(),
             limits: Limits::default(),
             tag_threshold_scale: 1.0,

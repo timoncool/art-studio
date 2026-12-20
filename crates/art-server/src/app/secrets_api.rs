@@ -33,9 +33,37 @@ pub async fn openrouter_settings() -> Json<Value> {
     Json(openrouter_state())
 }
 
+// Both /verify and /settings use this boundary. check_key's network errors
+// and Rejected(String) contain a snippet of the response, not safe UI text.
+pub(super) fn key_result(key: &str, result: dub_llm::openrouter::KeyCheck) -> Result<Value, &'static str> {
+    match result {
+        dub_llm::openrouter::KeyCheck::Rejected(_) => Err("key_rejected"),
+        dub_llm::openrouter::KeyCheck::Accepted(data) => {
+            let label = data["label"].as_str().filter(|label| !label.contains(key));
+            Ok(json!({
+                "label": label,
+                "limit": data["limit"].as_number(),
+                "usage": data["usage"].as_number(),
+            }))
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn key_status_does_not_echo_an_untrusted_response() {
+    use dub_llm::openrouter::KeyCheck;
+    let key = "sk-or-v1-fixture";
+    let rejected = key_result(key, KeyCheck::Rejected(format!("Authorization: Bearer {key}")));
+    assert_eq!(rejected, Err("key_rejected"));
+    let accepted = key_result(key, KeyCheck::Accepted(json!({"label":key,"key":key,"limit":key,"usage":1}))).unwrap();
+    assert_eq!(accepted["usage"], 1);
+    assert!(!accepted.to_string().contains(key));
+}
+
 // ─── PUT /engine/openrouter/settings {api_key} ──────────────────────────────
 // Ключ сохраняется только после того, как OpenRouter его принял (GET /key).
-pub async fn update_openrouter_settings(Json(body): Json<Value>) -> Response {
+pub async fn update_openrouter_settings(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
     let key = body.get("api_key").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
     if key.is_empty() {
         return failure(StatusCode::BAD_REQUEST, "empty_key", "api_key is empty; DELETE /engine/openrouter/settings removes the key",
@@ -54,26 +82,30 @@ pub async fn update_openrouter_settings(Json(body): Json<Value>) -> Response {
     }
     let candidate = key.clone();
     let verified = tokio::task::spawn_blocking(move || {
-        dub_llm::openrouter::OpenRouter::new(Some(candidate)).and_then(|client| client.check_key()).map_err(|e| format!("{e:#}"))
-    })
-    .await
-    .unwrap_or_else(|e| Err(e.to_string()));
+        dub_llm::openrouter::OpenRouter::new(Some(candidate)).and_then(|client| client.check_key()).ok()
+    }).await;
     match verified {
-        Err(e) => return failure(StatusCode::BAD_GATEWAY, "verify_failed", e),
-        Ok(dub_llm::openrouter::KeyCheck::Rejected(detail)) => {
-            return failure(StatusCode::BAD_REQUEST, "key_rejected", detail)
+        Ok(Some(result)) => {
+            if let Err(code) = key_result(&key, result) {
+                return failure(StatusCode::BAD_REQUEST, code, "OpenRouter rejected the key");
+            }
         }
-        Ok(dub_llm::openrouter::KeyCheck::Accepted(_)) => {}
+        _ => return failure(StatusCode::BAD_GATEWAY, "verify_failed", "OpenRouter verification failed"),
     }
+    let _publish = super::openrouter_catalog::PUBLISH.lock().await;
     match credentials::store_openrouter_api_key(Some(&key)) {
-        Ok(_) => Json(openrouter_state()).into_response(),
-        Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, "store_failed", format!("{e:#}"),
-        ),
+        Ok(_) => {
+            if super::openrouter_catalog::invalidate(st).await.is_err() {
+                return failure(StatusCode::INTERNAL_SERVER_ERROR, "cloud_catalog_storage", "cannot invalidate catalog");
+            }
+            Json(openrouter_state()).into_response()
+        }
+        Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "store_failed", "Could not save the key"),
     }
 }
 
 // ─── DELETE /engine/openrouter/settings ─────────────────────────────────────
-pub async fn delete_openrouter_settings() -> Response {
+pub async fn delete_openrouter_settings(State(st): State<AppState>) -> Response {
     if credentials::openrouter_source() == Some(CredentialSource::Environment) {
         return failure(
             StatusCode::CONFLICT,
@@ -81,8 +113,14 @@ pub async fn delete_openrouter_settings() -> Response {
             format!("{} is set in this environment; unset it to remove the key", credentials::OPENROUTER_ENV_VAR),
         );
     }
+    let _publish = super::openrouter_catalog::PUBLISH.lock().await;
     match credentials::store_openrouter_api_key(None) {
-        Ok(_) => Json(openrouter_state()).into_response(),
+        Ok(_) => {
+            if super::openrouter_catalog::invalidate(st).await.is_err() {
+                return failure(StatusCode::INTERNAL_SERVER_ERROR, "cloud_catalog_storage", "cannot invalidate catalog");
+            }
+            Json(openrouter_state()).into_response()
+        }
         Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, "store_failed", format!("{e:#}"),
         ),
     }

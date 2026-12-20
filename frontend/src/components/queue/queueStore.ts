@@ -113,7 +113,7 @@ type State = {
   dismiss: () => void;
   /** Runs again the read that failed: Create's when that was the problem, the queue's otherwise; the problem goes when it succeeds. */
   again: () => Promise<void>;
-  open: (id: string) => Promise<void>;
+  open: (id: string, picture?: string) => Promise<void>;
 };
 
 let ask = 0;
@@ -751,8 +751,10 @@ export const useQueue = create<State>((set, get) => {
       useStore.getState().setSection("create");
       return true;
     },
-    open: async (id) => {
-      const work = rowOf(id)?.firstWork;
+    open: async (id, picture) => {
+      const row = rowOf(id);
+      const work = picture === undefined ? row?.firstWork :
+        row?.units.some(unit => unit.work === picture || unit.works?.includes(picture)) ? picture : null;
       if (!work) return tell({ problem: windowProblem("result_missing", i18n.t("queue.noResult")) });
       const unread = await readCreate(true);
       if (unread) return tell({ problem: unread });

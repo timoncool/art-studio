@@ -11,6 +11,7 @@ import { useCreate } from "../../createStore";
 import { coverOf } from "./cover";
 import { fitOf, folderOf, groupJump, pickerGroups, stops, type Fit, type Pick } from "./logic";
 import { useLora } from "./store";
+import { speedOf } from "./speed";
 import "../../../models/models.css";
 
 const TILE = 168;
@@ -63,7 +64,8 @@ function Detail({ pick, modelName, apply }: { pick: Pick; modelName: string; app
 
 export default function Picker({ quick, inline = false }: { quick: boolean; inline?: boolean }) {
   const { t } = useTranslation();
-  const assets = useLora((s) => s.assets);
+  const allAssets = useLora((s) => s.assets);
+  const assets = useMemo(() => allAssets.filter((a) => !speedOf(a.id)), [allAssets]);
   const phase = useLora((s) => s.phase);
   const error = useLora((s) => s.error);
   const favorites = useLora((s) => s.favorites);
@@ -206,7 +208,7 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
     if (assets.length === 0) {
       return (
         <div className="lr-state">
-          <p><b>{t("lora.picker.empty")}</b></p>
+          {!allAssets.length && <p><b>{t("lora.picker.empty")}</b></p>}
           {download}
         </div>
       );

@@ -93,7 +93,11 @@ fn region_area() -> Value {
             "blend": { "type": "integer", "minimum": 0, "default": 25 },
             "softness": { "type": "integer", "minimum": 0, "default": 0 },
             "context": { "type": "string", "enum": ["auto", "selection_bounds", "whole"], "default": "auto" },
-            "each_area": { "type": "boolean", "default": false }
+            "each_area": { "type": "boolean", "default": false },
+            "target_long_side": {
+                "type": "integer", "minimum": 1, "maximum": 8192,
+                "description": "Requested long side in pixels for each masked crop, on the model grid. Omit for native size. The model pixel budget may reduce the crop; the saved canvas keeps its original size."
+            }
         }
     })
 }
@@ -315,7 +319,8 @@ pub(super) fn works_list_tool() -> Tool {
     Tool {
         name: "works_list",
         description: "Search or filter library works. Use before for newest-first pages or cursor for seeded-random pages. With facets, each value is counted without its own filter, and total keeps all filters. Counts ignore pagination.",
-        schema: || object(json!({
+        schema: || {
+            let mut fields = json!({
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
             "before": { "type": "integer", "description": "next value from the previous newest-first page" },
             "sort": { "type": "string", "enum": ["random","detail","score","visual_score","detector_level","quality"], "description": "seeded random order, descending detail, technical score, local visual review score, image rating or detector quality score (unrated last); omit for newest first" },
@@ -338,10 +343,6 @@ pub(super) fn works_list_tool() -> Tool {
             "detector_level": { "type": "integer", "minimum": 0, "maximum": 3, "description": "exact image rating bucket: 0 safe, 1 sensitive, 2 mature, 3 explicit" },
             "detector_category": { "type": "string", "description": "exact detector category id" },
             "min_detector_level": { "type": "integer", "minimum": 0, "maximum": 3, "description": "image rating bucket at or above this level" },
-            "max_quality": { "type": "integer", "minimum": 0, "maximum": 100, "description": "detector quality score at or below this value" },
-            "min_quality": { "type": "integer", "minimum": 0, "maximum": 100, "description": "detector quality score at or above this value" },
-            "max_score": { "type": "integer", "minimum": 0, "maximum": 100, "description": "technical score at or below this value" },
-            "max_visual_score": { "type": "integer", "minimum": 0, "maximum": 100, "description": "local visual review score at or below this value" },
             "disliked": { "type": "boolean", "description": "true for dislikes, false for works not marked disliked" },
             "since": { "type": "integer", "minimum": 0, "description": "created at or after these Unix seconds" },
             "until": { "type": "integer", "minimum": 0, "description": "created at or before these Unix seconds" },
@@ -354,7 +355,17 @@ pub(super) fn works_list_tool() -> Tool {
             "min_height": { "type": "integer", "minimum": 0, "description": "minimum image height in pixels" },
             "parent": { "type": "string", "description": "only direct children of this work id" },
             "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite, disliked, detector_levels, detector_categories, metric_tags and artifacts" },
-        }), &[]),
+            });
+            for (key, title) in [("quality", "detector quality"), ("technical_score", "technical"), ("visual_score", "local visual review")] {
+                for (prefix, direction) in [("min", "above"), ("max", "below")] {
+                    fields[format!("{prefix}_{key}")] = json!({
+                        "type": "integer", "minimum": 0, "maximum": 100,
+                        "description": format!("{title} score at or {direction} this value")
+                    });
+                }
+            }
+            object(fields, &[])
+        },
         call: |args| {
             let mut pairs = works_list_query_pairs(args)?;
             pairs.extend(color_query_pairs(args)?);
@@ -383,7 +394,7 @@ pub(super) fn works_list_tool() -> Tool {
 pub(super) fn works_color_list_schema() -> Value {
     let mut schema = (works_list_tool().schema)();
     schema["properties"]["color"] = json!({
-        "type": "string", "pattern": "^#[0-9a-fA-F]{6}$",
+        "type": "string", "pattern": "^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6}){0,15}$",
         "description": t!("works-color-selector-help")
     });
     schema["properties"]["color_distance"] = json!({
@@ -423,7 +434,7 @@ pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, 
     if args.get("cfg").is_some_and(|value| !value.is_string() && !value.is_number()) {
         return Err("cfg: expected a finite nonnegative decimal number or text".into());
     }
-    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "artifact", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_score", "max_visual_score"]
+    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "artifact", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_technical_score", "min_technical_score", "max_visual_score", "min_visual_score"]
         .into_iter()
         .map(|name| (name, given(args, name)))
         .collect();
@@ -457,7 +468,7 @@ pub(super) const IMAGE_MODELS: Tool = Tool {
 
 pub(super) const REGION_EDIT: Tool = Tool {
     name: "region_edit",
-    description: "Queue a crop, redraw and stitch of a white mask on a library work. Wait on job_id with studio_wait; the result names the new work and reports accepted or to_check, with attempts and measurements. Remove requires a detector; Extend takes an already padded work.",
+    description: "Queue a crop, redraw and stitch of a white mask on a library work. Wait on job_id with studio_wait; the result names the new work. Remove reconstructs the masked background; Extend takes an already padded work.",
     schema: || {
         let mut schema = object(json!({
             "source_work": { "type": "string", "description": "the original library work; the new result keeps it as its parent" },
@@ -536,6 +547,12 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         IMAGE_MODELS,
         // ---------------------------------------------------------------- creating
+        Tool {
+            name: "cloud_quote",
+            description: "Preview the total exact price of an OpenRouter image recipe using only the local catalog. No generation, provider calls, reservation, or payment permission.",
+            schema: || recipe_schema(recipe_properties()),
+            call: |args| post("/cloud/quote".into(), recipe(args)?),
+        },
         Tool {
             name: "image_plan",
             description: "Check a picture before making it: answers the recipe with every default filled and the plan - whether it fits the memory (fits, with_offload, does_not_fit), the memory it takes and the seconds it should take (time_source: measured on this computer, measured_other_start when only runs that started otherwise answer the size (runs of a loaded model for a picture that loads it first, or the reverse; a loaded model is also timed by the steps after the first of the run that loaded it), engine, journal (from the pictures made here, for a recipe the engine and the measures do not time), or unknown; time_stale when measured on another driver; with weights off the card, peak_overrun_bytes is the memory the engine takes above its budget, counted in the plan, and peak_overrun_source says whether it was measured on this model or is the recorded figure). problems lists what stops the launch for lack of memory: which memory (card or ram) and when (loading, drawing, decoding), the bytes needed and allowed, and the exits - weights_to_ram and weights_from_disk change the setting memory_mode (settings_set with exit.setting), smaller_size names a size that fits, smaller_quant a smaller quantization of the catalogue (settings_set with exit.setting, quant.<family>=<quant>, chooses it; when exit.quant.installed is false, families_install with its family and quant downloads it, and the model keeps its quantization until the files are on disk), tiled_decode a raw setting of the recipe. Nothing of these is ever applied by itself: a model larger than the card stops under memory_mode auto until a person or an agent chooses. memory is what the plan was made against (the card the engine computes on), weights_layout where the model lies (card, memory, disk) for a plan that runs. A recipe the model cannot honour is refused with the reason; a refused size comes with the size the model takes instead.",
@@ -751,7 +768,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "text_redraw",
-            description: "Queue a region Add using the shaped text as the mask. Give a nonempty prompt. Returns a job id and proposed placement; do not hide the text layer if the job fails or reports to_check.",
+            description: "Queue a region Add using the shaped text as the mask. Give a nonempty prompt. Returns a job id and proposed placement; do not hide the text layer if the job fails.",
             schema: || text_generation_schema(true),
             call: |args| post("/text/redraw".into(), body_without(args, &[])),
         },
@@ -800,6 +817,12 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         // ---------------------------------------------------------------- the library
         Tool { schema: works_color_list_schema, ..works_list_tool() },
+        Tool {
+            name: "work_folders",
+            description: "Names of local output folders inside the works library, without absolute paths.",
+            schema: nothing,
+            call: |_| get("/works/folders".into()),
+        },
         Tool {
             name: "work_get",
             description: "One work in full: its recipe (enough to repeat it with image_create), where and on what it was made, the seed and settings the engine used, timings, and the work it was made from.",
@@ -1073,16 +1096,16 @@ mod tests {
     fn works_list_advertises_and_forwards_search_filters() {
         let tool = tools().into_iter().find(|tool| tool.name == "works_list").unwrap();
         let schema = (tool.schema)();
-        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "facets", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_score", "max_visual_score"] {
+        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "facets", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_technical_score", "min_technical_score", "max_visual_score", "min_visual_score"] {
             assert!(schema["properties"][name]["description"].is_string(), "{name}");
         }
         let flagged = (tool.call)(&json!({ "artifact": "blurry" })).unwrap();
         assert_eq!(flagged.path, "/works?artifact=blurry");
         let detector = (tool.call)(&json!({
             "detector_level": 2, "detector_category": "blood", "min_detector_level": 1,
-            "max_quality": 35, "min_quality": 10, "max_score": 40, "max_visual_score": 50, "sort": "quality",
+            "max_quality": 35, "min_quality": 10, "max_technical_score": 40, "min_technical_score": 0, "max_visual_score": 50, "min_visual_score": 5, "sort": "quality",
         })).unwrap();
-        assert_eq!(detector.path, "/works?detector_level=2&detector_category=blood&min_detector_level=1&max_quality=35&min_quality=10&max_score=40&max_visual_score=50&sort=quality");
+        assert_eq!(detector.path, "/works?detector_level=2&detector_category=blood&min_detector_level=1&max_quality=35&min_quality=10&max_technical_score=40&min_technical_score=0&max_visual_score=50&min_visual_score=5&sort=quality");
         let call = (tool.call)(&json!({
             "q": "cat dog", "model": ["mock", "other"], "operation": "edit,refine", "parent": "a",
             "favorite": false, "disliked": true, "facets": true,

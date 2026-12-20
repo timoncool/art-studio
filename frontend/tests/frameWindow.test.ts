@@ -871,22 +871,26 @@ describe("the rail of sections", () => {
     expect(useStore.getState().section).toBe("models");
   });
 
-  it("ends with the Assistant under the Queue, in words or as an icon, toggling the assistant panel", async () => {
-    const { useAssistantStore } = await import("../src/lib/assistant");
-    useAssistantStore.setState({ open: false });
+  it("places Editor after Library and Animations beside Plugins without replacing it", async () => {
     await mount(Rail);
-    const items = () => Array.from(document.querySelectorAll("nav > button, nav > span > button")).map((button) => button.getAttribute("data-rail-item") ?? button.textContent);
-    const assistant = () => document.querySelector('[data-rail-item="assistant"]');
-    expect(items().slice(-2)).toEqual(["Queue", "assistant"]);
-    expect(assistant()?.textContent).toBe("Assistant");
-    const section = useStore.getState().section;
-    await click(assistant());
-    expect(useAssistantStore.getState().open).toBe(true);
-    expect(useStore.getState().section).toBe(section);
-    await click(assistant());
-    expect(useAssistantStore.getState().open).toBe(false);
-    await act(async () => { useFrame.getState().setWidth(1280); });
-    expect(assistant()?.textContent).toBe("");
-    expect(assistant()?.getAttribute("aria-label")).toBe("Assistant");
+    const buttons = Array.from(document.querySelectorAll("nav button"));
+    const labels = buttons.map(b => b.getAttribute("aria-label") || b.textContent);
+    expect(labels[labels.indexOf(en.rail.library) + 1]).toBe(en.rail.editor);
+    expect(labels).toContain(en.rail.plugins);
+    expect(labels[labels.indexOf(en.rail.plugins) + 1]).toBe(en.rail.animations);
+    await click(buttons[labels.indexOf(en.rail.animations)]);
+    expect(useStore.getState().section).toBe("animations");
+    await click(buttons[labels.indexOf(en.rail.editor)]);
+    expect(useStore.getState().section).toBe("editor");
+  });
+
+  it("ends with Queue and does not duplicate the header assistant in either rail layout", async () => {
+    await mount(Rail);
+    for (const width of [1920, 1280]) {
+      await act(async () => { useFrame.getState().setWidth(width); });
+      expect(document.querySelector('[data-rail-item="assistant"]')).toBeNull();
+      const last = Array.from(document.querySelectorAll("nav > button, nav > span > button")).at(-1);
+      expect(last?.getAttribute("aria-label") || last?.textContent).toBe("Queue");
+    }
   });
 });

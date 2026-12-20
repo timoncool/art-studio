@@ -34,6 +34,7 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
             .args(["--exact", "app::vision_api::tests::assembled_router_serves_fixture_and_mcp_without_a_listener", "--nocapture"])
             .env(CHILD, "1")
             .env("ART_STUDIO_MOCK_ENGINE", "1")
+            .env_remove("ART_STUDIO_MODELS_ROOT")
             .output()
             .unwrap();
         assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
@@ -47,11 +48,44 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     let router = build_router(state);
     let (status, body) = request(&router, Method::GET, "/vision/status", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
+    // MI-GAN is never faked by the selection fixture, even for a valid PNG pair.
+    let (status, invalid) = request(&router, Method::POST, "/vision/erase", json!({"image_png":"!", "mask_png":"!"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid["error"], "vision_invalid");
+    let encode = |data: &[u8], channels| {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(
+            art_media::encode_raw(data, 2, 1, channels, art_media::Format::Png, None).unwrap()
+        )
+    };
+    let erase = json!({"image_png": encode(&[1,2,3,4,5,6], 3), "mask_png": encode(&[0,255], 1)});
+    let blocked = admission.clone().acquire_many_owned(2).await.unwrap();
+    let (status, busy) = request(&router, Method::POST, "/vision/erase", erase.clone()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(busy["error"], "vision_busy");
+    drop(blocked);
+    let (status, absent) = request(&router, Method::POST, "/vision/erase", erase).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(absent["error"], "vision_unavailable");
     let device = &body["device"];
     assert_eq!(body, json!({"backend":"fixture","points":true,"text":true,"background":true,"depth":true,"preview":true,"device":device}));
     assert_eq!(device["requested"], "auto");
     assert_eq!(device["restart_required"], false);
     assert!(device["cuda_available"].is_boolean());
+    assert_ne!(device["active"], "vulkan", "Auto must not select Vulkan");
+    let vulkan_available = device["vulkan_available"].as_bool().unwrap();
+    let (status, result) = request(&router, Method::POST, "/vision/device", json!({"device":"vulkan"})).await;
+    if vulkan_available {
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(result["device"]["requested"], "vulkan");
+        assert_eq!(result["device"]["active"], device["active"]);
+        assert_eq!(result["device"]["restart_required"], true);
+    } else {
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(result["error"], "vision_invalid");
+        let (_, current) = request(&router, Method::GET, "/vision/status", Value::Null).await;
+        assert_eq!(current, body);
+    }
     let (status, saved) = request(&router, Method::POST, "/vision/device", json!({"device":"cpu"})).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(saved["device"]["requested"], "cpu");
@@ -193,6 +227,9 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     for (name, read_only) in [("vision_status", true), ("vision_device", false), ("vision_preview", true), ("vision_select", false), ("vision_text", false), ("vision_background", false), ("vision_depth", false)] {
         let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
         assert_eq!(tool["annotations"]["readOnlyHint"], read_only);
+        if name == "vision_device" {
+            assert_eq!(tool["inputSchema"]["properties"]["device"]["enum"], json!(["auto", "cpu", "cuda", "vulkan"]));
+        }
         if matches!(name, "vision_text" | "vision_background") {
             let description = tool["inputSchema"]["properties"]["text"]["description"].as_str().unwrap();
             assert!(description.contains(&format!("{} UTF-8 bytes", crate::vision::MAX_TEXT_BYTES)));

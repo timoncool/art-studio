@@ -190,7 +190,6 @@ struct Category {
 struct Facet {
     id: String,
     mode: FacetMode,
-    sites: Vec<String>,
     tags: Vec<Tag>,
 }
 
@@ -237,6 +236,20 @@ pub struct Labels {
     facets: Vec<Facet>,
 }
 
+#[cfg(test)]
+#[test]
+fn studio_vocabulary_excludes_unrelated_heads_before_thresholding() {
+    let labels = Labels::parse(include_str!("../../../distribution/detector/labels.json")).unwrap();
+    let vocabulary = labels.facets.iter().flat_map(|facet|
+        facet.tags.iter().map(move |hit| (facet.id.as_str(), hit.id.as_str()))
+    ).collect::<Vec<_>>();
+    assert!(vocabulary.contains(&("content","landscape")));
+    assert!(vocabulary.contains(&("quality","weird")));
+    assert!(vocabulary.contains(&("style","anime")));
+    assert!(vocabulary.iter().all(|(facet, _)| matches!(*facet, "quality" | "style" | "content" | "genre")));
+    assert!(!labels.moderation.is_empty());
+}
+
 impl Labels {
     pub fn parse(text: &str) -> Result<Self, LabelsError> {
         let raw: RawLabels = serde_json::from_str(text).map_err(LabelsError::Parse)?;
@@ -258,6 +271,9 @@ impl Labels {
         let facets = raw
             .facets
             .iter()
+            // Shared weights include unrelated application vocabularies. Only build
+            // the general Studio heads, never a union over every vocabulary.
+            .filter(|f| f.sites.is_empty() || f.sites.iter().any(|id| id == "sfw"))
             .map(|f| {
                 let tags = f
                     .tags
@@ -271,7 +287,7 @@ impl Labels {
                         })
                     })
                     .collect::<Result<Vec<_>, LabelsError>>()?;
-                Ok(Facet { id: f.id.clone(), mode: f.mode, sites: f.sites.clone(), tags })
+                Ok(Facet { id: f.id.clone(), mode: f.mode, tags })
             })
             .collect::<Result<Vec<_>, LabelsError>>()?;
         Ok(Self {
@@ -321,16 +337,10 @@ impl Labels {
             .collect()
     }
 
-    /// `site` limits facets that list sites; an empty `sites` on a facet means every site.
     /// `threshold_scale` below 1 loosens the calibrated thresholds to surface more facets.
-    pub fn tags(&self, embedding: &[f32], site: Option<&str>, threshold_scale: f32) -> Vec<TagHit> {
+    pub fn tags(&self, embedding: &[f32], threshold_scale: f32) -> Vec<TagHit> {
         let mut out = Vec::new();
         for facet in &self.facets {
-            if let Some(site) = site {
-                if !facet.sites.is_empty() && !facet.sites.iter().any(|s| s == site) {
-                    continue;
-                }
-            }
             let threshold = |t: &Tag| t.threshold * threshold_scale;
             let scored = facet.tags.iter().map(|t| (t, t.method.score(embedding)));
             match facet.mode {

@@ -146,6 +146,49 @@ fn selection_evidence_rejects_unknown_variants_and_unpinned_sources() {
 }
 
 #[test]
+fn draft_quantizations_are_explicit_options_not_new_automatic_downloads() {
+    let source: serde_json::Value = serde_json::from_str(include_str!("../../../../distribution/components-next/models.json")).unwrap();
+    let mut combined = serde_json::to_value(shipped()).unwrap();
+    for key in ["files", "families", "sets"] {
+        combined[key] = source[key].clone();
+    }
+    let draft = doc::parse(&combined.to_string()).unwrap();
+    let empty = Lengths::default();
+    for (id, quant, bytes) in [
+        ("ideogram4-6", "Q5_K_M", 8_972_756_704u64),
+        ("ideogram4-6", "Q6_K", 9_580_017_376),
+        ("ideogram4-6", "Q8_0", 10_140_666_976),
+        ("qwen-image-21", "Q6_K_XL", 6_718_506_720),
+        ("qwen-image-21-turbo", "Q6_K_XL", 6_718_506_816),
+        ("minimax-h3-image", "Q5_K_S", 13_934_375_648),
+        ("minimax-h3-image", "UD-Q5_K_XL", 15_472_470_752),
+    ] {
+        let family = draft.family(id).unwrap();
+        let choice = sets::pick(&draft, family, 24 * GIB, &empty, Some(quant)).unwrap();
+        let files = files_of(&draft, family, &choice.chosen, &empty);
+        let weights = files.iter().find(|file| file.role == PartRole::Diffusion).unwrap();
+        assert_eq!(weights.quant.as_deref(), Some(quant));
+        assert_eq!(weights.bytes, bytes);
+        assert!(weights.required);
+        assert!(files.iter().any(|file| file.role == PartRole::TextEncoder));
+        assert!(files.iter().any(|file| file.role == PartRole::Vae));
+        assert!(!files.iter().any(|file| matches!(file.role, PartRole::Projector | PartRole::Lora)));
+        let mut baseline = family.clone();
+        baseline.variants.retain(|variant| variant.quant != quant);
+        for gb in [0, 8, 12, 16, 24, 48] {
+            let before = sets::pick(&draft, &baseline, gb * GIB, &empty, None).unwrap();
+            let after = sets::pick(&draft, family, gb * GIB, &empty, None).unwrap();
+            assert_eq!(before.chosen.variant.quant, after.chosen.variant.quant, "{id}: {gb} GB");
+        }
+        let only = Lengths::with(&draft, &[&weights.id]);
+        assert_eq!(sets::pick(&draft, family, 24 * GIB, &only, None).unwrap().chosen.variant.quant, quant);
+        let both = Lengths::with(&draft, &[&weights.id, &family.variants[0].files["diffusion_model"]]);
+        assert_ne!(sets::pick(&draft, family, 24 * GIB, &both, None).unwrap().chosen.variant.quant, quant);
+        assert_eq!(sets::in_use(&draft, family, 24 * GIB, &both, Some(quant)).unwrap().chosen.variant.quant, quant);
+    }
+}
+
+#[test]
 fn the_shipped_catalogue_names_every_file_with_its_revision_size_and_hash() {
     let doc = shipped();
     assert_eq!(doc.schema_version, doc::SCHEMA_VERSION);
@@ -289,6 +332,11 @@ fn a_document_that_could_write_outside_the_models_or_is_not_pinned_is_refused() 
     assert_eq!(refused(&|doc| doc.files[1].dest = doc.files[0].dest.to_uppercase().replace("MODELS/IMAGE", "models/image").replace(".GGUF", ".gguf")), "destination_twice");
     assert_eq!(refused(&|doc| doc.families[0].variants[0].files.insert("diffusion_model".into(), "nope".into()).map(|_| ()).unwrap()), "unknown_file");
     assert_eq!(refused(&|doc| doc.families[0].variants[0].files.clear()), "variant_slots");
+    assert_eq!(refused(&|doc| {
+        let mut duplicate = doc.families[0].variants[0].clone();
+        duplicate.quant.make_ascii_lowercase();
+        doc.families[0].variants.push(duplicate);
+    }), "bad_quant");
     assert_eq!(refused(&|doc| doc.sets[0].families.push("nope".into())), "unknown_family");
     assert_eq!(doc::parse("{").unwrap_err().code, "bad_json");
     assert_eq!(doc::parse("{\"schema_version\":1}").unwrap_err().code, "bad_document");
@@ -383,10 +431,11 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     let runs = Engines(&["flux3-klein", "krea2-turbo"], &[]);
     let disk = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
     let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &disk, &runs, None);
-    assert_eq!((klein.files_on_disk, klein.files_total, klein.complete), (2, 5, false));
+    assert_eq!((klein.files_on_disk, klein.files_total, klein.complete), (2, 4, false));
     let missing: Vec<(&str, u64)> = klein.missing.iter().map(|file| (file.id.as_str(), file.bytes)).collect();
-    assert_eq!(missing, [("image-vae-flux2", 336_211_292), ("image-tae-flux2", 10_723_524), ("image-projector-qwen3-vl-4b", 836_180_576)]);
-    assert_eq!(klein.missing_bytes, 336_211_292 + 10_723_524 + 836_180_576);
+    assert_eq!(missing, [("image-vae-flux2", 336_211_292), ("image-tae-flux2", 10_723_524)]);
+    assert_eq!(klein.missing_bytes, 336_211_292 + 10_723_524);
+    assert!(klein.optional_files.iter().any(|file| file.id == KREA_PROJECTOR && file.bytes == 836_180_576));
     assert_eq!(klein.blocking.len(), 1, "one decoder of the two is needed");
     assert_eq!(klein.blocking[0].slot, "vae");
     assert!(klein.blocking[0].text.contains("FLUX.3 Image Klein"));
@@ -398,7 +447,7 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     let mut with_tae = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b", "image-tae-flux2"]);
     let klein = super::view::family(&doc, doc.family("flux3-klein").unwrap(), 8 * GIB, &with_tae, &runs, None);
     assert!(klein.blocking.is_empty());
-    assert_eq!((klein.files_on_disk, klein.files_total), (3, 5));
+    assert_eq!((klein.files_on_disk, klein.files_total), (3, 4));
 
     // a file of another length at a known place is a stranger; of an earlier revision, an outdated one
     with_tae.0.insert("models/image/flux2-vae.safetensors".into(), 12);
@@ -413,10 +462,11 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     assert_eq!(overview.recommended_set.as_deref(), Some("flux3-klein"));
     let set = |id: &str| overview.sets.iter().find(|set| set.id == id).unwrap();
     assert!(set("flux3-klein").recommended && !set("qwen-image-21").recommended);
-    assert_eq!((set("flux3-klein").files_on_disk, set("flux3-klein").files_total, set("flux3-klein").complete), (0, 5, false));
-    // the two models of the main set share the encoder, its projector and both decoders
-    assert_eq!(set("qwen-image-21").files_total, 8);
-    assert_eq!(set("krea2-turbo").missing.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), ["image-krea2-turbo", "image-encoder-qwen3-vl-4b", "image-vae-wan21", "image-projector-qwen3-vl-4b", "image-lora-krea2-identity-edit"]);
+    assert_eq!((set("flux3-klein").files_on_disk, set("flux3-klein").files_total, set("flux3-klein").complete), (0, 4, false));
+    let qwen = set("qwen-image-21");
+    assert_eq!(qwen.files_total, 6);
+    assert!(qwen.missing.iter().all(|file| !file.id.starts_with("image-projector-")));
+    assert_eq!(set("krea2-turbo").missing.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), ["image-krea2-turbo", "image-encoder-qwen3-vl-4b", "image-vae-wan21"]);
     assert_eq!(overview.formats.len(), 5);
     let every = Engines(&["flux3-klein", "krea2-turbo", "qwen-image-21", "qwen-image-21-turbo", "qwen-image-21-uncensored"], &[]);
     for gigabytes in [0, 6, 8] {
@@ -475,6 +525,54 @@ fn under_a_memory_limit_the_catalogue_picks_what_runs_and_judges_its_fit_on_the_
 }
 
 #[test]
+fn optional_projectors_do_not_inflate_the_price_when_installed_or_disappear_from_inventory() {
+    let loaded = store().current();
+    let runs = Engines(&[], &[]);
+    let show = |disk: &dyn Disk| overview(loaded, Default::default(), 24 * GIB, disk, &runs, &|_| None);
+    let empty = show(&Lengths::default());
+    let present = show(&Lengths::with(loaded.doc, &[KREA_PROJECTOR, "image-projector-qwen3-vl-8b"]));
+    for before in &empty.families {
+        let after = present.families.iter().find(|row| row.id == before.id).unwrap();
+        assert_eq!(before.total_bytes, after.total_bytes, "{}", before.id);
+        if matches!(after.id.as_str(), "qwen-image-21" | "qwen-image-21-turbo" | "qwen-image-21-uncensored" | "p-h3-image" | "fibo2-dev") {
+            assert!(after.optional_files.iter().any(|part| part.role == PartRole::Projector && part.presence == Presence::Installed));
+            assert!(after.files.iter().any(|part| part.role == PartRole::Projector && part.presence == Presence::Installed));
+            assert_eq!(after.total_bytes, Some(after.files.iter().filter(|part| part.role != PartRole::Projector).map(|part| part.bytes).sum()));
+        }
+    }
+    for before in &empty.sets {
+        let after = present.sets.iter().find(|row| row.id == before.id).unwrap();
+        assert_eq!(before.total_bytes, after.total_bytes, "{}", before.id);
+        if before.id == "fibo2-dev" {
+            assert_eq!(before.missing_bytes - after.missing_bytes, loaded.doc.file(KREA_PROJECTOR).unwrap().bytes);
+        }
+    }
+}
+
+#[test]
+fn ph3_requires_a_connector_for_four_billion_but_not_native_minimax_features() {
+    let doc = shipped();
+    let mut ph3 = doc.family("p-h3-image").unwrap().clone();
+    let minimax = doc.family("minimax-h3-image").unwrap();
+    let runs = Engines(&[], &[]);
+    let show = |family: &doc::Family, disk: &dyn Disk| super::view::family(&doc, family, 24 * GIB, disk, &runs, None);
+    let missing = show(&ph3, &Lengths::default());
+    assert!(missing.blocking.iter().any(|part| part.slot == "embeddings_connectors"));
+    assert!(missing.files.iter().any(|part| part.role == PartRole::Connector && part.required));
+    assert!(missing.slots.iter().any(|slot| slot.role == PartRole::Connector && slot.required));
+    let installed = Lengths::with(&doc, &["image-connector-p-h3", "image-encoder-qwen3-vl-32b-minimax-h3"]);
+    let standard = show(&ph3, &installed);
+    assert!(standard.files.iter().any(|part| part.role == PartRole::Connector && part.presence == Presence::Installed));
+    assert!(!standard.blocking.iter().any(|part| part.slot == "embeddings_connectors"));
+    *ph3.slots.iter_mut().find(|slot| slot.slot == "llm").unwrap() = minimax.slots.iter().find(|slot| slot.slot == "llm").unwrap().clone();
+    for family in [&ph3, minimax] {
+        let native = show(family, &installed);
+        assert!(!native.files.iter().any(|part| part.role == PartRole::Connector));
+        assert!(!native.blocking.iter().any(|part| part.slot == "embeddings_connectors"));
+    }
+}
+
+#[test]
 fn a_sets_full_size_counts_each_chosen_file_once_and_keeps_the_remaining_download_separate() {
     let _language = crate::i18n::test_language("en");
     let loaded = store().current();
@@ -488,8 +586,9 @@ fn a_sets_full_size_counts_each_chosen_file_once_and_keeps_the_remaining_downloa
     let member_files: Vec<_> = empty.families.iter().filter(|family| members.contains(&family.id))
         .flat_map(|family| family.files.iter().cloned()).collect();
     let unique: HashMap<_, _> = member_files.iter().map(|file| (file.id.as_str(), file.bytes)).collect();
-    assert_eq!(unique.len(), 8);
-    assert!(member_files.len() > unique.len(), "the encoder, projector and decoders must be shared");
+    assert_eq!(unique.len(), 6, "three diffusion models, one shared encoder and two shared decoders");
+    assert_eq!(member_files.len(), 3 * 4);
+    assert!(member_files.iter().all(|part| part.role != PartRole::Projector));
     let total: u64 = unique.values().sum();
     let install = sets::plan(&member_files, None, false);
     assert_eq!(install.bytes, total);
@@ -505,7 +604,7 @@ fn a_sets_full_size_counts_each_chosen_file_once_and_keeps_the_remaining_downloa
 
     let ids: Vec<_> = install.ids.iter().map(String::as_str).collect();
     let installed = main_set(view(&Lengths::with(doc, &ids)));
-    assert_eq!((installed.total_bytes, installed.missing_bytes, installed.files_on_disk), (Some(total), 0, 8));
+    assert_eq!((installed.total_bytes, installed.missing_bytes, installed.files_on_disk), (Some(total), 0, unique.len()));
     assert!(installed.complete);
     assert_eq!(serde_json::to_value(&installed).unwrap().get("unrecognised_text"), Some(&serde_json::Value::Null));
 
@@ -516,7 +615,7 @@ fn a_sets_full_size_counts_each_chosen_file_once_and_keeps_the_remaining_downloa
     wrong_hash.1.insert(file.dest.clone(), "0".repeat(64));
     for disk in [&wrong_length, &wrong_hash] {
         let blocked = main_set(view(disk));
-        assert_eq!((blocked.total_bytes, blocked.missing_bytes, blocked.files_on_disk), (Some(total), 0, 8));
+        assert_eq!((blocked.total_bytes, blocked.missing_bytes, blocked.files_on_disk), (Some(total), 0, unique.len()));
         let message = t!("families-unrecognised-file", files = file.dest.clone());
         assert_eq!(serde_json::to_value(&blocked).unwrap()["unrecognised_text"].as_str(), Some(message.as_str()));
     }
@@ -650,8 +749,8 @@ fn an_install_fetches_what_is_missing_and_an_outdated_file_only_with_consent() {
         files_of(doc, family, &sets::pick(doc, family, 0, disk, None).unwrap().chosen, disk)
     };
     let all = plan(&files(&doc, &disk), None, false);
-    assert_eq!(all.ids, ["image-krea2-turbo", "image-vae-wan21", "image-projector-qwen3-vl-4b", "image-lora-krea2-identity-edit"]);
-    assert_eq!(all.bytes, 7_216_993_376 + 253_815_318 + 836_180_576 + 914_159_744);
+    assert_eq!(all.ids, ["image-krea2-turbo", "image-vae-wan21"]);
+    assert_eq!(all.bytes, 7_216_993_376 + 253_815_318);
     let one = plan(&files(&doc, &disk), Some(&["image-vae-wan21".to_string()]), false);
     assert_eq!((one.ids.as_slice(), one.bytes), (["image-vae-wan21".to_string()].as_slice(), 253_815_318));
 
@@ -663,7 +762,11 @@ fn an_install_fetches_what_is_missing_and_an_outdated_file_only_with_consent() {
     assert_eq!(kept.outdated, ["models/image/wan_2.1_vae.safetensors"]);
     let updated = plan(&files(&next, &disk), None, true);
     assert!(updated.ids.contains(&"image-vae-wan21".to_string()));
-    assert_eq!(family.extras.len(), 2);
+    assert!(family.extras.iter().all(|extra| !extra.default));
+    assert!(family.extras.iter().any(|extra| extra.file == KREA_STYLE && !extra.default));
+    let style = doc.file(KREA_STYLE).unwrap();
+    assert_eq!((style.role, style.bytes), (PartRole::Lora, 457_111_760));
+    assert_eq!(doc::parse(&text(&doc)).unwrap(), doc);
 }
 
 #[test]
@@ -1175,12 +1278,11 @@ fn a_data_folder_is_read_by_the_lengths_of_its_files() {
             ("image-krea2-turbo", Presence::Installed),
             ("image-encoder-qwen3-vl-4b", Presence::Installed),
             ("image-vae-wan21", Presence::Unrecognised),
-            ("image-projector-qwen3-vl-4b", Presence::Missing),
-            ("image-lora-krea2-identity-edit", Presence::Missing),
         ],
-        "a folder at a file's place is not the file"
+        "only the base components count toward completeness"
     );
-    assert_eq!((krea.files_on_disk, krea.files_total, krea.complete), (3, 5, false));
+    assert!(krea.optional_files.iter().any(|file| file.id == "image-lora-krea2-identity-edit" && file.presence == Presence::Missing), "a folder at a file's place is not the file");
+    assert_eq!((krea.files_on_disk, krea.files_total, krea.complete), (3, 3, true));
     assert!(krea.blocking.is_empty(), "every required slot has a file");
     assert_eq!(krea.memory_min_bytes, sets::least_card_bytes(&doc, doc.family("krea2-turbo").unwrap()), "what is on disk does not change the model's least card");
 }

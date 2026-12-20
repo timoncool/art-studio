@@ -1,4 +1,5 @@
-import { choiceName, paramName } from "./paramNames";
+import PromptVoice from "../../voice/PromptVoice";
+import { choiceName, isPromptParam, paramName } from "./paramNames";
 import { useBatch } from "./useBatch";
 import { useState, type ReactNode } from "react";
 import type { ParseKeys } from "i18next";
@@ -8,6 +9,9 @@ import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
 import Hint from "../../Hint";
 import { MAX_LOOPBACK_COUNT, useCreate } from "../createStore";
 import CompareButton from "../sections/grid/CompareButton";
+import { useSections } from "../sections";
+import { useLora } from "../sections/lora/store";
+import { matchesProfile } from "../sections/lora/speed";
 import { compare } from "../sections/grid/entry";
 import { openFieldMenu } from "../sections/grid/fieldMenuStore";
 import { isColor, isMultiSelect, isRect, isStructured, isSwatch, RECT_KEYS, rectFits, type Swatch } from "../sections/grid/logic";
@@ -53,6 +57,14 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   const exact = useCreate((s) => s.exactSize !== null);
   const kept = useKept((s) => (model ? s.defaults[model.id] : undefined));
   const size = useSize(model);
+  const speed = useLora((s) => s.speed);
+  const enabled = useSections((s) => s.switches.lora?.enabled !== false);
+  if (enabled && speed && matchesProfile(model, speed)) return (
+    <div className="cr-quality">
+      <div className="cr-note">{t("lora.speed.summary", { steps: t("create.stepsN", { count: speed.profile.steps }) })}</div>
+      <button type="button" className="cr-chip" onClick={() => useLora.setState({ speed: null })}>{t("lora.speed.normal")}</button>
+    </div>
+  );
   if (!model) return <Row name={t("create.layer.quality")} summary={t("create.noModel")} changed={false}><p className="cr-note">{t("create.form.qualityNoModel")}</p></Row>;
   const fields = fieldsOf(model);
   const changed = changedFields(settings, model, kept);
@@ -107,7 +119,7 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
 }
 
 /** Seed: the four modes, the seed itself, the seeds of the next batch and the seeds of recent pictures. */
-export function SeedRow({ onResize }: { onResize: () => void }) {
+export function SeedRow({ onResize }: { onResize?: () => void }) {
   const { t } = useTranslation();
   const seed = useCreate((s) => s.seed);
   const kept = useCreate((s) => s.seedMode);
@@ -158,7 +170,7 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
           </div>
         </div>
       )}
-      <button type="button" className="cr-chip cr-small" disabled={!shown?.work} title={t("create.form.seedOtherSizeHint")} onClick={() => { if (lockShownSeed()) onResize(); }}><Scaling size={14} />{t("create.form.seedOtherSize")}</button>
+      {onResize && <button type="button" className="cr-chip cr-small" disabled={!shown?.work} title={t("create.form.seedOtherSizeHint")} onClick={() => { if (lockShownSeed()) onResize(); }}><Scaling size={14} />{t("create.form.seedOtherSize")}</button>}
     </Row>
   );
 }
@@ -186,6 +198,7 @@ function Typed({ model, param, label, comparison }: RawControl) {
   const { value, put } = useField(model, field);
   const [draft, setDraft] = useState<string | null>(null);
   const numeric = param.kind !== "text";
+  const fieldKey = useCreate(s => [model.id, field, s.activeTask, s.activeUnit].join(":"));
   const step = param.kind === "int" ? 1 : param.step;
   const refused = numeric && draft !== null && typedNumber(draft, param.min, param.max, step) === "outside" ? draft.trim() : null;
   const typed = (text: string) => {
@@ -196,7 +209,11 @@ function Typed({ model, param, label, comparison }: RawControl) {
   };
   return (
     <div className="cr-field">
-      <div className="cr-field-head"><span className="cr-label mono">{label}</span><FieldDot model={model} field={field} />{comparison}</div>
+      <div className="cr-field-head">
+        <span className="cr-label mono">{label}</span><FieldDot model={model} field={field} />{comparison}
+        {isPromptParam(param) && <PromptVoice label={label} fieldKey={fieldKey}
+          value={value == null ? "" : String(value)} onChange={typed} />}
+      </div>
       <input className="cr-input mono" type={numeric ? "number" : "text"} min={param.min ?? undefined} max={param.max ?? undefined} step={param.step ?? undefined} value={draft ?? (value == null ? "" : String(value))} aria-label={label} aria-invalid={refused !== null}
         onChange={(event) => typed(event.target.value)} onBlur={() => setDraft(null)} />
       {refused !== null && (

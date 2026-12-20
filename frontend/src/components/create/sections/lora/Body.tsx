@@ -1,4 +1,6 @@
 import Picker from "./Picker";
+import SpeedMode from "./SpeedMode";
+import { profilesFor } from "./speed";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RotateCcw, X } from "lucide-react";
@@ -128,6 +130,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const launched = withTriggers(prompt, triggersOf(entries));
   return (
     <div className="lr-body">
+      {model && profilesFor(model).length > 0 && <SpeedMode key={model.id} model={model} />}
       {bootError !== null && (
         <div className="lr-state bad" role="alert">
           <p>{t("lora.problem.host", { detail: bootError })}</p>

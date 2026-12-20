@@ -1,3 +1,5 @@
+import PictureTools from "./PictureTools";
+import { contextOf } from "./feedDrag";
 import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,7 +22,7 @@ import { useCanvas, useCanvasAvailability } from "../canvas/canvasStore";
 import Lightbox from "../viewer/Lightbox";
 import { itemOfWork, itemsOfTask } from "../viewer/lightboxLogic";
 import { CREATE_STEPS } from "../viewer/repeat";
-import { useCreate } from "./createStore";
+import { replacementOf, useCreate } from "./createStore";
 import { useRunningCanvas } from "../queue/runningCanvas";
 import { inProject, useProjects } from "../projects/projectStore";
 import { usePlanAsk } from "./usePlanAsk";
@@ -38,6 +40,7 @@ import FeedCommands from "./FeedCommands";
 import { PictureContext } from "./PictureMenu";
 import Strip from "./Strip";
 import Stage from "./Stage";
+import HudGroup from "./HudGroup";
 import EditHud from "./EditHud";
 import Actions from "./Actions";
 import Composer from "./Composer";
@@ -56,7 +59,7 @@ const modelsInstalled = () => {
 };
 
 /** The box of the picture on the stage, where the editing surface sits: it follows the picture, it does not replace it. */
-function StageSurface({ bind }: { bind: (element: HTMLElement | null) => void }) {
+function StageSurface({ bind, work }: { work: string; bind: (element: HTMLElement | null) => void }) {
   const box = useRef<HTMLDivElement | null>(null);
   const attach = useCallback((element: HTMLDivElement | null) => {
     box.current = element;
@@ -87,7 +90,19 @@ function StageSurface({ bind }: { bind: (element: HTMLElement | null) => void })
       observer.disconnect();
     };
   }, []);
-  return <div ref={attach} className="cr-edit-surface" />;
+  // CanvasSession portals its pixels here. React events follow the portal's
+  // owner, so capture on the actual DOM surface, not its React parent.
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const menu = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=true], [role=textbox]")) return;
+      contextOf(event, work);
+    };
+    element.addEventListener("contextmenu", menu, true);
+    return () => element.removeEventListener("contextmenu", menu, true);
+  }, [work]);
+  return <div ref={attach} className="cr-edit-surface"><PictureTools id={work} editor /></div>;
 }
 
 const MODE_KEYS = { upscale: "create.keys.upscale", extend: "create.keys.extend", vary: "create.launch.keys.vary", refine: "create.launch.keys.refine" } as const;
@@ -177,6 +192,7 @@ export default function CreateScreen() {
       restore();
     };
   }, []);
+  const [settingsRequest, requestSettings] = useState(0);
   const panelOpen = useCreate((s) => s.panelOpen);
   const tasksOpen = useCreate((s) => s.tasksOpen);
   const screen = useRef<HTMLDivElement>(null);
@@ -221,6 +237,20 @@ export default function CreateScreen() {
   const canvasOpening = useCanvas((s) => s.opening);
   const canvasProblem = useCanvas((s) => s.openProblem);
   const canvasTarget = useCanvas((s) => s.openTarget);
+  const automaticTarget = useRef<typeof canvasTarget>(null);
+  const [editRequest, requestEdit] = useState(0);
+  const openEditorDock = useCallback(() => {
+    requestEdit(value => value + 1);
+    set({ panelOpen: true });
+  }, [set]);
+  useLayoutEffect(() => useCanvas.subscribe((next, previous) => {
+    if (!next.active) return;
+    const explicitEntry = (next.active !== previous.active || (previous.openTarget && !next.openTarget))
+      && (!previous.openTarget || previous.openTarget !== automaticTarget.current);
+    const changedTool = next.active === previous.active &&
+      next.tabs[next.active]?.tool !== previous.tabs[next.active]?.tool;
+    if (explicitEntry || changedTool) openEditorDock();
+  }), [openEditorDock]);
   const install = useModelInstall(modelsInstalled);
   useModeKeys();
   useLaunchKeys();
@@ -255,6 +285,7 @@ export default function CreateScreen() {
   });
   useChanged(QUEUE_CHANGED, madeElsewhere);
   useChanged(FAMILIES_CHANGED, () => void load());
+  useChanged("art:cloud-models-changed", () => void load());
   usePlanAsk();
   const { task, unit } = shownOf({ tasks: external ? [external] : stageTasks, activeTask, activeUnit });
   const viewingTask = viewing ? available.find(item => item.units.some(u => u.work === viewing)) ?? task : null;
@@ -267,7 +298,11 @@ export default function CreateScreen() {
   const [preview, setPreview] = useState<string | null>(null);
   if (preview !== null && preview !== previewKey) setPreview(null);
   const showResult = preview !== null && preview === previewKey;
-  const editing = matchingCanvas && !showResult;
+  // A held result stays selected until success so cancellation can reveal the
+  // same document. Its editor sits above Hero: hide it while Hero is live,
+  // without deactivating the tab or discarding any local edits.
+  const liveReplacement = useCreate(s => replacementOf(s, unit)?.units.some(u => u.status === "running") === true);
+  const editing = matchingCanvas && !showResult && !liveReplacement;
   const canvasReady = useCanvasAvailability(!!shownResult);
   useLayoutEffect(() => {
     if (mode || gridShown !== null || (!loaded && !shownResult)) return;
@@ -285,10 +320,13 @@ export default function CreateScreen() {
       return;
     }
     if (!canvasReady || !shownResult || canvasTab || canvasOpening || canvasProblem) return;
+    // openWork publishes its request synchronously. Match by identity, not work ID:
+    // an explicit request for the same picture is still an edit.
     void state.openWork(shownResult, resultProject);
+    automaticTarget.current = useCanvas.getState().openTarget;
   }, [canvasReady, shownResult, resultProject, canvasOpening, canvasProblem, canvasTab, canvasTarget, matchingCanvas, mode, gridShown, loaded]);
   const gridOnStage = !editing && gridShown !== null;
-  const { anchors, viewportRef, railRef, optionsRef, panelRef, resultsRef } = useCanvasAnchors();
+  const { anchors, viewportRef, railRef, optionsRef, panelRef, historyRef, historyActionsRef, resultsRef } = useCanvasAnchors();
   useLayoutEffect(() => {
     const column = center.current;
     if (!column) return;
@@ -300,7 +338,7 @@ export default function CreateScreen() {
     return () => resize.disconnect();
   }, [gridOnStage, panelOpen]);
   useLayoutEffect(() => {
-    if (previewKey === null) return;
+    if (previewKey === null || liveReplacement) return;
     const toggle = (event: KeyboardEvent) => {
       const combo = comboOf(event);
       if (combo === null || event.defaultPrevented || event.repeat || event.isComposing
@@ -316,11 +354,25 @@ export default function CreateScreen() {
       if (action?.id !== "canvas-preview") return;
       event.preventDefault();
       event.stopPropagation();
+      if (showResult) openEditorDock();
       setPreview((previous) => previous === previewKey ? null : previewKey);
     };
     document.addEventListener("keydown", toggle);
     return () => document.removeEventListener("keydown", toggle);
-  }, [previewKey]);
+  }, [previewKey, liveReplacement, showResult, openEditorDock]);
+  const viewerSteps = {
+    ...CREATE_STEPS,
+    edit: async (id: string) => {
+      // Resolve the viewer item, not the frame that happened to be selected
+      // before the user started browsing a series or search results.
+      if (!await useFeed.getState().showWork(id)) return;
+      const state = useCreate.getState();
+      state.set({ viewing: null, viewingCompare: false });
+      useFeedSearch.getState().view(null);
+      setPreview(null);
+      openEditorDock();
+    },
+  };
   const units = tasks.flatMap((one) => one.units);
   const busy = !!external || units.some((one) => one.status === "queued" || one.status === "running");
   const state = [
@@ -340,11 +392,33 @@ export default function CreateScreen() {
     }}>
       <span className="cr-rail-left">
             <button ref={settingsButton} type="button" className="cr-icon" title={t("create.settings")} aria-label={t("create.settings")}
-              aria-expanded={panelOpen} onClick={() => set({ panelOpen: !panelOpen })}>
+              aria-expanded={panelOpen} onClick={() => {
+                if (!panelOpen) requestSettings(value => value + 1);
+                set({ panelOpen: !panelOpen });
+              }}>
               <PanelRightOpen size={18} aria-hidden="true" />
             </button>
           </span>
-      <Panel model={model} open={panelOpen} install={install} />
+      <Panel model={model} open={panelOpen} install={install} settingsRequest={settingsRequest}
+        editRequest={editRequest} editDock={editing ? onDock => <HudGroup group="edit">
+          <EditHud onDock={onDock} forceDock={compact} id="options" label={t("canvas.toolOptions")} className="cr-hud-options" minW={228} minH={80} autoHeight
+            place={(stage) => stage
+              ? { x: Math.round(stage.left + 60), y: Math.round(stage.top + 8), w: 288, h: 280 }
+              : { x: 424, y: 80, w: 288, h: 280 }}>
+            <div ref={optionsRef} />
+          </EditHud>
+          <EditHud onDock={onDock} forceDock={compact} id="layers" label={t("canvas.layers")} className="cr-hud-layers" minW={200} minH={120}
+            place={(stage) => stage
+              ? { x: Math.round(stage.right - 252), y: Math.round(stage.top + 8), w: 244, h: 420 }
+              : { x: 900, y: 80, w: 244, h: 420 }}>
+            <div ref={panelRef} />
+          </EditHud>
+          <EditHud onDock={onDock} forceDock={compact} id="history" label={t("canvas.history")} className="cr-hud-history"
+            minW={220} minH={96} headerAction={<span className="cr-hud-actions" ref={historyActionsRef} />}
+            place={stage => ({ x: Math.round((stage?.right ?? 960) - 288), y: Math.round((stage?.top ?? 80) + 160), w: 280, h: 288 })}>
+            <div ref={historyRef} />
+          </EditHud>
+        </HudGroup> : undefined} />
       <section ref={center} inert={compact && (panelOpen || tasksOpen)} className="cr-center" onDragOver={(event) => {
         if (!event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
           event.preventDefault();
@@ -361,35 +435,25 @@ export default function CreateScreen() {
         {gridShown ? <GridStage id={gridShown} /> : (
           <>
             <div className="cr-stage-actions">
-              <Actions task={task} unit={unit} />
+              <Actions task={task} unit={unit} canvasEditing={editing}
+                showOriginal={previewKey === null ? undefined : () => setPreview(previewKey)} />
             </div>
             <div className={editing ? "cr-edit-space" : "cr-stage-slot"}>
             <div className={editing ? "cr-editor-column" : "cr-stage-slot"}>
-              <Stage task={task} unit={unit} overlay={editing ? <StageSurface bind={viewportRef} /> : null} />
+              <Stage task={task} unit={unit} overlay={editing && shownResult ? <StageSurface work={shownResult} bind={viewportRef} /> : null} />
               {editing && <div className="cr-hud-results" ref={resultsRef} />}
             </div>
             {editing && (
               <>
                 <EditHud id="tools" label={t("canvas.tool.label")} className="cr-hud-tools" minW={52} minH={120}
                   place={(stage) => stage
-                    ? { x: Math.round(stage.left + 8), y: Math.round(stage.top + stage.height / 2 - 176), w: 46, h: 352 }
-                    : { x: 372, y: 200, w: 46, h: 352 }}>
-                  <div className="cr-hud-rail" ref={railRef} role="toolbar" />
+                    ? { x: Math.round(stage.left + 8), y: Math.round(stage.top + stage.height / 2 - 210), w: 56, h: 420 }
+                    : { x: 372, y: 200, w: 56, h: 420 }}>
+                  <div className="cr-hud-rail" ref={railRef} role="toolbar" onClickCapture={event => {
+                    // Clicking the already selected tool produces no store change.
+                    if (event.target instanceof Element && event.target.closest('button[aria-pressed="true"]')) openEditorDock();
+                  }} />
                 </EditHud>
-                <div className="cr-edit-dock">
-                <EditHud id="options" label={t("canvas.toolOptions")} className="cr-hud-options" minW={228} minH={80} autoHeight
-                  place={(stage) => stage
-                    ? { x: Math.round(stage.left + 60), y: Math.round(stage.top + 8), w: 288, h: 280 }
-                    : { x: 424, y: 80, w: 288, h: 280 }}>
-                  <div ref={optionsRef} />
-                </EditHud>
-                <EditHud id="layers" label={t("canvas.layers")} className="cr-hud-layers" minW={200} minH={120}
-                  place={(stage) => stage
-                    ? { x: Math.round(stage.right - 252), y: Math.round(stage.top + 8), w: 244, h: 420 }
-                    : { x: 900, y: 80, w: 244, h: 420 }}>
-                  <div ref={panelRef} />
-                </EditHud>
-                </div>
               </>
             )}
             </div>
@@ -414,7 +478,7 @@ export default function CreateScreen() {
         <Lightbox
           items={itemsOfTask(viewingTask)}
           currentId={viewing}
-          steps={CREATE_STEPS}
+          steps={viewerSteps}
           startCompare={viewingCompare}
           onChange={(id) => set({ viewing: id })}
           onClose={() => set({ viewing: null, viewingCompare: false })}
@@ -422,7 +486,7 @@ export default function CreateScreen() {
         />
       )}
       {!viewing && foundViewing && foundItems.some(({ id }) => id === foundViewing) && (
-        <Lightbox items={foundItems} currentId={foundViewing} steps={CREATE_STEPS}
+        <Lightbox items={foundItems} currentId={foundViewing} steps={viewerSteps}
           onChange={(id) => useFeedSearch.getState().view(id)} onClose={() => useFeedSearch.getState().view(null)}
           actions={(item) => <LaunchWorkActions work={item.id} onPick={() => useFeedSearch.getState().view(null)} />} />
       )}

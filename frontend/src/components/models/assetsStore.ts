@@ -1,12 +1,18 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { api, SetupError, type DownloadJob } from "../../lib/api";
-import type { Asset, FileAsk, Kind } from "../../lib/catalog";
+import { CatalogFailure, type Asset, type FileAsk, type Kind } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import {
   ASSET_SORTS, assetOf, downloaderFree, dueDeletes, earlierKey, failedRow, failureView, fileJobId, finishedRow, keptFinished, keptQueue, keptWords, oldFiles, shownJob, UNDO_MS, withFinished, withRow,
   type AssetSort, type FailureView, type Finished, type OldFile, type Owned, type Staged, type Waiting,
 } from "./modelsLogic";
+
+function requireInventory(assets: Asset[]) {
+  if (!Array.isArray(assets) || assets.some((item) => !item || typeof item.id !== "string" || !item.id)) {
+    throw new CatalogFailure("invalid_assets", "", {});
+  }
+}
 
 const SORT_KEY = "art-studio:models-mine-sort";
 const QUEUE_KEY = "art-studio:models-queue";
@@ -347,6 +353,7 @@ export const useAssets = create<State>((set, get) => {
       set((state) => ({ phase: state.phase === "ready" ? "ready" : "loading", problem: null }));
       try {
         const assets = await catalog.assets();
+        requireInventory(assets);
         if (mine === loadAsk) set({ assets, phase: "ready" });
       } catch (problem) {
         if (mine === loadAsk) set({ phase: "failed", problem: failureView(problem) });
@@ -358,6 +365,10 @@ export const useAssets = create<State>((set, get) => {
       set({ scanning: true, problem: null });
       try {
         const found = await catalog.scan();
+        requireInventory(found.assets);
+        if (!Array.isArray(found.pending) || found.pending.some((id) => typeof id !== "string")) {
+          throw new CatalogFailure("invalid_assets", "", {});
+        }
         // The scan's answer is newer than any list asked for while it ran.
         loadAsk++;
         set({ assets: found.assets, pending: found.pending, phase: "ready" });
@@ -475,6 +486,17 @@ useAssets.subscribe((state, before) => {
     keepQueue({ waiting: state.waiting, cancelled: state.cancelled, moved: state.movedJob, flying: state.flying, finished: state.finished, flyingJob: state.flyingJob, metadataRetries: state.metadataRetries, aside: state.aside });
   }
   if (state.earlier !== before.earlier) keepEarlier(state.earlier);
+  if (state.assets !== before.assets) {
+    const installed = (assets: Asset[]) => assets.filter(a => a.kind === "checkpoint" && a.verified)
+      .map(a => [a.sha256, a.file, a.family].join(":")).sort().join("\n");
+    if (installed(state.assets) !== installed(before.assets)) {
+      // Re-read the server's compatible routes, not just the downloaded files.
+      // Do not switch the user's model merely because a download finished.
+      void import("../create/createStore").then(({ useCreate }) => {
+        if (useCreate.getState().loaded) void useCreate.getState().load();
+      });
+    }
+  }
 });
 // A window that is being closed sends the deletions whose Undo is still offered, whatever screen it shows.
 window.addEventListener("pagehide", () => { void useAssets.getState().flush(Infinity, true); });

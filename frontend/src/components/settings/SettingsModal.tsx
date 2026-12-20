@@ -1,6 +1,6 @@
 import { lazy, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { BarChart3, Boxes, Cloud, Cpu, Gauge, Globe, Info, Keyboard, Languages, Mic, Plug, X, type LucideIcon } from "lucide-react";
+import { BarChart3, Boxes, Cloud, Cpu, Gauge, Globe, Info, Keyboard, Languages, Library, Mic, Plug, ScanEye, X, type LucideIcon } from "lucide-react";
 import { parseSettingsTarget, SECTION_LABEL, type SettingsSection } from "../../lib/settingsNav";
 import { LocalEscapeScope, useEscapeLayer } from "../../lib/escape";
 import { useSettingsAboveViewer } from "../../lib/modal";
@@ -10,6 +10,8 @@ import ConfirmDialog from "../ConfirmDialog";
 import DiagnosticsPanel from "./DiagnosticsPanel";
 import EnginesSection from "./EnginesSection";
 import RunJournal from "./RunJournal";
+import LibrarySettings from "./PreviewSettings";
+import DetectorSettings from "./DetectorSettings";
 import InterfaceSection from "./InterfaceSection";
 const KeysSection = lazy(() => import("./KeysSection"));
 import AboutSection from "./AboutSection";
@@ -26,6 +28,8 @@ const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
   { id: "network", icon: Globe },
   { id: "engines", icon: Cpu },
   { id: "interface", icon: Languages },
+  { id: "library", icon: Library },
+  { id: "detectors", icon: ScanEye },
   { id: "voice", icon: Mic },
   { id: "keys", icon: Keyboard },
   { id: "agent", icon: Plug },
@@ -91,6 +95,10 @@ export default function SettingsModal({ target, request, panes, managePartFocus 
     return () => watch.disconnect();
   }, [focus, managePartFocus, section]);
 
+  useEffect(() => {
+    if (!focus && body.current) body.current.scrollTop = 0;
+  }, [section, focus]);
+
   const choose = (id: SettingsSection) => guarded(() => { dropUnsaved(); setSection(id); setFocus(null); });
   const [label, hint] = LABEL[section];
 
@@ -136,6 +144,8 @@ export default function SettingsModal({ target, request, panes, managePartFocus 
               {section === "network" && panes.network}
               {section === "engines" && <EnginesSection />}
               {section === "interface" && <InterfaceSection />}
+              {section === "library" && <LibrarySettings />}
+              {section === "detectors" && <div className="max-w-2xl space-y-3"><DetectorSettings /></div>}
               {section === "voice" && <VoiceSettings />}
               {section === "keys" && <LazyPart><KeysSection /></LazyPart>}
               {section === "agent" && panes.agent}

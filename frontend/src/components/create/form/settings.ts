@@ -52,6 +52,7 @@ const same = (a: unknown, b: unknown) => a === b || (typeof a === "number" && ty
 
 /** The fields the model has: a model with no guidance or no sampler of its own has no such field. */
 export function fieldsOf(model: ModelCard): FieldId[] {
+  if (model.place === "cloud") return model.params.map(param => `raw.${param.key}` as FieldId);
   const fields: FieldId[] = ["steps"];
   if (model.defaults.guidance != null) fields.push("guidance");
   if (model.defaults.sampler != null) fields.push("sampler", "scheduler");
@@ -148,7 +149,7 @@ export function withField(settings: Settings, field: FieldId, value: unknown): S
   return { ...settings, [field]: value === undefined ? "" : String(value) };
 }
 
-/** The part of the recipe the settings give: only the fields the model has, only where they differ from the model's own. */
+/** The part of the recipe the settings give: only the fields the model has, explicit cloud choices and local overrides. */
 export function settingsPart(settings: Settings, model: ModelCard, kept: Kept | undefined): Pick<Recipe, "steps" | "guidance" | "sampler" | "scheduler" | "raw"> {
   const part: Pick<Recipe, "steps" | "guidance" | "sampler" | "scheduler" | "raw"> = {};
   const raw: Record<string, unknown> = {};
@@ -157,7 +158,9 @@ export function settingsPart(settings: Settings, model: ModelCard, kept: Kept | 
     if (param && paramAvailability(param, model, settings, kept) !== "active") continue;
     const value = valueOf(settings, model, kept, field);
     const defaultValue = modelDefault(model, field);
-    if (value == null || (param ? value === defaultValue : same(value, defaultValue))) continue;
+    // OpenRouter defaults are Studio's choices, not necessarily the provider's.
+    // In particular /images switches to pixel dimensions if no aspect/resolution is sent.
+    if (value == null || (model.place !== "cloud" && (param ? value === defaultValue : same(value, defaultValue)))) continue;
     const key = rawKey(field);
     if (key !== null) raw[key] = value;
     else if (field === "steps") part.steps = Math.max(1, Math.round(value as number));

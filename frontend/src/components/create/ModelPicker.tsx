@@ -1,4 +1,5 @@
-import { engineLabel, modelLabel } from "./modelLabel";
+import RankingSource from "./RankingSource";
+import { modelChoiceLabel, modelLabel } from "./modelLabel";
 import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Cloud, Images, LayoutGrid, List, X } from "lucide-react";
@@ -12,7 +13,7 @@ import { useCreate } from "./createStore";
 import { cardLacks } from "../models/familiesLogic";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
-import ModelList from "./ModelList";
+import ModelList, { QuantLine } from "./ModelList";
 import { examplesOf, MAX_EXAMPLES, useModelPick, type ModelExample, type ModelView } from "./modelPick";
 import { useModelInstall } from "./useModelInstall";
 
@@ -60,6 +61,7 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
       <div className="cr-pick-grid" style={TILE}>
         {models.map((card) => {
           const name = modelLabel(card, models);
+          const choice = modelChoiceLabel(card, models);
           const view = isNotInstalled(card) ? install.view(card) : null;
           const blocked = !!card.unavailable && view?.resolution?.kind !== "missing";
           const examples = examplesOf(card.id, tasks);
@@ -70,22 +72,22 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
           const isError = Boolean(view?.failed || (!view && card.unavailable));
           const tip = view?.cause ?? lacks ?? card.unavailable?.detail;
           return (
-            <div key={card.id} role="group" aria-label={name} className={`md-tile cr-pick-tile${on ? " on" : ""}${blocked ? " off" : ""}`}
+            <div key={card.id} role="group" aria-label={name} className={`md-tile cr-pick-tile${card.place === "cloud" ? " cr-cloud-tile" : ""}${on ? " on" : ""}${blocked ? " off" : ""}`}
               onMouseEnter={() => onOver(card.id)} onFocus={() => onOver(card.id)}>
-              <button type="button" className="cr-pick-main" disabled={blocked} aria-pressed={on} aria-label={t("create.pick.choose", { name })}
-                title={blocked ? card.unavailable?.detail : t("create.pick.choose", { name })} onClick={() => onPick(card.id)}>
-                <Cover key={card.id} media={familyCoverMedia(card.family, card.id)} blur={0} label={card.engine_name} />
+              <button type="button" className="cr-pick-main" disabled={blocked} aria-pressed={on} aria-label={t("create.pick.choose", { name })} aria-description={choice}
+                title={blocked ? card.unavailable?.detail : t("create.pick.choose", { name: choice })} onClick={() => onPick(card.id)}>
+                <Cover key={card.id} media={familyCoverMedia(card.family, card.id)} blur={0} label={name} />
               </button>
               <span className="md-marks">
                 {on && <span className="md-mark good" {...named(t("create.pick.chosen"))}><Check size={14} /></span>}
                 {card.place === "cloud" && <span className="md-mark" {...named(t("create.pick.cloud"))}><Cloud size={14} /></span>}
               </span>
               <span className="md-cap">
-                <b>{why ? name : card.name}</b>
-                <small className={isError ? "bad" : ""} title={tip}>{why ?? engineLabel(card, models)}</small>
+                <b>{name}</b>
+                <QuantLine card={card} status={why} error={isError} tip={tip} />
                 {view?.running && <InstallBar pct={view.pct} />}
                 <span className="cr-pick-acts">
-                  {view && <InstallButton install={install} view={view} />}
+                  {view && <InstallButton familyId={card.family} install={install} view={view} />}
                   <button type="button" className="cr-chip cr-small" aria-pressed={pinned === card.id} {...named(t("create.pick.examplesOf", { name }))}
                     onClick={() => pin(pinned === card.id ? null : card.id)}>
                     <Images size={14} /><span className="mono">{examples.length}</span>
@@ -108,6 +110,11 @@ export default function ModelPicker({ models, current, onPick }: { models: Model
   const view = useModelPick((s) => s.view);
   const setView = useModelPick((s) => s.setView);
   const [over, setOver] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const search = models.some(card => card.place === "cloud") || models.length > 8;
+  const term = search && query.trim().toLowerCase();
+  const visible = term ? models.filter(card => [card.name, card.family, card.engine_name, card.id]
+    .some(value => value?.toLowerCase().includes(term))) : models;
   return (
     <div className="cr-model-pick" onMouseLeave={() => setOver(null)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOver(null); }}>
@@ -119,8 +126,11 @@ export default function ModelPicker({ models, current, onPick }: { models: Model
           ))}
         </div>
       </div>
-      {models.length === 0 && <p className="cr-note">{t("create.pick.noModels")}</p>}
-      {view === "list" ? <ModelList models={models} current={current} onPick={onPick} /> : <ModelGrid models={models} current={current} onPick={onPick} over={over} onOver={setOver} />}
+      <RankingSource models={models} />
+      {search && <input type="search" className="cr-input" value={query} onChange={event => setQuery(event.currentTarget.value)}
+        aria-label={t("create.cloudControls.search")} placeholder={t("create.cloudControls.search")} />}
+      {visible.length === 0 && <p className="cr-note">{t("create.pick.noModels")}</p>}
+      {view === "list" ? <ModelList models={visible} current={current} onPick={onPick} /> : <ModelGrid models={visible} current={current} onPick={onPick} over={over} onOver={setOver} />}
     </div>
   );
 }

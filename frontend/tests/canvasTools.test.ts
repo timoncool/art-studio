@@ -10,9 +10,10 @@ import { createCanvasStore, useCanvas, type CanvasTab } from "../src/components/
 import type { StoredDocument } from "../src/components/canvas/canvasTypes";
 import RegionTools from "../src/components/canvas/region/RegionTools";
 import { regionApi, vision, type Host as RegionHost } from "../src/components/canvas/region/regionApi";
-import { useRegion } from "../src/components/canvas/region/regionState";
+import { DEFAULT_AREA, prepareRun, registeredMask, useRegion } from "../src/components/canvas/region/regionState";
+import { cutoutBacking, cutoutPng } from "../src/components/canvas/cutout/cutoutPixels";
 import ToolsRail from "../src/components/canvas/tools/ToolsRail";
-import { brushValue, lassoSelection, rectSelection, selectionMask } from "../src/components/canvas/tools/toolsInput";
+import { brushSelection, brushValue, lassoSelection, rectSelection, selectionMask } from "../src/components/canvas/tools/toolsInput";
 import Hotkeys from "../src/components/shell/Hotkeys";
 import { art } from "../src/lib/art";
 import { resetAllKeys, setKeys } from "../src/lib/keyStore";
@@ -154,6 +155,84 @@ function coverage(blob: Blob): number[][] {
 }
 
 describe("document masks", () => {
+  it("paints on the same grayscale mask as automatic selection, measures islands and erases the last pixel", async () => {
+    const image = { width: 4, height: 1 };
+    const mask = storePixels({ ...image, data: Uint8ClampedArray.of(128, 128, 128, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255) });
+    const initial = { mask, bounds: { x: 0, y: 0, width: 1, height: 1 }, areas: 1 };
+    const tap = (x: number, subtract: boolean) => ({ points: [{ x, y: 0.5 }], size: 1, subtract });
+    const both = await brushSelection(initial, image, tap(3.5, false));
+    expect(coverage(both!.mask)).toEqual([[128, 0, 0, 255]]);
+    expect(both).toMatchObject({ areas: 2, bounds: { x: 0, y: 0, ...image } });
+    const right = await brushSelection(both, image, tap(0.5, true));
+    expect(right).toMatchObject({ areas: 1, bounds: { x: 3, y: 0, width: 1, height: 1 } });
+    expect(await brushSelection(right, image, tap(3.5, true))).toBeNull();
+    expect(await brushSelection(null, image, tap(0.5, false))).toMatchObject({ areas: 1, bounds: initial.bounds });
+    expect(coverage(mask)).toEqual([[128, 0, 0, 0]]);
+  });
+  it("refines two registered detections, uses the same mask for cutouts and submits it with the edited composite", async () => {
+    const size = { width: 7, height: 1 };
+    const signal = new AbortController().signal;
+    const rgba = (values: number[]) => Uint8ClampedArray.from(values.flatMap(v => [v, v, v, 255]));
+    const composite = new Blob(["composite"], { type: "image/png" });
+    bitmaps.set(composite, { ...size, data: rgba([10, 20, 30, 40, 50, 60, 70]) });
+    const union = storePixels({ ...size, data: rgba([0, 255, 0, 0, 0, 128, 0]) });
+    const uploads: Blob[] = [];
+    const requests: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      const path = new URL(url, "http://localhost").pathname;
+      if (path === "/works/origin") return Response.json({ ...size, id: "origin" });
+      if (path === "/inputs" && init.method === "POST") {
+        uploads.push(init.body as Blob);
+        return Response.json({ ...size, id: "input-" + uploads.length });
+      }
+      if (path === "/region/edit") {
+        requests.push(JSON.parse(String(init.body)));
+        return Response.json({ job_id: "edited" }, { status: 202 });
+      }
+      throw new Error(path);
+    });
+    const input = vi.spyOn(vision, "input").mockResolvedValue(union);
+    const match = await registeredMask(vision, { ...size, union_input_id: "pair",
+      masks: [1, 5].map(x => ({ input_id: "instance-" + x, bounds: { x, y: 0, width: 1, height: 1 } })),
+    }, size, signal);
+    expect(input).toHaveBeenCalledExactlyOnceWith("pair", signal);
+    expect(match).toMatchObject({ instances: 2, selection: { areas: 2 } });
+    const expanded = await brushSelection(match!.selection, size, { size: 1, subtract: false, points: [{ x: 2.5, y: 0.5 }] });
+    const selection = await brushSelection(expanded, size, { size: 1, subtract: true, points: [{ x: 1.5, y: 0.5 }] });
+    if (!selection) throw new Error("Missing refined mask");
+    expect(selection).toMatchObject({ areas: 2, bounds: { x: 2, y: 0, width: 4, height: 1 } });
+    const patch = await cutoutPng(composite, selection.mask, selection.bounds, size);
+    const knockout = await cutoutBacking(selection.mask, selection.bounds, size, null);
+    const fill = await cutoutBacking(selection.mask, selection.bounds, size, "#dd9933");
+    for (const png of [patch, knockout, fill]) {
+      expect(Array.from(bitmaps.get(png)!.data.filter((_, i) => i % 4 === 3))).toEqual([255, 0, 0, 128]);
+    }
+    expect(coverage(patch)).toEqual([[30, 40, 50, 60]]);
+    expect(coverage(knockout)).toEqual([[0, 0, 0, 0]]);
+    expect(coverage(fill)).toEqual([[221, 221, 221, 221]]);
+    const layer = { name: "Base", kind: "raster" as const, x: 0, y: 0, opacity: 1, visible: true, locked: false, meta: {} };
+    const stamp = { ...size, incarnation: "edited-tab", generation: 7 };
+    const host: RegionHost = {
+      doc: { ...size, pid: "project", id: "tab", name: "Canvas", sourceWork: "origin", frame: null,
+        layers: [{ ...layer, id: "base" }, { ...layer, id: "cut", name: "Cutout" }] },
+      tool: "maskBrush", selection, activeLayerId: "cut", temporaryPan: false, viewport: document.createElement("div"),
+      layerPixels: vi.fn(), captureComposite: vi.fn(async () => ({ png: composite, stamp })),
+      toDocument: vi.fn(), toViewport: vi.fn(), setTool: vi.fn(), setSelection: vi.fn(), addLayer: vi.fn(),
+      undoLastEdit: vi.fn(), setBusy: vi.fn(), setFrame: vi.fn(),
+    };
+    const run = await prepareRun(host, "edit", { model: "test", prompt: "red leaves", strength: 0.7 },
+      { ...DEFAULT_AREA, each_area: true }, null, false, signal);
+    expect(host.layerPixels).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ compositeStamp: stamp, bounds: selection.bounds });
+    expect(await regionApi.launch(run, signal)).toMatchObject({ jobs: ["edited"] });
+    expect(uploads).toHaveLength(2);
+    expect(coverage(uploads[0])).toEqual([[0, 0, 255, 0, 0, 128, 0]]);
+    expect(uploads[1]).toBe(composite);
+    expect(requests).toEqual([expect.objectContaining({ source_work: "origin", mask_input: "input-1", source_input: "input-2",
+      area: expect.objectContaining({ each_area: true }), operation: "edit" })]);
+    expect(coverage(union)).toEqual([[0, 255, 0, 0, 0, 128, 0]]);
+  });
+
   it("rasterizes reversed and clipped rectangles using pixel centers", async () => {
     const selection = await rectSelection({ x: 2.5, y: 10 }, { x: -2, y: 0.5 }, 4, 2);
     expect(selection).toMatchObject({ bounds: { x: 0, y: 0, width: 2, height: 2 }, areas: 1 });

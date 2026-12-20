@@ -17,14 +17,13 @@ pub async fn openrouter_verify(Json(body): Json<Value>) -> Response {
         return (StatusCode::BAD_REQUEST, t!("openrouter-empty-key")).into_response();
     }
     let res = tokio::task::spawn_blocking(move || {
-        dub_llm::openrouter::OpenRouter::new(Some(key)).and_then(|client| client.check_key()).map_err(|e| format!("{e:#}"))
-    })
-    .await
-    .unwrap_or_else(|e| Err(e.to_string()));
+        let check = dub_llm::openrouter::OpenRouter::new(Some(key.clone()))
+            .and_then(|client| client.check_key()).map_err(|_| "verify_failed")?;
+        super::secrets_api::key_result(&key, check)
+    }).await.unwrap_or(Err("verify_failed"));
     match res {
-        Ok(dub_llm::openrouter::KeyCheck::Accepted(data)) => Json(json!({ "ok": true, "data": data })).into_response(),
-        Ok(dub_llm::openrouter::KeyCheck::Rejected(detail)) => Json(json!({ "ok": false, "error": detail })).into_response(),
-        Err(e) => Json(json!({ "ok": false, "error": e })).into_response(),
+        Ok(data) => Json(json!({ "ok": true, "data": data })).into_response(),
+        Err(code) => Json(json!({ "ok": false, "error": code })).into_response(),
     }
 }
 
@@ -117,12 +116,12 @@ pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -
         (body.get("key").and_then(Value::as_str), body.get("value").and_then(Value::as_str))
     {
         if key.starts_with("part.") {
-            use crate::engines::selection::{public_selection, set_part_selection, PartSelectionError};
+            use crate::engines::selection::{set_part_selection, PartSelectionError};
             let key = key.to_string();
             let value = val.to_string();
             let result = tokio::task::spawn_blocking(move || {
                 set_part_selection(&st.repo_root, &st.models_root, &key, &value)?;
-                Ok(public_selection(&st.models_root))
+                Ok(super::studio_settings::visible_selection(&st))
             }).await;
             return match result {
                 Ok(Ok(settings)) => Json(settings).into_response(),
@@ -145,13 +144,20 @@ pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -
             }
             return (StatusCode::BAD_REQUEST, format!("invalid value for {key}: {val:?}")).into_response();
         }
+        if key == "run_mode" {
+            // A single legacy value cannot represent the routes of a mixed policy.
+            return super::http::refuse(StatusCode::BAD_REQUEST, "cloud_policy_required", t!("cloud-policy-invalid"));
+        }
         if let Err(e) = crate::engines::selection::set_selection(&st.models_root, key, val) {
             return (StatusCode::INTERNAL_SERVER_ERROR, format!("write selection: {e}")).into_response();
+        }
+        if key == "cloud_daily_limit_usd" {
+            return Json(super::studio_settings::visible_selection(&st)).into_response();
         }
         // the clients and the downloads that are running take the mode and the limit at once
         crate::netpolicy::follow(&st.models_root);
         crate::netpolicy::apply_limit(&st.models_root);
-        return Json(crate::engines::selection::public_selection(&st.models_root)).into_response();
+        return Json(super::studio_settings::visible_selection(&st)).into_response();
     }
     // Form 2: {"id":"model-a"}, a manifest component id, maps to a set of slots (activation on download and variant
     // switch). An empty set means an unknown component.
@@ -165,6 +171,6 @@ pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -
             return (StatusCode::INTERNAL_SERVER_ERROR, format!("write selection: {e}")).into_response();
         }
     }
-    Json(crate::engines::selection::public_selection(&st.models_root)).into_response()
+    Json(super::studio_settings::visible_selection(&st)).into_response()
 }
 

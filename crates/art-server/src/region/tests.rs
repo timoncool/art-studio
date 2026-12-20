@@ -1,7 +1,7 @@
 use art_engine_api::Pixels;
 
 use super::{
-    area, blend_weights, crop, extent, grow, match_colour, plan_cut, removed, seamless, stitch, uncrop,
+    area, blend_weights, crop, extent, grow, match_colour, plan_cut, stitch, uncrop,
     untouched_outside, AreaSettings, CheckResult, Context, Cut, Mask, RegionError, Weights,
 };
 
@@ -248,36 +248,16 @@ fn colour_match_transfers_ring_lightness_and_contrast_only_inside_the_area() {
 }
 
 #[test]
-fn removal_is_strictly_below_twenty_percent_of_old_coverage() {
-    let old = Mask::new(3, 2, vec![255, 255, 255, 255, 255, 0]).unwrap();
-    for (first, second, passed, value) in [(128, 0, true, 128.0 / 1275.0), (255, 0, false, 0.20), (255, 255, false, 0.40)] {
-        let new = Mask::new(3, 2, vec![first, second, 0, 0, 0, 255]).unwrap();
-        assert_eq!(removed(&old, &new).unwrap(), CheckResult { passed, value, limit: 0.20, name: "removed" });
+fn only_pixels_outside_the_permitted_area_must_be_preserved() {
+    let mask = mask(32, 20, |x, _| x >= 16);
+    let source = Pixels::filled(32, 20, 4, 0);
+    let mut edit = source.clone();
+    for row in edit.data.chunks_exact_mut(32 * 4) {
+        row[16 * 4..].fill(255);
     }
-}
-
-#[test]
-fn seam_measures_nearest_pixels_in_the_two_eight_pixel_bands() {
-    let redraw = mask(32, 20, |x, _| x >= 16);
-    for (offset, passed) in [(5, true), (6, true), (7, false)] {
-        let mut result = Pixels::filled(32, 20, 4, 255);
-        for y in 0..20 {
-            for x in 0..32 {
-                let shade = match x {
-                    8..=15 => 50 + 50 * (y % 2) as u8,
-                    16..=23 => 50 + 50 * (y % 2) as u8 + offset,
-                    _ => 255,
-                };
-                let at = (y * 32 + x) * 4;
-                result.data[at..at + 3].fill(shade);
-            }
-        }
-        assert_eq!(seamless(&result, &redraw).unwrap(), CheckResult {
-            passed, value: f64::from(offset), limit: 6.0, name: "seamless",
-        });
-    }
-    let full = mask(32, 20, |_, _| true);
-    assert!(seamless(&Pixels::filled(32, 20, 4, 0), &full).unwrap().passed);
+    assert!(untouched_outside(&source, &edit, &mask).unwrap().passed);
+    edit.data[0] = 255;
+    assert!(!untouched_outside(&source, &edit, &mask).unwrap().passed);
 }
 
 #[test]
@@ -290,7 +270,6 @@ fn invalid_geometry_and_non_rgba_input_return_stable_codes() {
     let cut = plan_cut((8, 8), &selection, Context::Whole, 8, 1).unwrap();
 
     assert_code(plan_cut((8, 8), &empty, Context::Auto, 8, 1).unwrap_err(), "region_empty_selection");
-    assert_code(removed(&empty, &selection).unwrap_err(), "region_empty_selection");
     assert_code(plan_cut((7, 8), &selection, Context::Auto, 8, 1).unwrap_err(), "region_size_mismatch");
     assert_code(plan_cut((8, 8), &selection, Context::Auto, 8, 0).unwrap_err(), "region_too_small");
     assert_code(plan_cut((8, 8), &selection, Context::Auto, 8, 16).unwrap_err(), "region_too_small");
@@ -300,7 +279,7 @@ fn invalid_geometry_and_non_rgba_input_return_stable_codes() {
     assert_code(uncrop(&wrong_size, &cut).unwrap_err(), "region_size_mismatch");
     assert_code(match_colour(&rgba, &rgba, &selection, &selection).unwrap_err(), "region_too_small");
     assert_code(match_colour(&rgba, &rgb, &selection, &selection).unwrap_err(), "region_bad_channels");
-    assert_code(seamless(&wrong_size, &selection).unwrap_err(), "region_size_mismatch");
+    assert_code(untouched_outside(&rgba, &wrong_size, &selection).unwrap_err(), "region_size_mismatch");
 
     let weights = blend_weights(&selection, &AreaSettings::default(), 1.0);
     assert_code(stitch(&rgba, &rgb, &weights).unwrap_err(), "region_bad_channels");

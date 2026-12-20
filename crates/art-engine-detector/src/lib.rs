@@ -253,7 +253,7 @@ impl Detector {
                 Vec::new()
             };
             if preset.checks.tags {
-                tags.extend(self.labels.tags(&embedding, preset.site.as_deref(), preset.tag_threshold_scale));
+                tags.extend(self.labels.tags(&embedding, preset.tag_threshold_scale));
             }
             tags.truncate(preset.limits.max_tags);
             let chosen_boxes = boxes.as_deref().filter(|_| preset.checks.boxes)
@@ -484,11 +484,11 @@ mod tests {
     #[test]
     fn preset_defaults_and_invalid_parse() {
         let preset = Preset::builtin_library();
-        assert_eq!(preset.site, None);
         assert!(preset.checks.tags && preset.checks.embedding);
         assert!(Preset::parse(r#"{"id":"x"}"#).is_err());
         let parsed = Preset::parse(r#"{"id":"custom","title":"Custom","site":"sfw","checks":{"boxes":false}}"#).unwrap();
         assert!(!parsed.checks.boxes && parsed.checks.levels);
+        assert!(serde_json::to_value(parsed).unwrap().get("site").is_none());
     }
 
     #[test]

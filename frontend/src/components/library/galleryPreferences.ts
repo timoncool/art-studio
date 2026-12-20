@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 export const GALLERY_SIZES = [64, 96, 128, 192, 256, 512, 1024] as const;
 
 export type GalleryPreferences = {
@@ -29,7 +31,20 @@ export function storedGalleryPreferences(): GalleryPreferences {
   return DEFAULT;
 }
 
+const GALLERY_CHANGED = "art:gallery-preferences";
+
+export function useGalleryPreferences() {
+  const [preferences, setPreferences] = useState(storedGalleryPreferences);
+  useEffect(() => {
+    const change = (event: Event) => setPreferences((event as CustomEvent<GalleryPreferences>).detail);
+    window.addEventListener(GALLERY_CHANGED, change);
+    return () => window.removeEventListener(GALLERY_CHANGED, change);
+  }, []);
+  return preferences;
+}
+
 export function storeGalleryPreferences(preferences: GalleryPreferences): void {
+  window.dispatchEvent(new CustomEvent(GALLERY_CHANGED, { detail: preferences }));
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
   } catch (error) {

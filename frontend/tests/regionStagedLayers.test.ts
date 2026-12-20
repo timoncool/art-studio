@@ -209,7 +209,7 @@ it.each([
       confirm();
       expect(findAlert()?.textContent).toBe(refusal);
       const modelLabel = i18n.t("canvasRegion.model");
-      const modelSelect = slots.viewport.querySelector<HTMLSelectElement>(`select[aria-label="${modelLabel}"]`)!;
+      const modelSelect = document.querySelector<HTMLSelectElement>(`select[aria-label="${modelLabel}"]`)!;
       selectValue(modelSelect, largerModel.id);
       expect(findAlert()).toBeNull();
       selectValue(modelSelect, model.id);

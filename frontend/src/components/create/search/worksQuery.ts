@@ -24,9 +24,11 @@ export type SearchState = {
   minDetectorLevel?: 0 | 1 | 2 | 3;
   maxQuality?: number;
   minQuality?: number;
+  minScore?: number;
   maxScore?: number;
+  minVisualScore?: number;
   maxVisualScore?: number;
-  color?: { hex: string; distance: number };
+  color?: { hex: string; extra?: string[]; distance: number };
   promptExact?: string;
   rating: "any" | "liked" | "disliked";
   models: string[];
@@ -51,12 +53,12 @@ export const WORKS_PAGE_SIZE = 60;
 export type SearchFilters = Omit<SearchState, "words" | "sort" | "randomSeed">;
 export type SearchChip = {
   id: string;
-  kind: "rating" | "review" | "metricTag" | "promptTag" | "artifact" | "detectorLevel" | "detectorCategory" | "minDetectorLevel" | "maxQuality" | "minQuality" | "maxScore" | "maxVisualScore" | "model" | "operation" | "when" | "project";
+  kind: "rating" | "review" | "metricTag" | "promptTag" | "artifact" | "detectorLevel" | "detectorCategory" | "minDetectorLevel" | "maxQuality" | "minQuality" | "maxScore" | "minScore" | "maxVisualScore" | "minVisualScore" | "model" | "operation" | "when" | "project";
   value: string;
   remove: Partial<SearchFilters>;
 };
 
-export function chipsOf({ rating, review, metricTag, promptTag, artifact, detectorLevel, detectorCategory, minDetectorLevel, maxQuality, minQuality, maxScore, maxVisualScore, models, operations, when, scope }: SearchState): SearchChip[] {
+export function chipsOf({ rating, review, metricTag, promptTag, artifact, detectorLevel, detectorCategory, minDetectorLevel, maxQuality, minQuality, maxScore, minScore, maxVisualScore, minVisualScore, models, operations, when, scope }: SearchState): SearchChip[] {
   const chips: SearchChip[] = [];
   if (rating !== DEFAULTS.rating) chips.push({ id: `rating:${rating}`, kind: "rating", value: rating, remove: { rating: DEFAULTS.rating } });
   if (rating === "any" && review) chips.push({ id: "review:" + review, kind: "review", value: review, remove: { review: undefined } });
@@ -68,6 +70,8 @@ export function chipsOf({ rating, review, metricTag, promptTag, artifact, detect
   if (minDetectorLevel !== undefined) chips.push({ id: `minDetectorLevel:${minDetectorLevel}`, kind: "minDetectorLevel", value: String(minDetectorLevel), remove: { minDetectorLevel: undefined } });
   if (maxQuality !== undefined) chips.push({ id: `maxQuality:${maxQuality}`, kind: "maxQuality", value: String(maxQuality), remove: { maxQuality: undefined } });
   if (minQuality !== undefined) chips.push({ id: `minQuality:${minQuality}`, kind: "minQuality", value: String(minQuality), remove: { minQuality: undefined } });
+  if (minScore !== undefined) chips.push({ id: `minScore:${minScore}`, kind: "minScore", value: String(minScore), remove: { minScore: undefined } });
+  if (minVisualScore !== undefined) chips.push({ id: `minVisualScore:${minVisualScore}`, kind: "minVisualScore", value: String(minVisualScore), remove: { minVisualScore: undefined } });
   if (maxScore !== undefined) chips.push({ id: `maxScore:${maxScore}`, kind: "maxScore", value: String(maxScore), remove: { maxScore: undefined } });
   if (maxVisualScore !== undefined) chips.push({ id: `maxVisualScore:${maxVisualScore}`, kind: "maxVisualScore", value: String(maxVisualScore), remove: { maxVisualScore: undefined } });
   for (const value of models) {
@@ -111,7 +115,9 @@ export function worksQuery(
   if (state.minDetectorLevel !== undefined) query.min_detector_level = state.minDetectorLevel;
   if (state.maxQuality !== undefined) query.max_quality = state.maxQuality;
   if (state.minQuality !== undefined) query.min_quality = state.minQuality;
-  if (state.maxScore !== undefined) query.max_score = state.maxScore;
+  if (state.minScore !== undefined) query.min_technical_score = state.minScore;
+  if (state.minVisualScore !== undefined) query.min_visual_score = state.minVisualScore;
+  if (state.maxScore !== undefined) query.max_technical_score = state.maxScore;
   if (state.maxVisualScore !== undefined) query.max_visual_score = state.maxVisualScore;
   if (state.rating === "any" && state.review === "kept") query.kept = true;
   if (state.rating === "any" && state.review === "pending") {

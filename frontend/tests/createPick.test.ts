@@ -9,7 +9,7 @@ import type { ModelInstall } from "../src/components/create/useModelInstall";
 import { CatalogueState, InstallTrouble } from "../src/components/models/FamilyBits";
 import { cardLacks, type Consent } from "../src/components/models/familiesLogic";
 import { useFamilies } from "../src/components/models/familiesStore";
-import type { ModelCard } from "../src/lib/art";
+import { art, type ModelCard, type Planned } from "../src/lib/art";
 import { useAllCommands, type Command } from "../src/lib/commands";
 import type { FamilyView, Overview, PartFile, Variant } from "../src/lib/families";
 import { ASSETS_CHANGED } from "../src/lib/mcpBridge";
@@ -162,8 +162,29 @@ describe("an incomplete set names the missing file on the Create side", () => {
     expect(host.querySelector(".fm-fit-line .md-status-text .tone-bad")).toBeNull();
     expect(host.textContent).not.toContain(tae.name);
     expect(host.textContent).not.toContain(projector.name);
-    expect(host.textContent).toContain("2 of 4 files on disk");
+    expect(host.textContent).not.toContain("files on disk");
+    expect(section.summary(model)).toEqual({ key: "create.parts.summaryDone", values: { count: 2 } });
     expect(cardLacks(model)).toBeNull();
+  });
+
+  it("shows only required progress for the effective card while the catalogue bundles extras", async () => {
+    const selected: ModelCard = { ...grey, model_parts: {
+      quant: q4.quant, missing: [
+        { slot: "vae", label: "VAE", role: "vae", requirement: "required", reason: "missing_file", download: null },
+        { slot: "tae", label: "TAE", role: "preview_decoder", requirement: "optional", reason: "missing_file", download: null },
+      ],
+    } };
+    const incomplete = { ...runnable, files: [q4File, vae, tae, projector], files_on_disk: 1, blocking: [{ slot: "vae", text: "VAE" }] };
+    useFamilies.setState({ overview: { ...overview, families: [incomplete] } });
+    await act(async () => { root.render(createElement(ModelFit, { model: selected, install })); });
+    expect(host.textContent).toContain(lacksText);
+    expect(host.textContent).toContain("1 of 2 files on disk");
+    expect(host.textContent).not.toContain("1 of 4");
+    await act(async () => { root.render(createElement(ModelFit, { model: { ...selected, unavailable: null, model_parts: {
+      quant: q4.quant, missing: selected.model_parts!.missing.slice(1),
+    } }, install })); });
+    expect(host.textContent).not.toContain("files on disk");
+    expect(host.querySelector(".tone-bad")).toBeNull();
   });
 
   it.each(["missing", "installed"] as const)("names only the unavailable engine library when optional parts are %s", async (presence) => {
@@ -200,6 +221,68 @@ describe("the Create side reads the sets again after the service comes back", ()
 
     act(() => { window.dispatchEvent(new CustomEvent(ASSETS_CHANGED, { detail: { changed: "families" } })); });
     expect(families).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the selected recipe and calibrated memory", () => {
+  const current: ModelCard = { ...model, engine: "sdcpp", model_parts: { quant: "Q4", missing: [] } };
+  const original = useCreate.getState();
+  afterEach(() => { useCreate.setState(original); });
+  const budget = 22854033408;
+  const required = 21692802550;
+  const planned: Planned = {
+    recipe: { model: current.id, width: 1680, height: 944 },
+    plan: { fit: "with_offload", vram_bytes: budget, ram_bytes: required, seconds: 16, strategy: "the whole model on the card" },
+    memory: { native_placement: false, card_budget_bytes: budget },
+    weights_layout: { card_bytes: budget, ram_bytes: 0, disk_bytes: 0 },
+    problems: [], time_source: "measured", time_stale: false,
+  };
+  async function show(reply: Planned) {
+    useCreate.setState({ models: [current], modelId: current.id, prompt: "A hill", plan: { state: "idle" } });
+    vi.spyOn(art, "plan").mockResolvedValueOnce(reply);
+    await useCreate.getState().askPlan();
+    await act(async () => { root.render(createElement(ModelFit, { model: current, install })); });
+  }
+
+  it("does not announce offload with a zero RAM placement and a complete model even when older servers set with_offload", async () => {
+    await show(planned);
+    expect(useCreate.getState().plan).toMatchObject({ state: "ok", fit: "fits", modelId: current.id });
+    expect(host.textContent).toContain("20.2 GiB");
+    expect(host.textContent).toContain("21.3 GiB");
+    expect(host.textContent).not.toContain(en.create.parts.planOffload);
+    expect(host.textContent).not.toContain("files on disk");
+    expect(host.querySelector(".tone-warn")).toBeNull();
+  });
+
+  it("reports a genuine spill when the same card has a smaller budget", async () => {
+    await show({ ...planned, memory: { card_budget_bytes: required - 1024 ** 3 },
+      weights_layout: { card_bytes: required - 1024 ** 3, ram_bytes: 1024 ** 3, disk_bytes: 0 } });
+    expect(useCreate.getState().plan).toMatchObject({ fit: "with_offload" });
+    expect(host.textContent).toContain(en.create.parts.planOffload);
+    expect(host.querySelector(".tone-warn")).not.toBeNull();
+  });
+
+  it("keeps a blocking refusal and the peak warning distinct from weight placement", async () => {
+    await show({ ...planned, peak_estimate_bytes: 23 * 1024 ** 3, problems: [
+      { code: "work_memory", memory: "card", when: "drawing", blocks: true, text: "Budget exceeded", needed_bytes: budget + 1, budget_bytes: budget, exits: [] },
+    ] });
+    expect(host.textContent).toContain("Budget exceeded");
+    expect(host.textContent).toContain("23.0 GiB");
+    expect(host.textContent).not.toContain(en.create.parts.planOffload);
+    expect(host.querySelector(".tone-bad")).not.toBeNull();
+  });
+
+  it("does not borrow another model's plan while the next estimate is pending", async () => {
+    useFamilies.setState({ overview: { ...overview, vram_bytes: 25757220864, families: [
+      { ...family, variants: [{ ...q4, need: { ...need, resident_bytes: 20240180726 } }] },
+    ] } });
+    useCreate.setState({ modelId: current.id, plan: {
+      state: "ok", modelId: "previous", fit: "with_offload", seconds: 3, otherStart: false, width: 1024, height: 1024, problems: [],
+    } });
+    await act(async () => { root.render(createElement(ModelFit, { model: current, install })); });
+    expect(host.textContent).toContain("18.9 GiB");
+    expect(host.textContent).toContain("24.0 GiB");
+    expect(host.textContent).not.toContain(en.create.parts.planOffload);
   });
 });
 

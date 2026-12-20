@@ -101,5 +101,7 @@ export function useFormCommands(
     { id: "create.form.undo", label: t("create.form.undo"), group, run: () => useKept.getState().takeBack(), disabled: !undo },
     { id: "create.switch.undo", label: t("create.switch.undo"), group, run: () => useSwitchNotice.getState().undo(), disabled: !switched },
   ];
-  useCommands("create-form", commands);
+  // Hidden local controls must not reappear as shortcuts for a paid cloud request.
+  const localOnly = /^create\.(?:size|aspect|budget|quality|sampler|scheduler|seed|loop)(?:\.|$)/;
+  useCommands("create-form", model?.place === "cloud" ? commands.filter(c => !localOnly.test(c.id)) : commands);
 }

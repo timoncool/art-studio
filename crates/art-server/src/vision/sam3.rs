@@ -10,7 +10,7 @@ use regex::Regex;
 
 use super::{edge::sha256, *};
 
-const IDENTITY: &str = "sam3-kitsumate-q4-1008";
+pub(super) const IDENTITY: &str = "sam3-kitsumate-q4-1008";
 const REVISION: &str = "sam3-kitsumate-q4-1008-v1";
 const VISION_ROLE: &str = "sam3-vision";
 const TEXT_ROLE: &str = "sam3-text";
@@ -70,6 +70,10 @@ const EMBEDDING_WINDOWS: [Range<usize>; 4] = [
 // CLIP pre-tokenizer pattern of the pinned tokenizer.json.
 const PRETOKENIZER: &str =
     r"<\|startoftext\|>|<\|endoftext\|>|'s|'t|'re|'ve|'m|'ll|'d|[\p{L}]+|[\p{N}]|[^\s\p{L}\p{N}]+";
+
+pub(super) fn tokenizer_installed(models_root: &Path) -> bool {
+    installed(&models_root.join("aux/vision").join(DIRECTORY).join(TOKENIZER_FILE), TOKENIZER_LEN)
+}
 
 pub(super) fn vetted(models_root: &Path) -> Option<VettedGraphs> {
     let directory = models_root.join("aux").join("vision").join(DIRECTORY);

@@ -186,6 +186,22 @@ impl Index {
         crate::platform::fs::write_atomic(&self.cache, &body)
     }
 
+    // Read-only: a /models call must never hash gigabytes or race a sweep writing its index.
+    pub(super) fn known_checkpoints(root: &Path) -> Vec<(PathBuf, Known)> {
+        let mut index = Self::new(root);
+        if !root.join("models/checkpoint").is_dir() || index.load().is_err() {
+            return Vec::new();
+        }
+        index.known.into_iter().filter_map(|(rel, known)| {
+            if !rel.starts_with("models/checkpoint/") || !rel.split('/').all(|part|
+                !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':'])) {
+                return None;
+            }
+            let path = root.join(rel);
+            (stamp(&path).ok()? == (known.bytes, known.modified)).then_some((path, known))
+        }).collect()
+    }
+
     /// Every model file under the kinds' folders that is known by its hash, and the files not taken yet (their
     /// paths under the root). A folder that cannot be read fails the sweep: nothing is forgotten on a guess.
     pub(crate) fn sweep(&mut self, root: &Path) -> Result<(Vec<Found>, Vec<String>), String> {

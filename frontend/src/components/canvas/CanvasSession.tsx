@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Download, FolderOpen, Loader2, PanelRight, Scan, Undo2, X } from "lucide-react";
+import { LayerOpacity } from "./LayerControls";
 import { named } from "../../lib/a11y";
 import { useCommands } from "../../lib/commands";
 import { isPaletteOpen, isRecording, pressed, useKeymap, withKey } from "../../lib/keyStore";
@@ -11,9 +12,11 @@ import { Tip } from "../Hint";
 import { useCreate, type TaskView } from "../create/createStore";
 import { currentProjectId } from "../projects/current";
 import CanvasLayers from "./CanvasLayers";
+import BrushCursor from "./BrushCursor";
 import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
 import FabricSurface, { type FabricSurfaceHost } from "./fabric/FabricSurface";
 import { canvasError } from "./canvasApi";
+import { recoverCutout } from "./cutout/recoverCutout";
 import { compositeOps, drawing, encodePng, isAttachedFilter } from "./canvasPixels";
 import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
 import { useCanvasHost } from "./canvasSessionHost";
@@ -49,6 +52,7 @@ function CanvasProblem({ problem }: { problem: Problem }) {
   const { t } = useTranslation();
   switch (problem.code) {
     case "canvas_service_unavailable": return t("canvas.unavailable");
+    case "canvas_cutout_recovery": return t("canvas.cutout.recoveryFailed");
     case "canvas_eraser_layer": return t("canvas.eraserLayer");
     case "canvas_mask_loading": return t("canvas.working");
     case "canvas_mask_decode": return t("canvas.tool.selectionFailed");
@@ -182,6 +186,7 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
   const { t, i18n } = useTranslation();
   const { overrides } = useKeymap();
   const [slots, setSlots] = useState<Partial<Slots>>({});
+  const [regionRail, setRegionRail] = useState<HTMLDivElement | null>(null);
   const [panel, setPanel] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [addonView, setAddonView] = useState({ generation: tab.generation, doc: tab.doc });
@@ -268,6 +273,11 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
     } satisfies SamplingHost & Omit<CanvasHost, "doc" | "viewport" | "selection" | "tool" | "settings" | "activeLayerId" | "temporaryPan" | "tools"
       | "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "readCompositeStamp" | "captureComposite" | "acceptComposite">;
   }, [key, incarnation, surface]);
+  const attached = useRef(false);
+  useLayoutEffect(() => {
+    attached.current = true;
+    return () => { attached.current = false; };
+  }, []);
   const fabricHost = useMemo<FabricSurfaceHost>(() => {
     const live = () => {
       const state = useCanvas.getState();
@@ -284,18 +294,30 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
       },
       addCutout: async (cut) => {
         if (!await live().flush(key)) throw canvasError("canvas_unsaved");
-        const id = live().addCutout(key, cut);
+        const current = () => {
+          if (!attached.current) throw canvasError("canvas_stale_action");
+          return live().tabs[key];
+        };
+        const prepared = await recoverCutout(cut, current, t("canvas.cutout.recovered"));
+        if (current().notice?.code === "canvas_cutout_recovery") live().clearNotice(key);
+        const id = live().addCutout(key, prepared);
         if (!await live().flush(key)) throw canvasError("canvas_unsaved");
         return id;
       },
-      addLayer: async (draft, placement) => {
+      addLayer: async (draft, placement, validate) => {
         if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+        validate?.();
         const result = live().addLayer(key, draft, placement);
         if (!await live().flush(key)) throw canvasError("canvas_unsaved");
         return result.id;
       },
-      patchLayer: async (id, patch) => {
+      patchLayer: async (id, patch, expectedGeneration) => {
         if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+        // A transform can finish encoding after another edit to the same layer.
+        const tab = live().tabs[key];
+        if (!attached.current || tab.generation !== expectedGeneration || tab.painting || tab.previews.size) {
+          throw canvasError("canvas_stale_action");
+        }
         live().patchLayer(key, id, patch);
         if (!await live().flush(key)) throw canvasError("canvas_unsaved");
       },
@@ -303,7 +325,7 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
       setTool: methods.setTool,
       setBrush: methods.setBrush,
     };
-  }, [key, incarnation, methods, busy]);
+  }, [key, incarnation, methods, busy, t]);
 
   const { rail, options, viewport, properties, results, finishing } = slots;
   const active = tab.layers.find((layer) => layer.id === tab.activeLayerId);
@@ -334,16 +356,18 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
     ? { rail, options, viewport, properties, results, finishing, inspector } : null;
   const layerFields = active && (
     <div className="cv-property-fields" key={active.id}>
-      <label>{t("canvas.name")}
+      {!anchors && <label>{t("canvas.name")}
         <input key={active.id} className="cr-input" defaultValue={activeLabel} disabled={active.locked || active.inheritedLock || editingLocked}
           onBlur={(event) => {
             const name = event.currentTarget.value.trim();
             if (name && name !== activeLabel) patch(active.id, { name });
             else event.currentTarget.value = activeLabel;
           }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-      </label>
+      </label>}
       {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
-        <label>{t("canvas.opacity")}
+        {anchors ? <LayerOpacity key={active.opacity} value={Math.round(active.opacity * 100)}
+          disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked}
+          commit={percent => patch(active.id, { opacity: percent / 100 })} /> : <label>{t("canvas.opacity")}
           <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
             disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked} onBlur={(event) => {
               const field = event.currentTarget;
@@ -351,8 +375,8 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
               if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
               else field.value = String(Math.round(active.opacity * 100));
             }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-        </label>
-        <label>{t("canvas.blend")}
+        </label>}
+        <label className="cv-blend" title={t("canvas.blend")}><span className={anchors ? "sr-only" : undefined}>{t("canvas.blend")}</span>
           <select className="cr-input" value={active.node.op}
             disabled={active.locked || active.inheritedLock || !!active.compositeParentId || active.meta.compositeResult === true || editingLocked}
             onChange={(event) => patch(active.id, { op: event.target.value })}>
@@ -392,12 +416,14 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
           if (event.target === event.currentTarget || event.target instanceof HTMLCanvasElement) event.currentTarget.focus({ preventScroll: true });
         }}>
         {viewport && (anchors || inspector) && (anchors
-          ? <FabricSurface tab={tab} viewport={viewport} inspector={inspector} slots={{ rail, options }} onZoom={setZoom} ref={surface} host={fabricHost} />
+          ? <FabricSurface tab={tab} viewport={viewport} inspector={inspector} slots={{ rail, options, regionRail: setRegionRail }} onZoom={setZoom} ref={surface} host={fabricHost} />
           : <CanvasSurface tab={tab} viewport={viewport} inspector={inspector} onZoom={setZoom} ref={surface} />)}
+        {viewport && !tab.temporaryPan && (tab.tool === "brush" || tab.tool === "eraser" || tab.tool === "heal" || tab.tool === "maskBrush") &&
+          <BrushCursor key={tab.incarnation} viewport={viewport} diameter={tab.settings.size * zoom} />}
       </div>
     ),
     results: <div className={anchors ? "cv-results cv-results-docked" : "cv-results"} data-key-area="canvas" ref={slotRef} data-canvas-slot="results" />,
-    layers: <CanvasLayers tab={tab} properties={slotRef} />,
+    layers: <CanvasLayers tab={tab} properties={slotRef} historyHost={anchors?.history} historyActions={anchors?.historyActions} />,
   };
   // The docked stage gives the quick-edit core to FabricSurface; the other addons (region, adjust, detail) stay.
   const stageReplaced = (path: string) =>
@@ -405,7 +431,9 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
   const host = complete && addons
     .filter(([path]) => !anchors || !stageReplaced(path))
     .map(([path, Component]) => (
-      <Addon key={path} Component={Component} tab={tab} slots={complete} setBusy={busy.get(path)!} base={{
+      <Addon key={path} Component={Component} tab={tab}
+        slots={anchors && regionRail && path.endsWith("RegionTools.tsx") ? { ...complete, rail: regionRail } : complete}
+        setBusy={busy.get(path)!} base={{
         ...methods, doc: addonView.doc, viewport: complete.viewport, selection: tab.selection,
         tool: tab.tool, settings: tab.settings, activeLayerId: tab.activeLayerId, temporaryPan: tab.temporaryPan, tools,
       }} />

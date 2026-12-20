@@ -146,7 +146,7 @@ async function withRegion(
     button!.click();
   });
   const run = async () => act(async () => {
-    const button = slots.viewport.querySelector<HTMLButtonElement>(".region-primary")!;
+    const button = document.querySelector<HTMLButtonElement>(".region-primary")!;
     expect(button.disabled).toBe(false);
     button.click();
   });

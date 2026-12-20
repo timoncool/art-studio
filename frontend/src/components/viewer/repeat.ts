@@ -2,6 +2,10 @@ import type { ParseKeys } from "i18next";
 import type { Work } from "../../lib/art";
 import type { RecallPart } from "../create/createLogic";
 import { useCreate } from "../create/createStore";
+import { useFeed } from "../create/feedStore";
+import { recordedRecipe } from "../create/form/settings";
+import { useGrid } from "../create/sections/grid/store";
+import { loadRuns } from "../../lib/runJournal";
 import { repeatExactly } from "../create/launchActions";
 import type { ViewerSteps } from "./Lightbox";
 
@@ -15,7 +19,7 @@ const record = (value: unknown): Record<string, unknown> | null =>
 const normalizeName = (name: string): string => name.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
 
 /** Puts the settings of a work, or one part of them, into the Create form; the key of the reason when it cannot. Reads the model list first when Create has not loaded it, because the model is part of the settings. */
-export async function repeatSettings(work: Work, part: RecallPart): Promise<ParseKeys | null> {
+export async function repeatSettings(work: Work, part: RecallPart, restoreIfCurrent?: () => boolean): Promise<ParseKeys | null> {
   let recalled = work;
   if (part === "all" || part === "noSeed") {
     const form = useCreate.getState();
@@ -40,6 +44,40 @@ export async function repeatSettings(work: Work, part: RecallPart): Promise<Pars
       if (matches.length > 1) return "viewer.steps.modelAmbiguous" as ParseKeys;
       recalled = { ...work, recipe: { ...work.recipe, model: matches[0].id } };
     }
+  }
+  if (restoreIfCurrent && part === "all") {
+    const saved = recordedRecipe(recalled);
+    const card = useCreate.getState().models.find(item => item.id === saved.model);
+    if (!card || card.unavailable) return "viewer.steps.modelMissing";
+    const seed = recalled.origin.seed;
+    if (!Number.isSafeInteger(seed) || seed < 0 || saved.operation === "upscale" || "kind" in saved) {
+      return "viewer.steps.cannotRepeat";
+    }
+    // The local catalogue resolves one quant per model. Never change global
+    // memory policy or silently pick a sibling checkpoint by family alone.
+    const current = card.place === "local" ? card.model_parts?.quant.trim() : undefined;
+    const reported = recalled.origin.settings?.quant;
+    let prior = typeof reported === "string" ? reported.trim() : "";
+    if (current && !prior) {
+      try {
+        const journal = await loadRuns(100, recalled.origin.model, true);
+        prior = journal.runs.find(run => run.work === recalled.id)?.quant?.trim() ?? "";
+      } catch { /* Older works need not have a run journal. */ }
+    }
+    if (!restoreIfCurrent()) return "viewer.steps.cannotRepeat";
+    const form = useCreate.getState();
+    if (form.models.find(model => model.id === saved.model) !== card) return "viewer.steps.modelsFailed";
+    useGrid.getState().setOn(false);
+    form.recallGallery({
+      ...saved, operation: "create", prompt: saved.prompt ?? recalled.prompt,
+      negative: saved.negative_template ?? saved.negative ?? "", seed,
+      seed_mode: saved.seed_mode === "up" ? "up" : "locked",
+      width: saved.width ?? recalled.width, height: saved.height ?? recalled.height,
+    });
+    useCreate.setState({ loop: false, loopbackCount: 1, submitError: null, submitRefusal: {}, submitRefusalModel: null });
+    useFeed.setState({ notice: current && prior && current.toLowerCase() !== prior.toLowerCase()
+      ? { words: { key: "viewer.steps.quantChanged", values: { prior, current } }, detail: null } : null });
+    return null;
   }
   return useCreate.getState().recallWork(recalled, part) ? null : "viewer.steps.cannotRepeat";
 }

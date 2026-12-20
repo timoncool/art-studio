@@ -64,7 +64,9 @@ export default function LibrarySavedViews({ state, onApply, canSave = true }: {
       event.stopPropagation();
       close();
     }}>
-      <summary><Bookmark size={14} aria-hidden="true" />{t("library.savedViews.label")}<ChevronDown size={14} aria-hidden="true" /></summary>
+      <summary title={t("library.savedViews.label")}>
+        <Bookmark size={16} aria-hidden="true" /><span>{t("library.savedViews.label")}</span><ChevronDown size={14} aria-hidden="true" />
+      </summary>
       <div className="lb-popover-panel grid min-w-0 gap-2">
         <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
           event.preventDefault();

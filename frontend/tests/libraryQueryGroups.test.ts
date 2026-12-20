@@ -70,7 +70,7 @@ async function mount(initial: Selection = NO_SELECTION) {
 
 const tiles = () => [...host.querySelectorAll<HTMLButtonElement>(".lb-tile[data-work-id]")];
 const renderedIds = () => tiles().map(({ dataset }) => dataset.workId);
-const button = (label: string) => [...host.querySelectorAll("button")].find((one) => one.textContent === label)!;
+const button = (label: string) => [...host.querySelectorAll("button")].find((one) => (one.getAttribute("aria-label") ?? one.textContent) === label)!;
 const groupToggle = () => button("Stack identical prompts");
 const expand = () => host.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
 const click = (element: HTMLButtonElement) => act(async () => element.click());
@@ -93,7 +93,7 @@ describe("Works exact-prompt stacks", () => {
     await click(groupToggle());
     expect(groupToggle().getAttribute("aria-pressed")).toBe("true");
     expect(renderedIds()).toEqual(visibleIds(loaded).filter((id) => !["first", "second", "third"].includes(id)));
-    expect(expand().textContent).toBe("Expand stack (3 works)");
+    expect(expand().getAttribute("aria-label")).toBe("Show stack (3)");
     expect(expand().querySelector("img")?.src).toBe(art.thumbUrl(first.id, 384));
     expect(expand().closest('[role="group"]')?.getAttribute("aria-label")).toBe(first.prompt);
 
@@ -105,6 +105,15 @@ describe("Works exact-prompt stacks", () => {
     expect(renderedIds()).toEqual(visibleIds(loaded));
     expect(document.activeElement).toBe(tiles()[1]);
     expect(tiles()[1].getAttribute("aria-label")).toBe(first.prompt);
+    const members = [...host.querySelectorAll<HTMLElement>("[data-stack]")];
+    expect(members.map(el => el.dataset.stackPosition)).toEqual(["first", "middle", "last"]);
+    expect(new Set(members.map(el => el.dataset.stack)).size).toBe(1);
+    expect(members.map(el => el.querySelector(".lb-stack-index span")?.textContent)).toEqual(["1 / 3", "2 / 3", "3 / 3"]);
+    await click(button("Collapse stack (3)"));
+    expect(document.activeElement).toBe(expand());
+    expect(host.querySelector("[data-stack]")).toBeNull();
+    expect(expand().getAttribute("aria-label")).toBe("Show stack (3)");
+    await click(expand());
     await click(button("Disband stack"));
     expect(renderedIds()).toEqual(visibleIds(loaded));
     expect(button("Disband stack")).toBeUndefined();
@@ -125,7 +134,7 @@ describe("Works exact-prompt stacks", () => {
     expect(document.activeElement).toBe(selectedTile);
     expect(onSelection).not.toHaveBeenCalled();
     expect(await key(selectedTile, "Escape")).toBe(true);
-    expect(expand().textContent).toBe("Expand stack (2 works)");
+    expect(expand().getAttribute("aria-label")).toBe("Show stack (2)");
     expect(renderedIds()).not.toContain(third.id);
 
     await act(async () => expand().focus());
@@ -152,12 +161,12 @@ describe("Works exact-prompt stacks", () => {
     await render([other, third]);
     expect(document.activeElement).toBe(tiles()[1]);
     await render(loaded);
-    expect(expand().textContent).toBe("Expand stack (3 works)");
+    expect(expand().getAttribute("aria-label")).toBe("Show stack (3)");
     await click(expand());
     await click(groupToggle());
     expect(renderedIds()).toEqual(visibleIds(loaded));
     await click(groupToggle());
-    expect(expand().textContent).toBe("Expand stack (3 works)");
+    expect(expand().getAttribute("aria-label")).toBe("Show stack (3)");
     expect(onSelection).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });

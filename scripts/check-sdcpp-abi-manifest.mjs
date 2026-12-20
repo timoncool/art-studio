@@ -43,7 +43,8 @@ sd_version: unsafe extern "C" fn() -> *const c_char`;
 export const conditional = 'ggml_backend_load_all_from_path';
 export const progressV2 = 'sd_ctx_set_progress_callback';
 export const progressV1 = Object.freeze(['sd_set_generation_progress_callback', 'sd_set_preview_callback']);
-const allowedDirectLookups = new Set([conditional, progressV2, ...progressV1, 'sd_set_log_callback']);
+const upscaleProgress = 'sd_upscaler_set_progress_callback';
+const allowedDirectLookups = new Set([conditional, progressV2, ...progressV1, upscaleProgress, 'sd_set_log_callback']);
 const libraryPath = new URL('../crates/art-engine-sdcpp/src/library.rs', import.meta.url);
 const declaration = /^([a-z]\w*)\s*:\s*(.+?)(?:,)?$/;
 
@@ -91,6 +92,14 @@ export function checkSdcppAbi(source) {
     if (!/type\s+SetLogV3\s*=\s*unsafe\s+extern\s+"C"\s+fn\(LogCb,\s*\*mut c_void,\s*bool\)/.test(source)
         || !source.includes('get::<SetLogV3>(b"sd_set_log_callback\\0")')) {
         errors.push('Missing three-argument sdcpp-c-3 log registration');
+    }
+    const upscaler = source.match(/fn\s+upscale_progress\b[\s\S]*?^    \}/m)?.[0];
+    const signature = source.match(/type\s+UpscaleProgressFn\s*=\s*([^;]+);/)?.[1];
+    const expectedSignature = 'unsafe extern "C" fn(*mut Upscaler, Option<ProgressCbV2>, *mut c_void, *const ProgressOptions) -> c_int';
+    if (lookups.filter(([, name]) => name === upscaleProgress).length !== 1
+        || !upscaler?.includes('get::<UpscaleProgressFn>(b"' + upscaleProgress + '\\0")')
+        || signature?.replace(/\s/g, '') !== expectedSignature.replace(/\s/g, '')) {
+        errors.push('Expected one typed, upscale-only lookup: ' + upscaleProgress);
     }
     const conditionalCount = lookups.filter(([, name]) => name === conditional).length;
     if (!conditionalCount) errors.push('Missing conditional export: ' + conditional);

@@ -1,3 +1,4 @@
+import { transferLink } from "../imageTransfer";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronLeft, ChevronRight, Clock, Image as ImageIcon, MoreHorizontal, Play, RotateCcw, Square, TriangleAlert, X } from "lucide-react";
@@ -131,7 +132,7 @@ function Actions({ view, page }: { view: GridView; page: number }) {
         {moreOpen && (
           <div className="cr-menu gs-menu end" role="menu">
             {made > 0 ? (
-              <a role="menuitem" href={art.gridPictureUrl(view.id, page, made)} download={`grid-${view.id}-${page + 1}.png`} onClick={() => setMoreOpen(false)}>{t("grid.view.download")}</a>
+              <a role="menuitem" href={art.gridPictureUrl(view.id, page, made)} download={`grid-${view.id}-${page + 1}.png`} onClick={event => { transferLink(event); setMoreOpen(false); }}>{t("grid.view.download")}</a>
             ) : (
               <span role="menuitem" aria-disabled="true">{t("grid.view.download")}</span>
             )}

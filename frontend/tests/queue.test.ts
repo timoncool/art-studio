@@ -348,6 +348,94 @@ describe("the orders of the window", () => {
     }
   });
 
+  it("opens a lazy queue stack, copies the selected work and opens its exact picture without submitting", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const work = vi.spyOn(art, "work").mockImplementation(async id => ({
+      id, created_at: 1, file: id + ".png", operation: "create", favorite: false, disliked: false,
+      prompt: "actual " + id, width: 1440, height: 1088, recipe: recipe({ prompt: "actual " + id }),
+      origin: { model: "m1", family: "m1", engine: "sdcpp", engine_version: "1", place: "local", seed: id === "resultB" ? 42 : 0, settings: { steps: 12, quant: "Q8_0" } },
+      timings: { load_ms: 2, steps_ms: 3000, decode_ms: 50 },
+    }));
+    const originalOpen = useQueue.getState().open;
+    const open = vi.fn<typeof originalOpen>().mockResolvedValue(undefined);
+    useQueue.setState({ open });
+    await given([task("stack", "done", [unit(0, "done", { work: "resultA", works: ["resultA", "resultB"], seeds: [0, 42] })])]);
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(QueueView)));
+      const thumb = host.querySelector<HTMLButtonElement>(".qu-thumb")!;
+      expect(host.querySelector(".qu-row > .qu-ico")).toBeNull();
+      expect(host.querySelector(".qu-row.done .qu-line > .qu-ico")).not.toBeNull();
+      expect(thumb.textContent).toBe("2");
+      expect(thumb.querySelector("img")?.getAttribute("src")).toBe(art.thumbUrl("resultA", 192));
+      expect(thumb.querySelector("img")?.getAttribute("loading")).toBe("lazy");
+      expect(work).not.toHaveBeenCalled();
+      act(() => thumb.focus());
+      expect(document.querySelector(".qu-peek")?.getAttribute("src")).toBe(art.thumbUrl("resultA", 384));
+      act(() => thumb.blur());
+      expect(document.querySelector(".qu-peek")).toBeNull();
+      await act(async () => host.querySelector<HTMLElement>(".qu-title")!.click());
+      const details = host.querySelector<HTMLButtonElement>(".qu-acts [aria-expanded]")!;
+      expect(details.getAttribute("aria-expanded")).toBe("true");
+      expect(host.querySelector(".qu-extra")?.textContent).toContain("actual resultA");
+      const buttons = () => [...host.querySelectorAll<HTMLButtonElement>(".qu-copy button")];
+      await act(async () => buttons()[1].click());
+      expect(writeText).toHaveBeenCalledWith("0");
+      await act(async () => host.querySelectorAll<HTMLButtonElement>(".qu-pictures [aria-pressed]")[1].click());
+      expect(host.querySelector(".qu-extra")?.textContent).toContain("1440 × 1088");
+      expect(host.querySelector(".qu-extra")?.textContent).toContain("Q8_0");
+      for (const button of buttons()) await act(async () => button.click());
+      expect(writeText).toHaveBeenCalledWith("actual resultB");
+      expect(writeText).toHaveBeenCalledWith("42");
+      expect(JSON.parse(writeText.mock.calls.at(-1)![0])).toMatchObject({ seed: 42, settings: { steps: 12 } });
+      await act(async () => host.querySelectorAll<HTMLButtonElement>(".qu-pictures .qu-thumb")[1].click());
+      expect(open).toHaveBeenCalledWith("stack", "resultB");
+      expect(calls).toEqual([]);
+      expect(details.getAttribute("aria-expanded")).toBe("true");
+      act(() => details.click());
+      expect(host.querySelector(".qu-extra")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      useQueue.setState({ open: originalOpen });
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("never reveals a protected thumbnail on focus or after a deleted result fails", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { ResultThumb } = await import("../src/components/queue/QueueResults");
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.spyOn(art, "work").mockResolvedValue({ id: "private", detector: { nsfw: { medium: 0.5, explicit: 0.2 } } } as Awaited<ReturnType<typeof art.work>>);
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(ResultThumb, { task: "private", picture: { id: "private", index: 1 }, blur: true })));
+      const thumb = host.querySelector("button")!;
+      const image = host.querySelector("img")!;
+      expect(thumb.getAttribute("data-blurred")).toBe("true");
+      await act(async () => { image.dispatchEvent(new Event("load")); });
+      act(() => thumb.focus());
+      expect(thumb.getAttribute("data-blurred")).toBe("true");
+      expect(document.querySelector(".qu-peek")).toBeNull();
+      act(() => { image.dispatchEvent(new Event("error")); });
+      expect(thumb.disabled).toBe(true);
+      expect(host.querySelector("img")).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
   it("sends an arrow or a drop as a number of pictures", async () => {
     await given([waiting("a", [0, 1]), waiting("b", [2]), waiting("c", [3])]);
     await useQueue.getState().move("c", 1);
@@ -882,7 +970,16 @@ describe("the orders of the window", () => {
       });
       const row = (id: string) => host.querySelector(`[data-row="${id}"]`)!;
       const button = (id: string, label: string) => [...row(id).querySelectorAll("button")].find((control) => control.textContent === label)!;
-      const opener = (id: string) => button(id, row(id).getAttribute("data-state") === "failed" ? "Open in editor" : "Duplicate with changes");
+      const more = (id: string) => row(id).querySelector<HTMLButtonElement>('.qu-acts [aria-haspopup="menu"]')!;
+      const opener = (id: string) => {
+        if (row(id).getAttribute("data-state") === "failed") return button(id, "Open in editor");
+        act(() => more(id).click());
+        return button(id, "Duplicate with changes");
+      };
+      const open = (id: string, keyboard = false) => {
+        const target = opener(id);
+        act(() => keyboard ? activateWithEnter(target) : target.click());
+      };
       const form = () => host.querySelector("form")!;
       const field = (key?: typeof boundaries[number]) => key
         ? form().querySelectorAll("input")[boundaries.indexOf(key)] : form().querySelector("textarea")!;
@@ -891,6 +988,12 @@ describe("the orders of the window", () => {
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      const cancel = () => {
+        const controls = [...form().querySelectorAll("button")].filter(button => button.textContent === "Cancel");
+        expect(controls).toHaveLength(1);
+        act(() => controls[0].click());
+        expect(form()).toBeNull();
+      };
       const confirm = () => form().querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
       const show = async (next: QueueTask[]) => {
         read.mockResolvedValue(answer(next));
@@ -901,6 +1004,7 @@ describe("the orders of the window", () => {
           read.mockResolvedValue(answer(remaining));
           return { jobs: 1, tasks: 1 };
         });
+        act(() => host.querySelector<HTMLButtonElement>(".qu-head .qu-menu > button")!.click());
         const control = [...host.querySelectorAll<HTMLButtonElement>(".qu-head button")].find((button) => button.textContent === "Clear finished")!;
         await act(async () => control.click());
         expect(clear).toHaveBeenCalledOnce();
@@ -912,13 +1016,14 @@ describe("the orders of the window", () => {
         useQueue.setState({ panelOpen: false, editingDuplicate: null, duplicateDrafts: new Map() });
         useStore.setState({ section: "queue" });
       };
-      return { host, act, fetch, lookup, row, button, opener, form, field, edit, confirm, show, clearFinished, dispose };
+      return { host, act, fetch, lookup, row, button, more, open, form, field, edit, confirm, cancel, show, clearFinished, dispose };
     }
 
     it.each([["Clear history", "clearAll"], ["Clear errors", "clearErrors"]] as const)(
       "asks before %s can erase resumable work", async (label, kind) => {
         const ui = await mount([task("paused", "interrupted", [unit(0, "interrupted")])]);
         try {
+          ui.act(() => ui.host.querySelector<HTMLButtonElement>(".qu-head .qu-menu > button")!.click());
           const action = [...ui.host.querySelectorAll<HTMLButtonElement>(".qu-head button")].find(b => b.textContent === label)!;
           await ui.act(async () => action.click());
           expect(useQueue.getState().confirm).toEqual({ kind });
@@ -944,7 +1049,7 @@ describe("the orders of the window", () => {
       const ui = await mount([original]);
       try {
         ui.fetch.mockResolvedValue(reply({ id: "copy" }));
-        ui.act(() => ui.opener(original.id).click());
+        ui.open(original.id);
         expect(ui.fetch).not.toHaveBeenCalled();
         expect(recall).not.toHaveBeenCalled();
         expect(ui.form().querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
@@ -970,8 +1075,9 @@ describe("the orders of the window", () => {
       const zone = task("zone", "done", [unit(0, "done")], { recipe: savedZones({ expansion: 248, blend: 7, softness: 0 }) });
       const ui = await mount([zone], compact);
       try {
-        const button = ui.opener(zone.id);
-        ui.act(() => activateWithEnter(button));
+        const button = ui.more(zone.id);
+        expect(ui.row(zone.id).textContent).not.toContain("Duplicate with changes");
+        ui.open(zone.id, true);
         expect(document.activeElement).toBe(ui.field("expansion"));
         ui.edit("257", "blend");
         expect(ui.form().checkValidity()).toBe(false);
@@ -990,10 +1096,10 @@ describe("the orders of the window", () => {
         expect(ui.form()).toBeNull();
         expect(document.activeElement).toBe(button);
         expect(useQueue.getState().panelOpen).toBe(compact);
-        ui.act(() => button.click());
+        ui.open(zone.id);
         expect(ui.field("blend").value).toBe("7");
         ui.edit("8", "blend");
-        ui.act(() => ui.form().querySelector<HTMLButtonElement>('button[type="button"]')!.click());
+        ui.cancel();
         expect(ui.form()).toBeNull();
         expect(document.activeElement).toBe(button);
         expect(ui.fetch).not.toHaveBeenCalled();
@@ -1009,10 +1115,10 @@ describe("the orders of the window", () => {
       try {
         const response = deferred<Response>();
         ui.fetch.mockReturnValueOnce(response.promise);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("replace the lake");
         ui.act(() => ui.confirm());
-        ui.act(() => ui.opener(edit.id).click());
+        ui.open(edit.id);
         ui.edit("other draft");
         await ui.act(async () => useQueue.getState().pause());
         await ui.act(async () => response.resolve(reply({
@@ -1022,7 +1128,7 @@ describe("the orders of the window", () => {
         expect(ui.form().querySelector('[role="alert"]')).toBeNull();
         expect(ui.row(fill.id).querySelector('[role="status"]')?.textContent).toContain("The work deleted-mask is not in the library. [work_not_found]");
         await ui.show([fill, edit]);
-        ui.act(() => activateWithEnter(ui.opener(fill.id)));
+        ui.open(fill.id, true);
         expect(document.activeElement).toBe(ui.field());
         expect(ui.field().value).toBe("replace the lake");
         expect(ui.form().querySelector('[role="alert"]')?.textContent).toContain("[work_not_found]");
@@ -1040,7 +1146,7 @@ describe("the orders of the window", () => {
       const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
       const ui = await mount([fill]);
       try {
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("not sent");
 
         await ui.clearFinished([]);
@@ -1061,11 +1167,11 @@ describe("the orders of the window", () => {
       const ui = await mount([fill]);
       try {
         ui.fetch.mockResolvedValueOnce(reply({ id: copy.id }));
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the copy's prompt");
         await ui.act(async () => ui.confirm());
         await ui.show([fill, copy]);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         expect(ui.field().value).toBe("the copy's prompt");
         expect(ui.field().readOnly).toBe(true);
 
@@ -1090,12 +1196,12 @@ describe("the orders of the window", () => {
         const exact = deferred<QueueTask | null>();
         ui.lookup.mockReturnValueOnce(exact.promise);
         ui.fetch.mockResolvedValueOnce(reply({ id: copy.id }));
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the copy's prompt");
         await ui.act(async () => ui.confirm());
         await ui.show([fill]);
 
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         expect(ui.field().value).toBe("the copy's prompt");
         expect(ui.field().readOnly).toBe(true);
         await ui.show([runningFill, copy, finished]);
@@ -1124,7 +1230,7 @@ describe("the orders of the window", () => {
         const exact = deferred<QueueTask | null>();
         ui.lookup.mockReturnValueOnce(exact.promise);
         ui.fetch.mockReturnValueOnce(response.promise);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the copy's prompt");
         ui.act(() => ui.confirm());
 
@@ -1163,7 +1269,7 @@ describe("the orders of the window", () => {
       try {
         const response = deferred<Response>();
         ui.fetch.mockReturnValueOnce(response.promise);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the copy's prompt");
         ui.act(() => ui.confirm());
         await ui.show([fill, copy]);
@@ -1196,7 +1302,7 @@ describe("the orders of the window", () => {
         const posted = deferred<Response>();
         const exact = deferred<Response>();
         ui.fetch.mockReturnValueOnce(posted.promise).mockReturnValueOnce(exact.promise);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the unseen copy");
         ui.act(() => ui.confirm());
         await ui.show([fill, other]);
@@ -1210,10 +1316,10 @@ describe("the orders of the window", () => {
         if (removeSource) await ui.show([other]);
         expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(!removeSource);
 
-        ui.act(() => ui.opener(other.id).click());
+        ui.open(other.id);
         ui.edit("discard this draft");
-        ui.act(() => ui.form().querySelector<HTMLButtonElement>('button[type="button"]')!.click());
-        ui.act(() => ui.opener(other.id).click());
+        ui.cancel();
+        ui.open(other.id);
         ui.edit("keep this newer draft");
         await ui.act(async () => exact.resolve(reply({ error: "not_found", detail: "The copy was cleared." }, 404)));
         expect(ui.row(fill.id) !== null).toBe(!removeSource);
@@ -1241,12 +1347,12 @@ describe("the orders of the window", () => {
         const read = vi.mocked(art.queueTasks).mockClear().mockReturnValueOnce(preissued.promise);
         ui.lookup.mockReturnValueOnce(exact.promise);
         ui.fetch.mockResolvedValueOnce(reply({ id: copy.id }));
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the directly observed copy");
         await ui.act(async () => ui.confirm());
         expect(ui.lookup).toHaveBeenCalledExactlyOnceWith(copy.id);
         expect(read).toHaveBeenCalledOnce();
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
 
         if (!overlap) await ui.act(async () => preissued.resolve(answer([fill])));
         await ui.act(async () => exact.resolve(copy));
@@ -1282,10 +1388,10 @@ describe("the orders of the window", () => {
         ui.lookup.mockRestore();
         const exact = deferred<Response>();
         ui.fetch.mockResolvedValueOnce(reply({ id: "copy" })).mockReturnValueOnce(exact.promise);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("keep these edits");
         await ui.act(async () => ui.confirm());
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         for (let snapshot = 0; snapshot < 16; snapshot++) await ui.show([fill]);
         expect(ui.fetch).toHaveBeenCalledTimes(2);
 
@@ -1324,18 +1430,18 @@ describe("the orders of the window", () => {
         const fresh = deferred<QueueTask | null>();
         ui.lookup.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
         ui.fetch.mockResolvedValueOnce(reply({ id: failed.id })).mockResolvedValueOnce(reply({ id: "new-copy" }));
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("first attempt");
         await ui.act(async () => ui.confirm());
         await ui.show([fill, failed]);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         expect(ui.field().readOnly).toBe(false);
-        ui.act(() => ui.form().querySelector<HTMLButtonElement>('button[type="button"]')!.click());
+        ui.cancel();
 
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("replacement attempt");
         await ui.act(async () => ui.confirm());
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         await ui.act(async () => old.resolve(oldOutcome === "queued" ? waiting(failed.id, [0]) : null));
         expect(useQueue.getState().duplicateDrafts.get(fill.id)?.operation).toMatchObject({ copyId: "new-copy", phase: "unknown" });
         expect(ui.field().value).toBe("replacement attempt");
@@ -1361,11 +1467,11 @@ describe("the orders of the window", () => {
         const old = deferred<Response>();
         const fresh = deferred<Response>();
         ui.fetch.mockResolvedValueOnce(reply({ id: queued.id })).mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("keep these edits");
         await ui.act(async () => ui.confirm());
         await ui.show([fill, failed]);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         expect(ui.field().readOnly).toBe(false);
 
         const retryResponse = deferred<QueueTask>();
@@ -1410,7 +1516,7 @@ describe("the orders of the window", () => {
       try {
         const duplicateResponse = deferred<Response>();
         ui.fetch.mockReturnValueOnce(duplicateResponse.promise);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the copy's prompt");
         ui.act(() => ui.confirm());
         await ui.show([fill, failed]);
@@ -1424,7 +1530,7 @@ describe("the orders of the window", () => {
         read.mockRejectedValue(new Error("Queue unavailable"));
         if (bindWhilePending) {
           await ui.act(async () => duplicateResponse.resolve(reply({ id: queued.id })));
-          ui.act(() => ui.opener(fill.id).click());
+          ui.open(fill.id);
           expect(ui.field().readOnly).toBe(true);
         }
 
@@ -1432,7 +1538,7 @@ describe("the orders of the window", () => {
         expect(useQueue.getState().problem?.kind).toBe("unreachable");
         if (!bindWhilePending) {
           await ui.act(async () => duplicateResponse.resolve(reply({ id: queued.id })));
-          ui.act(() => ui.opener(fill.id).click());
+          ui.open(fill.id);
         }
         const alert = () => ui.form().querySelector('[role="alert"]')?.textContent;
         expect(useQueue.getState().tasks).toEqual([fill, failed]);
@@ -1470,11 +1576,11 @@ describe("the orders of the window", () => {
       const ui = await mount([fill]);
       try {
         ui.fetch.mockResolvedValueOnce(reply({ id: queued.id }));
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the copy's prompt");
         await ui.act(async () => ui.confirm());
         await ui.show([fill, failed]);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         const alert = () => ui.form().querySelector('[role="alert"]');
         expect(alert()?.textContent).toContain("First failure [unknown_model]");
 
@@ -1514,11 +1620,11 @@ describe("the orders of the window", () => {
       const ui = await mount([fill]);
       try {
         ui.fetch.mockResolvedValueOnce(reply({ id: queued.id }));
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("the copy's prompt");
         await ui.act(async () => ui.confirm());
         await ui.show([fill, failed]);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
 
         const read = vi.mocked(art.queueTasks);
         const oldRead = deferred<ReturnType<typeof answer>>();
@@ -1574,7 +1680,7 @@ describe("the orders of the window", () => {
       try {
         const response = deferred<Response>();
         ui.fetch.mockReturnValueOnce(response.promise);
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("sent before clearing");
         ui.act(() => ui.confirm());
         expect(ui.fetch).toHaveBeenCalledOnce();
@@ -1609,14 +1715,14 @@ describe("the orders of the window", () => {
       const ui = await mount([zone]);
       try {
         ui.fetch.mockResolvedValueOnce(reply({ id: queued.id }));
-        ui.act(() => ui.opener(zone.id).click());
+        ui.open(zone.id);
         ui.edit("9", "blend");
         await ui.act(async () => ui.confirm());
         expect(ui.form()).toBeNull();
         await ui.show([zone, queued]);
         await ui.show([zone, failed]);
         expect(ui.row(zone.id).querySelector('[role="status"]')?.textContent).toContain("First failure [unknown_model]");
-        ui.act(() => ui.opener(zone.id).click());
+        ui.open(zone.id);
         expect(ui.field("blend").value).toBe("9");
         expect(ui.field("blend").readOnly).toBe(false);
         const response = deferred<QueueTask>();
@@ -1666,9 +1772,9 @@ describe("the orders of the window", () => {
       useCreate.setState({ loaded: false, prompt: "current prompt", load });
       const recall = vi.spyOn(useCreate.getState(), "recallRecipe");
       try {
-        ui.act(() => ui.opener(create.id).click());
+        ui.open(create.id);
         expect(load).toHaveBeenCalledOnce();
-        ui.act(() => ui.opener(fill.id).click());
+        ui.open(fill.id);
         ui.edit("a draft that stays open");
         await ui.act(async () => reading.resolve());
         expect(recall).not.toHaveBeenCalled();

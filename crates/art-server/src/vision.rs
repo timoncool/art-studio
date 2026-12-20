@@ -4,11 +4,13 @@ mod cache;
 mod device;
 pub(crate) use device::{DeviceRequest, DeviceSettings};
 pub(crate) mod edge;
+pub(crate) mod erase;
 #[cfg(any(test, debug_assertions))]
 mod fixture;
 mod pipeline;
 mod sam3;
 mod session;
+mod vulkan;
 #[cfg(test)]
 mod tests;
 
@@ -74,6 +76,20 @@ pub(crate) struct VettedGraphs {
     pub(crate) adapter: GraphAdapter,
 }
 
+// File lengths are a cheap completeness check at startup. The session loader
+// still verifies the exact SHA-256 before any graph or external data is used.
+fn installed(path: &Path, bytes: u64) -> bool {
+    path.metadata().is_ok_and(|m| m.is_file() && m.len() == bytes)
+}
+
+impl VettedGraphs {
+    fn complete(&self) -> bool {
+        self.graphs.iter().all(|graph| installed(&graph.path, graph.byte_len)
+            && graph.data.iter().all(|data| graph.path.parent()
+                .is_some_and(|dir| installed(&dir.join(data.name), data.byte_len))))
+    }
+}
+
 pub(crate) struct Vision {
     backend: Option<Box<dyn VisionBackend>>,
     text_backend: Option<Box<dyn VisionBackend>>,
@@ -101,8 +117,8 @@ impl Vision {
     }
 
     fn load_plan(models_root: &Path, plan: Arc<session::SessionPlan>) -> Self {
-        let edge = edge::vetted_on(models_root, plan.uses_cuda());
-        let sam3 = sam3::vetted(models_root);
+        let edge = edge::vetted_on(models_root, plan.uses_cuda()).filter(VettedGraphs::complete);
+        let sam3 = sam3::vetted(models_root).filter(|graphs| graphs.complete() && sam3::tokenizer_installed(models_root));
         if edge.is_none() && sam3.is_none() {
             return Self::new(None);
         }
@@ -161,6 +177,18 @@ impl Vision {
             depth_cache: DepthCache::default(),
             admission: Arc::new(Semaphore::new(2)),
         }
+    }
+
+    pub(crate) fn selection_models(&self) -> Vec<&'static str> {
+        if self.status.backend != EngineMode::Onnx { return Vec::new(); }
+        [&self.backend, &self.text_backend].into_iter().filter_map(|item| {
+            match item.as_deref()?.identity() {
+                edge::IDENTITY => Some("EdgeTAM"),
+                edge::TINY => Some("SAM 2.1 Tiny"),
+                sam3::IDENTITY => Some("SAM 3"),
+                _ => None,
+            }
+        }).collect()
     }
 
     pub(crate) fn supports_points(&self) -> bool {

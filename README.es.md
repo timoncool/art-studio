@@ -60,10 +60,9 @@ La guía que ofrece el servidor está en [docs/mcp-skill.md](docs/mcp-skill.md);
 - **Cuadrículas comparativas**: compara prompts, modelos, intensidades de LoRA, semillas y tamaños en hasta tres ejes y guarda la cuadrícula como imagen.
 - **Modelos y catálogos**: 12 colecciones (19 familias) con estimación de VRAM e instalación en un clic, además de búsqueda en vivo en Civitai, Hugging Face, CivArchive, ModelScope y OpenModelDB.
 - **Motor y actualizaciones independientes**: las compilaciones firmadas de `stable-diffusion.cpp` (CUDA 13, CUDA 12, Vulkan, Metal, CPU multi-variante) y el catálogo de modelos se actualizan sin lanzar nueva versión de la app, con retención y reversión.
-- **Escenarios, nube y MCP**: escenarios guardados, proveedores en la nube opcionales e interfaz MCP completa (`/mcp`).
+- La biblioteca es una sección independiente. Gestiona los motores en Ajustes → Motores y abre el asistente desde la barra superior. Entrenamiento, Escenarios, Complementos y Animaciones son páginas de anuncio, no herramientas operativas.
 - **Seis idiomas de interfaz**: inglés, ruso, chino, español, francés y portugués.
 
-**En preparación**: modelos reales de visión/profundidad (actualmente fixture CPU de depuración), entrenamiento local de LoRA en GPU y ampliación del ecosistema de complementos.
 
 ## Capturas de pantalla
 
@@ -194,3 +193,17 @@ Cambiar el formato no modifica obras anteriores. Selecciona obras para descargar
 ## Licencia
 
 [MIT](LICENSE). Los modelos tienen sus propias licencias, que la aplicación muestra antes de cada descarga.
+
+## Ejemplos de uso
+
+- Retrato: abre el lienzo, borra el defecto y usa el lápiz junto a Iniciar para img2img.
+
+- Cartel: elige Ideogram, abre zonas y coloca cajas para título e ilustración.
+
+- Revisión: filtra por nota y dos colores, abre un resultado y compáralo. Elige carpetas en Auto o Ctrl+P.
+
+### Sin cuenta / Flujos recientes
+
+En la configuración inicial la casilla de estadísticas está marcada. Solo se envían datos tras confirmar el asistente. Se respetan la desactivación guardada y la prohibición del entorno.
+
+**Ejemplo de repintado.** Selecciona una zona con el pincel de máscara, ajusta su tamaño y el área de repintado y elige un modelo compatible instalado. La goma MI-GAN es aparte y requiere su modelo.

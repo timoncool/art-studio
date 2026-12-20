@@ -8,7 +8,7 @@ export const STRINGS = {
       'Free, open-source native desktop studio for Windows, macOS and Linux: generate and edit images locally with FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 and Z-Image Turbo. Built-in Qwen3.5 VLM assistant, voice prompt dictation, layered canvas, comparison grids and MCP.',
     heroTitle: 'Create and edit images locally.',
     heroLead:
-      'One native desktop app for 19 open image model families, layered canvas editing, comparison grids, built-in VLM assistant and local voice dictation. No Python, no cloud required.',
+      'One native desktop app for open image model families, layered canvas editing, comparison grids, built-in VLM assistant and local voice dictation. No Python, no cloud required.',
     ctaDownload: 'Download for Windows',
     ctaNote:
       'Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 (CUDA 13, CUDA 12, Vulkan, CPU) and macOS Apple Silicon (Metal). Models and engines download inside the app with SHA-256 verification.',
@@ -27,7 +27,7 @@ export const STRINGS = {
         'Write a prompt or dictate it with your microphone via local Parakeet v3. Improve or translate prompts with the built-in Qwen3.5 VLM assistant, attach references, stack LoRAs and preview live steps as the picture forms.',
       ],
       [
-        '19 model families, 12 sets and live catalogs',
+        'Model families, curated sets and live catalogs',
         'FLUX.3 Image Klein, Qwen-Image 2.1 (+ uncensored), Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3, Z-Image Turbo, MOSS-Image and more in Q4–Q8 GGUFs. VRAM fit is calculated before download; browse Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.',
       ],
       [
@@ -51,7 +51,7 @@ export const STRINGS = {
     shotsSub: 'The studio itself, in your language.',
     shots: [
       ['01-create', 'Create: prompt, voice dictation, references, live preview and model settings.'],
-      ['02-home', 'Home: quick prompt start, recent projects and curated examples.'],
+      ['02-home', 'Home: quick prompt start, curated examples.'],
       ['03-models', 'Models: curated sets with VRAM fit, families and live catalogs.'],
       ['04-library', 'Library: gallery, color palette filter and saved searches.'],
       ['05-canvas', 'Canvas: layered editing, masks, text layers and colour adjustments.'],
@@ -68,7 +68,7 @@ export const STRINGS = {
     privacyTitle: 'Private by default',
     privacySub: 'Your prompts, models and generated pictures stay on your own disk.',
     privacy: [
-      ['No account', 'there is no sign-up, no telemetry unless you opt in, and no subscription.'],
+      ["No account", "No sign-up or subscription. Initial setup shows the statistics box checked. Sending starts only after setup is confirmed. A saved opt-out or an environment prohibition is respected."],
       ['Local by default', 'image generation, VLM assistant and speech recognition run on your own hardware.'],
       ['Cloud only by choice', 'OpenRouter, fal.ai and Runware stay off until you enter your own API key.'],
     ],
@@ -116,7 +116,7 @@ export const STRINGS = {
       'Бесплатная нативная студия для Windows, macOS и Linux: генерация и редактирование картинок локально на FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 и Z-Image Turbo. Встроенный VLM-ассистент Qwen3.5, голосовой ввод промпта, слоистый холст, сетки сравнения и MCP.',
     heroTitle: 'Генерируйте и редактируйте картинки локально.',
     heroLead:
-      'Нативное приложение для 19 семейств открытых моделей картинок: слоистый холст, сетки сравнения, встроенный VLM-ассистент и голосовой ввод промпта. Без Python и подписок.',
+      'Нативное приложение для семейств открытых моделей картинок: слоистый холст, сетки сравнения, встроенный VLM-ассистент и голосовой ввод промпта. Без Python и подписок.',
     ctaDownload: 'Скачать для Windows',
     ctaNote:
       'Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 (CUDA 13, CUDA 12, Vulkan, CPU) и macOS Apple Silicon (Metal). Модели и движки скачиваются внутри программы с проверкой SHA-256.',
@@ -135,7 +135,7 @@ export const STRINGS = {
         'Пишите промпт текстом или надиктуйте в микрофон через локальный Parakeet v3. Улучшайте и переводите промпты встроенным VLM-ассистентом Qwen3.5, прикрепляйте референсы и LoRA.',
       ],
       [
-        '19 семейств моделей, 12 наборов и живые каталоги',
+        'Семейства моделей, подборки и живые каталоги',
         'FLUX.3 Image Klein, Qwen-Image 2.1 (+ uncensored), Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3, Z-Image Turbo, MOSS-Image и другие в квантах Q4–Q8. Память считается до скачивания; встроен поиск по Civitai, Hugging Face, CivArchive, ModelScope и OpenModelDB.',
       ],
       [
@@ -159,7 +159,7 @@ export const STRINGS = {
     shotsSub: 'Интерфейс студии на русском языке.',
     shots: [
       ['01-create', 'Создать: промпт, голосовой ввод, референсы, живое превью и настройки модели.'],
-      ['02-home', 'Главная: быстрый старт, недавние проекты и примеры.'],
+      ['02-home', 'Главная: быстрый старт, примеры.'],
       ['03-models', 'Модели: готовые наборы с оценкой VRAM, семейства и каталоги.'],
       ['04-library', 'Библиотека: галерея, фильтр по палитре и сохранённые поиски.'],
       ['05-canvas', 'Холст: слои, маски, текстовые слои и цветокоррекция.'],
@@ -176,7 +176,7 @@ export const STRINGS = {
     privacyTitle: 'Приватность по умолчанию',
     privacySub: 'Ваши промпты, модели и картинки остаются только на вашем диске.',
     privacy: [
-      ['Без аккаунта', 'никакой регистрации, подписок и обязательной телеметрии.'],
+      ["Без аккаунта", "Без регистрации и подписки. В мастере настройки галочка статистики изначально включена. Отправка возможна только после подтверждения мастера. Сохранённый отказ и запрет через окружение соблюдаются."],
       ['Локально по умолчанию', 'генерация картинок, VLM-ассистент и распознавание речи работают на вашем железе.'],
       ['Облако только по желанию', 'OpenRouter, fal.ai и Runware выключены, пока вы сами не введёте ключ.'],
     ],
@@ -224,7 +224,7 @@ export const STRINGS = {
       'Estudio nativo gratuito y de código abierto para Windows, macOS y Linux: genera y edita imágenes localmente con FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 y MiniMax H3. Asistente VLM Qwen3.5 integrado, dictado por voz, lienzo por capas y MCP.',
     heroTitle: 'Crea y edita imágenes en local.',
     heroLead:
-      'Una aplicación nativa para 19 familias de modelos abiertos, edición en lienzo por capas, cuadrículas comparativas, asistente VLM integrado y dictado de prompts por voz.',
+      'Una aplicación nativa para familias de modelos abiertos, edición en lienzo por capas, cuadrículas comparativas, asistente VLM integrado y dictado de prompts por voz.',
     ctaDownload: 'Descargar para Windows',
     ctaNote:
       'Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 y macOS Apple Silicon (Metal). Los modelos y motores se descargan dentro de la app con verificación SHA-256.',
@@ -239,7 +239,7 @@ export const STRINGS = {
     featuresTitle: 'Qué hace',
     features: [
       ['Prompts, referencias y dictado por voz', 'Escribe o dicta tu prompt con el micrófono mediante Parakeet v3 local. Mejora o traduce prompts con el asistente Qwen3.5 VLM integrado.'],
-      ['19 familias de modelos y 12 colecciones', 'FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 y Z-Image Turbo en Q4–Q8 GGUF, más búsqueda en Civitai y Hugging Face.'],
+      ['Familias de modelos y colecciones', 'FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 y Z-Image Turbo en Q4–Q8 GGUF, más búsqueda en Civitai y Hugging Face.'],
       ['Biblioteca con paleta y duplicados', 'Busca por expresiones, colores dominantes, modelo o valoración, detecta duplicados exactos y repite escalados.'],
       ['Lienzo por capas', 'Edita regiones con verificación de calidad, amplía bordes, añade capas de texto y máscaras, ajusta colores y exporta OpenRaster (.ora).'],
       ['Asistente VLM y Agent (MCP)', 'Ejecuta Qwen3.5-4B localmente con entrega automática de VRAM o conecta Agent (MCP), OpenRouter o APIs compatibles con OpenAI.'],
@@ -266,7 +266,7 @@ export const STRINGS = {
     privacyTitle: 'Privado por defecto',
     privacySub: 'Tus prompts, modelos e imágenes permanecen en tu disco.',
     privacy: [
-      ['Sin cuenta', 'sin registro ni suscripciones.'],
+      ["Sin cuenta", "Sin registro ni suscripción. En la configuración inicial la casilla de estadísticas está marcada. Solo se envían datos tras confirmar el asistente. Se respetan la desactivación guardada y la prohibición del entorno."],
       ['Local por defecto', 'generación, VLM y dictado de voz corren en tu equipo.'],
       ['Nube opcional', 'OpenRouter, fal.ai y Runware permanecen desactivados hasta añadir tu clave.'],
     ],
@@ -314,7 +314,7 @@ export const STRINGS = {
       'Studio natif gratuit et open-source pour Windows, macOS et Linux : générez et retouchez des images localement avec FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 et MiniMax H3. Assistant VLM Qwen3.5 intégré, dictée vocale, canevas multicouche et MCP.',
     heroTitle: 'Créez et retouchez vos images en local.',
     heroLead:
-      'Une application native pour 19 familles de modèles ouverts, édition par calques, grilles comparatives, assistant VLM intégré et dictée vocale.',
+      'Une application native pour familles de modèles ouverts, édition par calques, grilles comparatives, assistant VLM intégré et dictée vocale.',
     ctaDownload: 'Télécharger pour Windows',
     ctaNote:
       'Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 et macOS Apple Silicon (Metal). Modèles et moteurs téléchargés avec vérification SHA-256.',
@@ -329,7 +329,7 @@ export const STRINGS = {
     featuresTitle: 'Fonctionnalités',
     features: [
       ['Prompts, références et dictée vocale', 'Écrivez ou dictez votre prompt au micro via Parakeet v3 local. Améliorez ou traduisez avec Qwen3.5 VLM intégré.'],
-      ['19 familles de modèles et 12 packs', 'FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 et Z-Image Turbo en Q4–Q8 GGUF, avec recherche Civitai et Hugging Face.'],
+      ['Familles de modèles et collections', 'FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 et Z-Image Turbo en Q4–Q8 GGUF, avec recherche Civitai et Hugging Face.'],
       ['Bibliothèque avec palette et doublons', 'Filtrez par expressions, couleurs dominantes, modèle ou note, trouvez les doublons exacts et relancez vos upscales.'],
       ['Éditeur Canvas multicouche', 'Retouche de zones contrôlée, extension du canevas, calques texte, réglages colorimétriques et OpenRaster (.ora).'],
       ['Assistant VLM et Agent (MCP)', 'Exécutez Qwen3.5-4B localement avec bascule VRAM automatique ou utilisez Agent (MCP), OpenRouter ou une API OpenAI.'],
@@ -356,7 +356,7 @@ export const STRINGS = {
     privacyTitle: 'Privé par défaut',
     privacySub: 'Vos prompts, modèles et images restent sur votre disque.',
     privacy: [
-      ['Sans compte', 'aucune inscription ni abonnement.'],
+      ["Sans compte", "Sans inscription ni abonnement. La case des statistiques est cochée au premier démarrage. L’envoi ne commence qu’après confirmation de l’assistant. Un refus enregistré ou une interdiction d’environnement est respecté."],
       ['Local par défaut', 'génération, assistant VLM et dictée vocale tournent sur votre machine.'],
       ['Cloud optionnel', 'OpenRouter, fal.ai et Runware restent inactifs sans votre clé API.'],
     ],
@@ -404,7 +404,7 @@ export const STRINGS = {
       'Estúdio nativo gratuito e open-source para Windows, macOS e Linux: gere e edite imagens localmente com FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 e MiniMax H3. Assistente VLM Qwen3.5 integrado, ditado por voz, tela em camadas e MCP.',
     heroTitle: 'Crie e edite imagens localmente.',
     heroLead:
-      'Um aplicativo nativo para 19 famílias de modelos abertos, edição em camadas no Canvas, grades comparativas, assistente VLM integrado e ditado de prompts por voz.',
+      'Um aplicativo nativo para famílias de modelos abertos, edição em camadas no Canvas, grades comparativas, assistente VLM integrado e ditado de prompts por voz.',
     ctaDownload: 'Baixar para Windows',
     ctaNote:
       'Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 e macOS Apple Silicon (Metal). Modelos e motores baixados no app com verificação SHA-256.',
@@ -419,7 +419,7 @@ export const STRINGS = {
     featuresTitle: 'Recursos',
     features: [
       ['Prompts, referências e ditado por voz', 'Escreva ou dite seu prompt no microfone com Parakeet v3 local. Melhore ou traduza prompts com o Qwen3.5 VLM integrado.'],
-      ['19 famílias de modelos e 12 conjuntos', 'FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 e Z-Image Turbo em Q4–Q8 GGUF, além de busca no Civitai e Hugging Face.'],
+      ['Famílias de modelos e conjuntos', 'FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 e Z-Image Turbo em Q4–Q8 GGUF, além de busca no Civitai e Hugging Face.'],
       ['Biblioteca com paleta e duplicados', 'Pesquise por expressões, cores dominantes, modelo ou avaliação, encontre duplicados exatos e repita upscales.'],
       ['Editor Canvas em camadas', 'Edição de regiões verificada, extensão de tela, camadas de texto e máscaras, ajustes de cor e OpenRaster (.ora).'],
       ['Assistente VLM e Agent (MCP)', 'Rode Qwen3.5-4B localmente com troca automática de VRAM ou use Agent (MCP), OpenRouter ou API compatível com OpenAI.'],
@@ -446,7 +446,7 @@ export const STRINGS = {
     privacyTitle: 'Privado por padrão',
     privacySub: 'Seus prompts, modelos e imagens ficam apenas no seu disco.',
     privacy: [
-      ['Sem conta', 'sem cadastro nem assinatura.'],
+      ["Sem conta", "Sem cadastro nem assinatura. Na configuração inicial, a caixa de estatísticas vem marcada. O envio só ocorre após confirmar o assistente. A recusa salva e a proibição pelo ambiente são respeitadas."],
       ['Local por padrão', 'geração, assistente VLM e ditado por voz rodam no seu computador.'],
       ['Nuvem opcional', 'OpenRouter, fal.ai e Runware ficam desligados até você inserir sua chave.'],
     ],
@@ -494,7 +494,7 @@ export const STRINGS = {
       '面向 Windows、macOS 与 Linux 的免费开源原生桌面图像工作室：本地运行 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3 与 Z-Image Turbo。内置 Qwen3.5 VLM 助手、本地语音输入提示词、图层画布与 MCP。',
     heroTitle: '在本地创作与编辑图像。',
     heroLead:
-      '原生桌面应用，支持 19 个开源图像模型家族、图层画布编辑、对比网格、内置 VLM 助手与本地语音口述提示词，无需 Python 或云端订阅。',
+      '原生桌面应用，支持 开源图像模型家族、图层画布编辑、对比网格、内置 VLM 助手与本地语音口述提示词，无需 Python 或云端订阅。',
     ctaDownload: '下载 Windows 版',
     ctaNote:
       '支持 Windows 10/11 x64（CUDA 13、CUDA 12、Vulkan、CPU）、Linux x86-64 与 macOS Apple Silicon（Metal）。模型与引擎均在应用内下载并进行 SHA-256 校验。',
@@ -509,7 +509,7 @@ export const STRINGS = {
     featuresTitle: '核心功能',
     features: [
       ['提示词、参考图与本地语音口述', '直接输入或通过本地 Parakeet v3 语音输入提示词；内置 Qwen3.5 VLM 一键润色与翻译，支持参考图与 LoRA 叠加。'],
-      ['19 个模型家族、12 套精选组合与在线目录', '涵盖 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3、Z-Image Turbo（Q4–Q8 GGUF），自动测算显存并直连 Civitai、Hugging Face、ModelScope 等目录。'],
+      ['模型家族、精选组合与在线目录', '涵盖 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3、Z-Image Turbo（Q4–Q8 GGUF），自动测算显存并直连 Civitai、Hugging Face、ModelScope 等目录。'],
       ['图像库：色板检索与精确去重', '按表达式、主色调色板、模型、日期或评分筛选作品，查找像素级重复图，保存搜索并一键复现放大。'],
       ['图层画布编辑器', '带质量校验的局部重绘、画布扩展、可编辑文字图层与蒙版、无损调色、多模式放大及 OpenRaster (.ora) 导入导出。'],
       ['内置 VLM 助手与 Agent (MCP)', '本地运行 Qwen3.5-4B（并零拷贝复用已下载的 Qwen3-VL / Qwen3.5 编码器），自动切换显存，或接入 Agent (MCP) / OpenRouter。'],
@@ -536,7 +536,7 @@ export const STRINGS = {
     privacyTitle: '默认本地隐私',
     privacySub: '你的提示词、模型和生成图片只保存在本地磁盘。',
     privacy: [
-      ['无需账号', '无需注册登录，也没有强制遥测或订阅。'],
+      ["无需账号", "无需注册或订阅。 初始设置中统计复选框默认勾选。只有确认设置后才会发送。已保存的关闭选项和环境禁令始终生效。"],
       ['默认本地运行', '生图、VLM 助手与语音识别全部在你的电脑上运行。'],
       ['云端按需开启', 'OpenRouter、fal.ai 和 Runware 在填入密钥前默认完全关闭。'],
     ],

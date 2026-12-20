@@ -4,6 +4,9 @@ import { useCreate } from "../../createStore";
 import Body from "./Body";
 import { enabledOf, fitOf, lorasOf, summaryOf, triggersOf, withTriggers } from "./logic";
 import { useLora } from "./store";
+import { installed, matchesProfile, restriction, speedOf, withSpeed } from "./speed";
+import { sizeNow } from "../../form/size";
+import { useGrid } from "../grid/store";
 
 function problems(model: ModelCard | undefined): Problem[] {
   const { entries, assets, phase, bootError } = useLora.getState();
@@ -16,6 +19,16 @@ function problems(model: ModelCard | undefined): Problem[] {
   }
   if (!model) return found;
   const on = enabledOf(entries);
+  const { speed } = useLora.getState();
+  if (speed) {
+    const state = useCreate.getState();
+    const issue = !matchesProfile(model, speed) || phase !== "ready" || !installed(speed.profile, assets)
+      ? "lora.speed.unavailable" : restriction(model.family, sizeNow(model, state), !!state.mode, useGrid.getState().on);
+    if (issue) found.push({
+      id: "lora.speed", blocks: true, words: { key: issue },
+      fix: { words: { key: "lora.speed.normal" }, run: () => useLora.setState({ speed: null }) },
+    });
+  }
   if (!model.caps.lora && on.length > 0) {
     found.push({
       id: "lora.unsupported", blocks: true, words: { key: "lora.problem.unsupported", values: { model: model.name } },
@@ -25,6 +38,13 @@ function problems(model: ModelCard | undefined): Problem[] {
   }
   for (const entry of on) {
     const asset = entry.asset;
+    if (speedOf(asset)) {
+      found.push({
+        id: `lora.${asset}.managed`, blocks: true, words: { key: "lora.speed.managed" },
+        fix: { words: { key: "lora.fix.remove" }, run: () => useLora.getState().remove(asset) },
+      });
+      continue;
+    }
     if (phase === "ready" && !assets.some((one) => one.id === asset)) {
       found.push({
         id: `lora.${asset}.missing`, blocks: true, words: { key: "lora.problem.missing", values: { name: entry.name } },
@@ -58,19 +78,22 @@ function problems(model: ModelCard | undefined): Problem[] {
 export const section: Section = {
   id: "lora",
   order: 30,
-  contribute: (recipe: Recipe) => {
-    const { entries } = useLora.getState();
+  contribute: (recipe: Recipe, model) => {
+    const { entries, speed, assets } = useLora.getState();
     const loras = lorasOf(entries);
-    if (loras.length === 0) return recipe;
     const prompt = recipe.prompt === undefined ? undefined : withTriggers(recipe.prompt, triggersOf(entries)).prompt;
-    return { ...recipe, prompt, loras };
+    const base = loras.length ? { ...recipe, prompt, loras } : recipe;
+    if (!speed || useGrid.getState().on || useCreate.getState().mode || useLora.getState().phase !== "ready") return base;
+    return withSpeed(base, model, speed, assets);
   },
   summary: () => {
     if (useLora.getState().bootError === null) useLora.getState().boot();
-    const line = summaryOf(useLora.getState().entries);
+    const { entries, speed } = useLora.getState();
+    if (speed) return { key: "create.stepsN", values: { count: speed.profile.steps } };
+    const line = summaryOf(entries);
     return line ? { key: "lora.summary", values: line } : null;
   },
-  changed: () => useLora.getState().entries.length > 0,
+  changed: () => !!useLora.getState().speed || useLora.getState().entries.length > 0,
   problems,
   recall: (recipe) => useLora.getState().recall(recipe),
   onModelSwitch: (model) => useLora.getState().applyModel(model, true),

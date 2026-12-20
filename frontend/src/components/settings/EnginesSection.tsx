@@ -18,7 +18,7 @@ const buildButton = `${btn} ${focus} min-w-0 max-w-full text-left aria-disabled:
 const heading = "text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-2";
 
 /** The revisions of the engine this version of the program takes, and which one is on the disk. */
-export function CompatTable({ rows }: { rows: CompatRow[] }) {
+function CompatTable({ rows }: { rows: CompatRow[] }) {
   const { t } = useTranslation();
   return (
     <table className="w-full text-[12px]">
@@ -241,12 +241,12 @@ export default function EnginesSection() {
           {engine.backends.some((build) => build.component) && <OwnFolder engine={engine} act={act} busy={busy} />}
         </section>
       ))}
-      {data && (
-        <section data-settings-part="compat">
-          <h4 className={heading}>{t("shell.engines.compat.title")}</h4>
+      {!!data?.compat.length && (
+        <details data-settings-part="compat" className="border-t border-[var(--color-border)] pt-3">
+          <summary className="cursor-pointer text-[13px] font-medium py-2">{t("shell.engines.compat.title")}</summary>
           <p className="mb-2 text-[11px] text-[var(--color-muted)]">{t("shell.engines.compat.hint", { program: data.program })}</p>
-          <div className="wrap-anywhere"><CompatTable rows={data.compat} /></div>
-        </section>
+          <div className="wrap-anywhere overflow-x-auto"><CompatTable rows={data.compat} /></div>
+        </details>
       )}
     </div>
   );

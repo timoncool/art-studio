@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { journalApi, type JournalLine } from "./lib/api";
 
 export type Stage = "boot" | "offline" | "failed" | "setup" | "ready";
-export const SECTIONS = ["home", "create", "library", "models", "training", "scenarios", "plugins", "queue"] as const;
+export const SECTIONS = ["home", "create", "library", "editor", "models", "training", "scenarios", "plugins", "animations", "queue"] as const;
 export type Section = (typeof SECTIONS)[number];
 // a journal line of what the app does; agent is an agent's action over MCP; verb/noun/target are an agent's change in the window's words
 export type Activity = { t: number; text: string; kind: "work" | "done" | "error" | "agent"; verb?: string; noun?: string; target?: string };

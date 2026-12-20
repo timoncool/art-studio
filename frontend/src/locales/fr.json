@@ -1,4 +1,79 @@
 {
+  "transfers": {
+    "move": "Déplacer la fenêtre",
+    "empty": "Aucun transfert",
+    "files": "Images et exportations",
+    "saving": "Préparation…",
+    "sent": "Transmis aux téléchargements",
+    "exported": "Export prêt"
+  },
+  "libraryExport": {
+    "title": "Exporter",
+    "custom": "Dates au choix",
+    "all": "Toute la bibliothèque",
+    "from": "Du",
+    "to": "Au inclus",
+    "query": "Thème ou consigne",
+    "folder": "Dossier de la bibliothèque",
+    "any": "Tous les dossiers",
+    "reloadFolders": "Recharger les dossiers",
+    "range": "Choisissez les deux dates dans l’ordre chronologique.",
+    "badQuery": "Vérifiez la recherche et les dates.",
+    "failed": "Impossible de charger les images.",
+    "counting": "Comptage des images…",
+    "found": "Images à exporter : {{n}}",
+    "empty": "Aucune image. Modifiez les filtres.",
+    "noFolder": "Sélection de dossier indisponible. Téléchargez un ZIP.",
+    "limit": "Limite ZIP32 dépassée. Réduisez la sélection ou exportez vers un dossier.",
+    "memory": "Cette fenêtre limite les ZIP à 512 Mo. Réduisez la sélection ou exportez vers un dossier."
+  },
+  "assistantDrop": {
+    "canvas": "Déposez pour joindre le contenu du canevas",
+    "gallery": "Déposez pour joindre cette image de la galerie",
+    "file": "Déposez une seule image à joindre",
+    "unsupported": "Déposez une image et non un lien",
+    "invalid": "Échec de l’ajout. Choisissez une seule image lisible.",
+    "reading": "Préparation de l’image…",
+    "remove": "Retirer l’image jointe"
+  },
+  "cloudList": {
+    "loading": "Chargement des modèles et tarifs…",
+    "status": "Modèles d’image : {{total}} · Prix fixe : {{priced}}",
+    "refresh": "Actualiser",
+    "chat": "Ouvrir l’assistant",
+    "error": "Échec de la mise à jour. Vérifiez la connexion et la clé.",
+    "offline": "Hors ligne, seules les données en cache sont disponibles.",
+    "title": "Modèles et paramètres",
+    "search": "Rechercher par nom ou identifiant",
+    "noApi": "Sans schéma de génération synchrone",
+    "vector": "Sortie vectorielle uniquement",
+    "noPrompt": "Pas de saisie de texte",
+    "noPrice": "Aucun prix par image vérifié",
+    "unsupported": "Mode indisponible",
+    "priced": "Prix par image disponible",
+    "none": "Aucun résultat"
+  },
+  "cloudApproval": {
+    "title": "Génération dans le cloud",
+    "waiting": "Vérification du prix avant tout envoi…",
+    "failed": "Impossible de vérifier le prix. Vérifiez la configuration et le tarif du fournisseur, puis réessayez. La génération n’a pas démarré.",
+    "expired": "Le prix a expiré. Annulez et demandez un nouveau tarif.",
+    "summary": "{{stage}} · Images : {{n}} · Total : {{amount}} USD",
+    "create": "Création d’image",
+    "edit": "Retouche d’image",
+    "upscale": "Agrandissement",
+    "settings": "paramètres de génération",
+    "prompt": "consigne",
+    "negative": "consigne négative",
+    "source": "image source",
+    "mask": "masque de sélection",
+    "refs": "images de référence : {{n}}",
+    "share": "Le fournisseur recevrait : {{data}}.",
+    "pay": "Payer {{amount}} USD",
+    "confirm": "Confirmer le paiement",
+    "cancelled": "Génération dans le cloud annulée.",
+    "previewOnly": "Consultation du tarif uniquement. L’envoi au fournisseur est indisponible. Aucun montant ne sera débité."
+  },
   "zones": {
     "short": "Cadrage",
     "title": "Zones Ideogram",
@@ -89,6 +164,16 @@
     "open": "Ouvrir l’image {{index}}",
     "show": "Afficher le lot"
   },
+  "scoreRange": {
+    "qualityModel": "{{name}} · modèle Lumina v2",
+    "title": "Plage de notes",
+    "from": "De",
+    "to": "À",
+    "reset": "Réinitialiser la plage",
+    "qualityHint": "Pas de note ? Activez Qualité dans les réglages du détecteur et relancez l’analyse de la bibliothèque.",
+    "visualHint": "Pour les nouvelles images, activez les métriques et l’analyse sémantique. Lancez un modèle de vision local dans l’assistant. Son nom figure dans les détails de l’image.",
+    "technicalHint": "Détail et contraste, sans IA. Activez les métriques dans les réglages pour les nouvelles images."
+  },
   "semanticReview": {
     "invalidTag": "Lettres, chiffres, espaces, traits d’union et tirets bas uniquement. 80 octets maximum.",
     "title": "Analyse locale des images",
@@ -154,6 +239,7 @@
   },
   "studioTools": {
     "ideogramPreview": "Explorer Ideogram 4.6",
+    "discussAssistant": "Discuter avec l’assistant",
     "discuss": "Discuter de l’image",
     "sendPicture": "Joindre au prochain message",
     "detach": "Discussion générale",
@@ -297,7 +383,7 @@
         "clear": "Utiliser les versions téléchargées"
       },
       "compat": {
-        "title": "Versions du moteur acceptées par ce programme",
+        "title": "Versions compatibles",
         "hint": "Le programme {{program}} est écrit pour ces révisions du moteur ; toute autre version n'est pas acceptée.",
         "engine": "Moteur",
         "revision": "Révision",
@@ -338,15 +424,38 @@
       "notStarted": "Les statistiques ne tournent pas dans cette session (le mode sans réseau est activé ou le client n'a pas démarré) : rien n'est envoyé."
     }
   },
+  "outputFolder": {
+    "title": "Dossier de sortie",
+    "auto": "Automatique",
+    "day": "Par date",
+    "month": "Par mois",
+    "model": "Par modèle",
+    "word": "Premier mot de la requête",
+    "words": "Quatre premiers mots",
+    "session": "Dossier de session",
+    "name": "Rechercher ou saisir un nom",
+    "use": "Enregistrer dans ce dossier",
+    "invalid": "Indiquez un nom sans chemin (64 caractères maximum).",
+    "failed": "Impossible de charger les dossiers."
+  },
+  "upcoming": {
+    "status": "En développement",
+    "scenarios": "Enchaînez génération, retouche et agrandissement et réutilisez ce scénario sur de nouvelles images.",
+    "plugins": "Enrichissez le studio avec de nouveaux outils. Découvrez, installez et mettez à jour vos extensions ici.",
+    "animations": "Avec Deforum, vous pourrez animer vos images en définissant des images clés et les mouvements de caméra entre elles.",
+    "training": "Entraînez des LoRA avec vos images. Préparez vos exemples, choisissez les paramètres et comparez les résultats."
+  },
   "rail": {
     "label": "Rubriques",
     "home": "Accueil",
     "create": "Création",
     "library": "Bibliothèque",
+    "editor": "Éditeur",
     "models": "Modèles",
     "training": "Entraînement",
     "scenarios": "Scénarios",
     "plugins": "Extensions",
+    "animations": "Animations",
     "queue": "File",
     "assistant": "Assistant",
     "assistantOpens": "Assistant : connectez un agent par MCP pour qu’il pilote le studio",
@@ -564,6 +673,8 @@
     "pausedWhy": "La file est en pause : l’image en cours se termine et aucune nouvelle n’est prise. Appuyez sur « Reprendre la file » pour continuer.",
     "pause": "Mettre en pause",
     "resume": "Reprendre la file",
+    "moreActions": "Autres actions",
+    "clearMenu": "Effacer",
     "clearFinished": "Effacer le terminé",
     "save": "Enregistrer la file",
     "saved": "Tâches en attente enregistrées : {{count}}. Fichier : {{path}}",
@@ -596,6 +707,11 @@
     "noModel": "Le modèle de cette tâche (« {{model}} ») n’est pas installé, le formulaire Créer n’a donc pas été rempli. Installez-le sur l’écran Modèles ou répétez la tâche telle quelle.",
     "noSource": "L’image dont cette tâche est partie ne figure pas parmi les dernières images de Créer, le formulaire n’a donc pas été rempli. Retrouvez l’image dans la bibliothèque et refaites-la à partir de là, ou répétez la tâche telle quelle.",
     "noMode": "Le modèle « {{model}} » ne peut pas faire cette opération, le formulaire n’a donc pas été rempli. Choisissez un autre modèle dans Créer ou répétez la tâche telle quelle.",
+    "quant": "Quantification",
+    "copyPrompt": "Copier le prompt",
+    "copySeed": "Copier la graine",
+    "copyParams": "Copier les paramètres",
+    "resultGone": "Image indisponible",
     "noResult": "L’image de cette tâche ne figure pas parmi les dernières images de Créer, elle ne peut donc pas y être affichée. Retrouvez-la dans la bibliothèque.",
     "todayUnknown": "Faites aujourd’hui : inconnu",
     "todayFailed": "Les images d’aujourd’hui n’ont pas pu être comptées : {{text}} Le nombre reste affiché comme inconnu jusqu’à la prochaine lecture réussie.",
@@ -718,6 +834,16 @@
     "clearAll": "Effacer l’historique"
   },
   "lora": {
+    "speed": {
+      "title": "Mode LoRA",
+      "summary": "Mode LoRA · {{steps}} · CFG 1 · Euler · Simple",
+      "normal": "Par défaut",
+      "createOnly": "Création sans comparaison uniquement",
+      "size": "Choisissez jusqu’à 1 Mpx (1024 × 1024) pour ce LoRA.",
+      "unavailable": "Certains profils LoRA sont indisponibles.",
+      "managed": "Sélectionnez ce profil dans Mode LoRA et non dans la pile.",
+      "reset": "Mode LoRA normal rétabli."
+    },
     "summary": "{{number}} · {{list}}",
     "add": "Ajouter une LoRA",
     "empty": "Aucune LoRA dans la pile. Une LoRA change le style ou ajoute un sujet ; ajoutez-en une parmi les installées.",
@@ -861,6 +987,11 @@
     "refused": "Impossible de mettre l’agrandissement en file."
   },
   "create": {
+    "dockUp": "Monter la section",
+    "dockDown": "Descendre la section",
+    "generationTab": "Générer",
+    "editTab": "Modifier",
+    "quickPreview": "Aperçu rapide",
     "previewWaiting": "En attente du premier aperçu",
     "install": {
       "expectedBytes": "Total {{total}}. Téléchargement {{download}}. Espace disque requis {{disk}}.",
@@ -880,6 +1011,7 @@
       "history": "Historique",
       "soonFor": "{{name}} : pas encore connecté",
       "dice": "Un prompt prêt au hasard",
+      "diceHint": "Prompt aléatoire de prompts/examples.txt. Un exemple par ligne.",
       "diceFailed": "Impossible d'obtenir un prompt ({{detail}}).",
       "diceBundled": "Le studio n'a donné aucun prompt ({{detail}}) ; un exemple du programme a été inséré. Réessayez pour obtenir celui du studio.",
       "wildcardsFailed": "Les noms des wildcards n'ont pas pu être lus ({{detail}}), ils ne sont donc pas suggérés.",
@@ -1188,6 +1320,9 @@
     "improve": "Améliorer",
     "dictation": "Dictée",
     "openSettings": "Ouvrir les réglages",
+    "pixelUnit": "pixels",
+    "extendContext": "Zone de contexte",
+    "extendContextHint": "Pixels de l’original présentés au modèle près du nouveau bord",
     "dragHint": "tirez sur les bords du cadre",
     "side": {
       "left": "Bord gauche",
@@ -1218,6 +1353,14 @@
       "diagnosisRequired": "Composants requis",
       "diagnosisOptional": "Composants facultatifs",
       "diagnosisOneOf": "Un composant compatible est nécessaire.",
+      "baseMemory": "Modèle de base ≈ {{need}} Gio · GPU {{total}} Gio",
+      "planMemory": "Estimation ≈ {{need}} Gio · Disponibles {{budget}} Gio",
+      "planPeak": "Pic avec marge ≈ {{peak}} Gio",
+      "planOffload": "Certains poids peuvent passer en mémoire vive",
+      "optionalExtras": "Suppléments facultatifs non installés : {{names}}.",
+      "forReferences": "Fichiers requis pour les références",
+      "assistantVision": "Ajoutez le projecteur visuel pour que le modèle voie les images.",
+      "accessoryChanged": "Ce fichier n’est plus disponible au téléchargement. Vérifiez le modèle sélectionné.",
       "diagnosisSummary": "Composants manquants",
       "downloadPart": "Télécharger {{name}} · {{size}}",
       "downloadPlanChanged": "Le plan de téléchargement a changé. Rouvrez Composants pour le vérifier.",
@@ -1356,6 +1499,30 @@
     "stepsN_other": "{{count}} étapes",
     "mp": "{{value}} Mpx",
     "chooseModel": "Choisir un modèle",
+    "cloudControls": {
+      "perImage": "{{price}} par image",
+      "unknown": "Prix inconnu",
+      "ranking": "Classement hebdomadaire des images · OpenRouter",
+      "search": "Rechercher un modèle ou fournisseur",
+      "accepts": "Accepte les images",
+      "none": "Aucun modèle cloud disponible. Vérifiez OpenRouter dans les réglages.",
+      "editTitle": "Retoucher l’original avec OpenRouter",
+      "noEdit": "Aucun éditeur cloud disponible. Vérifiez les réglages OpenRouter.",
+      "editHint": "Seule l’image originale est utilisée, sans les retouches sur la toile. Vérifiez le prix avant l’envoi.",
+      "editPrompt": "Que modifier sur la photo ?",
+      "review": "Voir le prix",
+      "text": "Par texte",
+      "edit": "Retouche",
+      "upscale": "Agrandissement",
+      "aspect_ratio": "Proportions",
+      "resolution": "Résolution",
+      "size": "Dimensions",
+      "quality": "Qualité",
+      "background": "Arrière-plan",
+      "output_format": "Format du fichier",
+      "failed": "Impossible de charger les réglages du modèle.",
+      "retry": "Réessayer"
+    },
     "pick": {
       "hint": "La couverture d'un modèle est la dernière image faite avec lui. Pointez une carte pour voir jusqu'à {{max}} de ses images avec leurs descriptions.",
       "view": "Vue de la liste des modèles",
@@ -1648,7 +1815,6 @@
       "nothingFinished": "Aucune image terminée dans la sélection pour l'instant",
       "referencesMissing": "La section des références n'est pas encore connectée",
       "stage5": "Arrivera avec le canevas",
-      "stage6": "Arrivera avec la section de contrôle",
       "notFromWords": "Seule une image créée à partir de mots rend sa description",
       "group": {
         "continue": "Continuer",
@@ -1669,7 +1835,6 @@
         "extend": "Étendre",
         "reference": "Comme référence",
         "zones": "Modifier par zones",
-        "control": "Comme contrôle",
         "similar": "Créer une image proche",
         "prompt": "Description et réglages vers le formulaire",
         "open": "Ouvrir",
@@ -1776,7 +1941,7 @@
       },
       "seconds": "~{{value}} s",
       "minutes": "~{{value}} min",
-      "otherStart": "{{time}}, mesuré sur des images lancées autrement (avec ou sans chargement du modèle)",
+      "otherStart": "{{time}} selon les essais précédents. Le chargement du modèle peut modifier cette durée.",
       "starting": "Démarrage du moteur",
       "working": "En cours",
       "picture": "Image {{index}}/{{total}}",
@@ -1870,9 +2035,12 @@
     "retry": "Réessayer"
   },
   "library": {
+    "backToTop": "Retour en haut",
     "stacks": {
       "toggle": "Regrouper par description",
-      "expand": "Développer la pile · {{number}}",
+      "expand": "Afficher la pile ({{number}})",
+      "collapse": "Replier la pile ({{number}})",
+      "selectionHint": "Désélectionnez les images pour replier la pile",
       "disband": "Dissocier la pile"
     },
     "sort": {
@@ -1969,7 +2137,7 @@
       "aspect": "Forme des miniatures",
       "square": "Carrée",
       "natural": "Proportions d’origine",
-      "blurMature": "Flouter le contenu adulte",
+      "blurMature": "Flouter 18+",
       "blurOff": "Non",
       "blurOn": "Oui"
     },
@@ -1999,9 +2167,15 @@
       "weird": "Déformé"
     },
     "semantic": {
-      "groupHint": "Désactivez la recherche sémantique pour grouper les prompts ou trouver les doublons.",
+      "mode": "Mode de recherche",
+      "auto": "Automatique",
+      "literal": "Par mots",
+      "meaning": "Par sens",
+      "matches": "Images similaires : {{formatted}}",
+      "unavailable": "La recherche par sens est indisponible. Essayez une recherche par mots.",
+      "groupHint": "La recherche de consignes et de doublons utilise les mots.",
       "toggle": "Recherche sémantique",
-      "hint": "Classer les œuvres par sens plutôt que par les mots exacts du prompt (encodeur de texte MobileCLIP2)"
+      "hint": "Le mode automatique cherche les mots, puis les images de sens proche si aucun mot ne correspond."
     },
     "detector": {
       "level": "Classement",
@@ -2013,6 +2187,12 @@
       "artifacts": "Artefacts"
     },
     "folders": {
+      "partial": "Chargées : {{n}} · partiel",
+      "emptyFolder": "Aucune image dans ce dossier.",
+      "grouping": "Grouper les dossiers",
+      "topics": "Par thème",
+      "disk": "Sur le disque",
+      "unfiled": "Sans dossier",
       "tab": "Dossiers",
       "untitled": "Sans description",
       "loading": "Création des dossiers…",
@@ -2041,6 +2221,9 @@
       "cool": "Froides",
       "dark": "Sombres",
       "light": "Claires",
+      "combine": "Sélectionnez les couleurs à retrouver ensemble dans une image. Cliquez à nouveau pour retirer une couleur.",
+      "selected": "Couleurs sélectionnées",
+      "remove": "Retirer la couleur {{hex}}",
       "swatch": "Couleur {{hex}}, images : {{count}}",
       "none": "Aucune couleur dans ce thème",
       "empty": "Les couleurs apparaissent après l’indexation des images"
@@ -2129,7 +2312,6 @@
     "steps": {
       "title": "Étapes suivantes",
       "asReference": "Comme référence",
-      "asControl": "Comme contrôle",
       "repeat": "Répéter les réglages",
       "repeatAll": "Tout répéter",
       "repeatNoSeed": "Répéter sans la graine",
@@ -2140,11 +2322,13 @@
       "replayUpscaleQueued": "L’agrandissement enregistré a été mis en file d’attente.",
       "replayUpscaleFailed": "Impossible de mettre l’agrandissement enregistré en file d’attente.",
       "repeated": "Les réglages sont dans le formulaire.",
+      "restore": "Répéter la génération",
+      "restoreTip": "Ouvrir cette image et ses réglages dans Créer sans lancer de génération",
+      "quantChanged": "Cette image utilisait {{prior}}. La quantification actuelle est {{current}}. Les autres réglages ont été rétablis.",
       "cannotRepeat": "Cette image n'a pas ce réglage à répéter.",
       "cannotUpscale": "Cette image ne peut pas être agrandie maintenant.",
       "openInCreate": "Ouvrez l'image dans Créer pour l'agrandir.",
       "stage5": "Arrive avec le canevas.",
-      "stage6": "Arrive avec le contrôle par image.",
       "referenceSoon": "La section des références n'est pas encore prête.",
       "repeatWait": "L'enregistrement de l'image est encore en cours de lecture.",
       "modelAmbiguous": "Impossible d’identifier le modèle enregistré sans ambiguïté : plusieurs modèles installés portent le même nom.",
@@ -2157,6 +2341,9 @@
     "compare": {
       "steps": "Comparer les aperçus",
       "step": "Image {{step}}",
+      "archive": "Bibliothèque",
+      "search": "Rechercher par description dans la bibliothèque",
+      "input": "Image originale",
       "firstStep": "Première image",
       "secondStep": "Deuxième image",
       "unavailableStep": "L’image {{step}} n’est plus disponible",
@@ -2166,6 +2353,8 @@
       "curtain": "Rideau",
       "flicker": "Clignotement",
       "difference": "Différence",
+      "pickA": "Choisir l’image principale (A)",
+      "pickB": "Choisir l’image à comparer (B)",
       "with": "Avec",
       "choose": "Choisir une image",
       "parent": "L'original",
@@ -2217,9 +2406,13 @@
     "title": "Paramètres",
     "close": "Fermer",
     "done": "Terminé",
+    "hardware": {
+      "catalog": "Sélectionnez et téléchargez les modèles de génération dans Modèles.",
+      "failed": "Impossible de déterminer le rôle des composants."
+    },
     "sections": {
-      "models": "Modèles",
-      "modelsHint": "Moteurs locaux, quantifications et préréglage matériel",
+      "models": "Matériel",
+      "modelsHint": "GPU, mémoire, moteurs et composants auxiliaires",
       "cloud": "Services cloud",
       "cloudHint": "La clé OpenRouter pour les moteurs cloud",
       "quality": "Diagnostic",
@@ -2227,6 +2420,10 @@
       "network": "Réseau",
       "networkHint": "Proxy pour le téléchargement des modèles et le cloud",
       "interface": "Langue et apparence",
+      "library": "Bibliothèque",
+      "libraryHint": "Miniatures, format des originaux, évaluation des images et aperçus de génération",
+      "detectors": "Détecteurs",
+      "detectorsHint": "Analyse des images, étiquettes, préréglages et nouvelle analyse",
       "interfaceHint": "Langue, thème, couleur d'accent, échelle, mode d'aide et sons",
       "voice": "Saisie vocale",
       "voiceHint": "Packs de reconnaissance vocale pour dicter un prompt",
@@ -2337,6 +2534,10 @@
   "settings": {
     "sounds": "Sons de notification",
     "vision": {
+      "planned": "Appareil configuré : {{device}}",
+      "noModels": "Aucun modèle de sélection complet n’est installé.",
+      "vulkanHint": "Avec Vulkan, le GPU traite l’image. Le processeur affine le masque et traite le texte.",
+      "vulkanUnavailable": "Vulkan est indisponible. Choisissez un autre périphérique.",
       "title": "Appareil de sélection intelligente",
       "active": "Actuel : {{device}}",
       "unavailable": "CUDA est indisponible.",
@@ -2425,6 +2626,28 @@
     "supportPageButton": "Tous les moyens de soutenir, avec les instructions"
   },
   "canvasRegion": {
+    "settings": "Réglages de retouche locale",
+    "feather": "Contour progressif",
+    "generate": "Générer",
+    "resolution": "Taille de zone",
+    "resolutionHint": "Grand côté de la zone générée, sans redimensionner la toile. La taille peut diminuer selon la limite de pixels du modèle.",
+    "inpaint": {
+      "dedicated": "Modèle spécialisé",
+      "latent": "Masque latent",
+      "software": "Fusion douce",
+      "native": "Masque natif",
+      "marked_reference": "Référence annotée",
+      "reference_only": "Référence seule",
+      "manual": "Choix manuel pour cette zone.",
+      "current": "Le modèle actuel prend en charge cette méthode.",
+      "preferred": "Un modèle local de retouche spécialisée est installé.",
+      "fallback": "Le modèle actuel ne permet pas cette retouche. Un modèle local compatible est utilisé."
+    },
+    "dragEdge": "Faites glisser un bord du cadre, sans dépasser la limite d’origine.",
+    "sourceEdge": "Limite du canevas d’origine",
+    "resultSize": "Résultat : {{width}} × {{height}} px",
+    "mainPrompt": "Utilise la consigne principale",
+    "noMainPrompt": "Sans consigne · ajoutez du texte en bas",
     "dockBar": "Ancrer sous la toile",
     "bar": "Commandes de zone",
     "drag": "Déplacer les commandes (flèches pour ajuster)",
@@ -2506,20 +2729,30 @@
       "whole": "Image entière"
     },
     "verb": {
-      "fill": "Remplir",
-      "add": "Ajouter",
-      "replace": "Remplacer",
-      "edit": "Modifier",
-      "remove": "Retirer",
+      "redraw": "Retouche locale",
+      "fill": "Prolonger le fond",
+      "add": "Ajouter un objet",
+      "replace": "Remplacer un objet",
+      "edit": "Modifier par texte",
+      "remove": "Retirer un objet",
       "extend": "Étendre",
-      "refine": "Affiner"
+      "refine": "Affiner les détails"
+    },
+    "outcome": {
+      "redraw": "Redessine la zone. Sans texte, seul l’original sert de guide.",
+      "fill": "Prolonge les couleurs et la texture autour de la sélection.",
+      "add": "Décrivez ce qu’il faut ajouter dans la sélection.",
+      "replace": "Décrivez ce qui doit remplacer la sélection.",
+      "edit": "Précisez la modification, par exemple la couleur du vêtement.",
+      "remove": "Retire l’objet et reconstitue le fond.",
+      "extend": "Complète l’image jusqu’aux nouvelles limites du cadre.",
+      "refine": "Demande au modèle d’affiner les détails existants."
     },
     "reason": {
       "chooseModel": "Choisissez un modèle.",
       "modelUnavailable": "Ce modèle est indisponible.",
       "unsupported": "Ce modèle ne prend pas cette opération en charge.",
       "frameInvalid": "Réglez le cadre selon le pas et les limites de taille du modèle.",
-      "noRemoval": "Pour vérifier la suppression de l’objet, installez un modèle de sélection par point.",
       "needPrompt": "Saisissez une instruction pour cette opération.",
       "sourceMissing": "Ouvrez une œuvre de la bibliothèque comme source.",
       "areaLimit": "Réduisez la bande à redessiner à 256 pixels au maximum.",
@@ -2620,6 +2853,7 @@
     "streamLost": "Connexion au flux d'événements perdue"
   },
   "canvas": {
+    "renameLayer": "Renommer le calque",
     "text": {
       "add": "Ajouter du texte",
       "edit": "Modifier le texte",
@@ -2687,6 +2921,8 @@
     "returnToPreview": "Revenir à l’aperçu",
     "filterCompositing": "Modifiez l’opacité et le mode de fusion sur le calque parent.",
     "title": "Canevas",
+    "detachTools": "Détacher la barre d’outils",
+    "dockTools": "Ancrer la barre d’outils",
     "panelSize": "Rétablir la taille · Redimensionner avec les flèches",
     "toolOptions": "Réglages de l'outil",
     "tabs": {
@@ -2792,7 +3028,25 @@
       "eraser": "Gomme",
       "eyedropper": "Pipette",
       "heal": "Correction localisée",
-      "textKeys": "Entrée pour écrire. Ctrl+Entrée ou Échap pour terminer et revenir au canevas.",
+      "textKeys": "Cliquez ou appuyez sur Entrée pour écrire. Tracez un cadre pour ajuster le texte. Ctrl+Entrée enregistre, Échap annule.",
+      "healLoading": "Chargement de la gomme…",
+      "healBusy": "Suppression du détail…",
+      "shapes": "Formes",
+      "shape_line": "Ligne",
+      "shape_arrow": "Flèche",
+      "shape_rectangle": "Rectangle ou carré",
+      "shape_ellipse": "Ellipse ou cercle",
+      "shape_triangle": "Forme triangulaire",
+      "shapeStroke": "Contour",
+      "shapeWidth": "Épaisseur (px)",
+      "shapeFill": "Remplissage",
+      "shapeFillColor": "Couleur de remplissage",
+      "shapeTip": "Faites glisser sur la toile. Maj égalise les côtés, Échap annule.",
+      "shapeLineTip": "Faites glisser sur la toile. Maj règle l’angle par pas de 45°, Échap annule.",
+      "maskBrush": "Pinceau de masque",
+      "maskAdd": "Ajouter",
+      "maskErase": "Gommer",
+      "maskClear": "Effacer le masque",
       "healTip": "Recouvrez le détail et ses bords",
       "healHint": "Réduisez le trait et laissez le fond visible autour. Pour les grands objets, choisissez Retirer.",
       "sampleTransparent": "Ce pixel est transparent. Choisissez un pixel visible.",
@@ -2816,9 +3070,17 @@
     },
     "untitled": "Canevas",
     "cutout": {
+      "recover": "Remplir le fond",
+      "recoverHint": "Restaurer le fond sous la découpe avec MI-GAN.",
+      "recovered": "Fond restauré",
+      "snapshotFailed": "Impossible de combler les trous de la découpe pour la génération. Les calques sont intacts. Masquez le masque de découpe ou réessayez.",
+      "recoveryFailed": "Impossible de restaurer le fond. La sélection est conservée. Décochez « Remplir le fond » et découpez à nouveau pour laisser un trou.",
       "copy": "Copier sur un calque",
       "dragScale": "Faites glisser pour redimensionner la sélection sur un nouveau calque. Flèches : pas de 10 %.",
       "recolour": "Recolorer",
+      "stroke": "Contour",
+      "strokeWidth": "Épaisseur du contour en pixels",
+      "strokeHint": "Tracer le contour intérieur de la sélection sur un nouveau calque avec la couleur de premier plan",
       "recolourHint": "Recolorer la sélection sur un nouveau calque en conservant la lumière, les ombres et la texture",
       "action": "Découper dans un calque",
       "fillAction": "Découper et remplir",
@@ -2828,11 +3090,20 @@
       "scale": "Échelle"
     },
     "neuralize": {
+      "preparing": "Préparation du canevas…",
       "expandPrompt": "Développer le prompt et les outils",
       "collapsePrompt": "Réduire le prompt et les outils",
       "action": "Retoucher par IA",
       "hint": "img2img avec le prompt",
-      "tip": "Envoyer le canevas modifié dans img2img : utilise le prompt et la force du formulaire"
+      "title": "Transformer par IA",
+      "visible": "Calques visibles ·",
+      "words": "Que modifier ?",
+      "less": "Garder les détails",
+      "more": "Modifier davantage",
+      "passes": "Passages",
+      "run": "Générer",
+      "promptOnly": "Texte seul",
+      "tip": "Configurer img2img pour tous les calques visibles."
     },
     "done": "Terminé"
   },
@@ -2842,6 +3113,19 @@
     "fsGesture": "Ce navigateur exige une action de votre part. Utilisez le raccourci plein écran dans la fenêtre.",
     "fsUnavailable": "Le navigateur ne peut pas passer en plein écran. Vérifiez ses autorisations.",
     "esc": "Fermer / quitter le plein écran"
+  },
+  "cloudRoutes": {
+    "mode": "Lieu du traitement",
+    "create": "Génération",
+    "edit": "Retouche",
+    "upscale": "Agrandissement",
+    "limit": "Plafond quotidien (USD)",
+    "hint": "0 signifie sans limite. Enregistrer ne lance aucune tâche et n’active pas le réseau. Les opérations en ligne peuvent être payantes. Ce réglage ne plafonne pas les frais chez le fournisseur.",
+    "invalid": "Saisissez un nombre de 0 à 10 000 avec six décimales au maximum.",
+    "saved": "Réglages enregistrés",
+    "limitError": "Plafond non enregistré. Les choix de traitement restent inchangés.",
+    "routeError": "Choix de traitement non confirmés. Vérifiez les réglages enregistrés avant le lancement.",
+    "loadError": "Lecture des réglages du cloud impossible."
   },
   "lazy": {
     "loading": "Chargement de cette partie de la fenêtre…",
@@ -2898,7 +3182,7 @@
     },
     "action": {
       "palette": "Palette de commandes",
-      "projects": "Projets",
+      "projects": "Dossier de sortie",
       "settings": "Paramètres",
       "help": "Aide",
       "work": "Mode travail seul",
@@ -3112,7 +3396,7 @@
     "gpuTitle": "Carte graphique",
     "gpuNoNvidia": "Aucun pilote NVIDIA trouvé. Les étapes locales s'exécuteront sur le processeur (plus lent) ou dans le cloud.",
     "gpuNoDevice": "Le pilote NVIDIA est installé, mais aucune carte NVIDIA n'est visible. Les étapes locales s'exécuteront sur le processeur ou dans le cloud.",
-    "gpuMissing": "La carte graphique {{index}} choisie dans Réglages → Modèles → Carte graphique n'est pas dans cet ordinateur (il y a : {{cards}}). Choisissez-en une autre ; d'ici là les étapes locales tournent sur le processeur.",
+    "gpuMissing": "La carte graphique {{index}} choisie dans Réglages → Matériel → Carte graphique n'est pas dans cet ordinateur (il y a : {{cards}}). Choisissez-en une autre ; d'ici là les étapes locales tournent sur le processeur.",
     "gpuCudaInit": "Le pilote NVIDIA n'a pas répondu. Réinstallez-le ou mettez-le à jour ; en attendant, les étapes locales s'exécutent sur le processeur.",
     "gpuDriverOld": "Le pilote {{driver}} prend en charge CUDA {{cuda}}, mais les moteurs GPU exigent le pilote {{min}} ou plus récent (CUDA 13). Mettez le pilote à jour ; en attendant, les étapes locales s'exécutent sur le processeur.",
     "gpuTooOld": "{{name}} (capacité de calcul {{cc}}) est antérieure à Turing ({{min}}), exigée par CUDA 13. Les étapes locales s'exécuteront sur le processeur ou dans le cloud.",
@@ -3181,14 +3465,14 @@
     "pinned": "épinglé : reste jusqu'à ce que vous libériez la carte",
     "pin": "Épingler le modèle : ne pas le décharger au repos",
     "unpin": "Désépingler le modèle : le laisser partir au repos",
-    "pinFailed": "L'épinglage n'a pas changé : {{reason}}. Réessayez ou changez-le dans Réglages → Modèles → Mémoire.",
-    "modeFailed": "Le mode mémoire n'est pas passé à « {{mode}} » : {{reason}}. Réessayez ou choisissez-le dans Réglages → Modèles → Mémoire.",
-    "quantFailed": "La quantification de {{model}} n'est pas revenue en automatique : {{reason}}. Elle reste {{quant}} ; réessayez ou cliquez sur « Automatique » dans Réglages → Modèles → Mémoire.",
+    "pinFailed": "L'épinglage n'a pas changé : {{reason}}. Réessayez ou changez-le dans Réglages → Matériel → Mémoire.",
+    "modeFailed": "Le mode mémoire n'est pas passé à « {{mode}} » : {{reason}}. Réessayez ou choisissez-le dans Réglages → Matériel → Mémoire.",
+    "quantFailed": "La quantification de {{model}} n'est pas revenue en automatique : {{reason}}. Elle reste {{quant}} ; réessayez ou cliquez sur « Automatique » dans Réglages → Matériel → Mémoire.",
     "readFailed": "Le modèle chargé est inconnu : {{reason}}. La question est reposée toutes les quelques secondes.",
     "quantAuto": "{{model}} : quantification de nouveau automatique (actuellement {{quant}})",
     "retry": "Réessayer",
     "calibrateLoaded": "Étalonner {{model}} : trois images courtes mesurent sa mémoire et son temps",
-    "calibrateFailed": "L'étalonnage n'a pas abouti : {{reason}}. Les mesures précédentes sont gardées ; réessayez ou étalonnez dans Réglages → Modèles → Mémoire."
+    "calibrateFailed": "L'étalonnage n'a pas abouti : {{reason}}. Les mesures précédentes sont gardées ; réessayez ou étalonnez dans Réglages → Matériel → Mémoire."
   },
   "monitor": {
     "popOut": "Détacher le moniteur de ressources",
@@ -3309,7 +3593,7 @@
       "lora": "Ajoute des LoRA et des styles à une image",
       "library": "Garde chaque image avec la recette qui l'a produite"
     },
-    "stats": "Rien ne part vers le hub des studios, pas même une demande de nouvelles, tant que vous n'avez pas coché cette case.",
+    "stats": "La case est cochée par défaut. L’envoi démarre après confirmation. Décochez-la pour ne pas envoyer de statistiques.",
     "pictureTitle": "Votre première image",
     "pictureLead": "Gardez l'exemple ou écrivez vos mots, puis appuyez sur Créer.",
     "examplePrompt": "Un phare sur une falaise à l'aube, brume douce sur la mer, photographie argentique",
@@ -3361,6 +3645,7 @@
     "retry": "Réessayer"
   },
   "hub": {
+    "confirmStatistics": "Confirmer l’envoi de statistiques",
     "why": "Savoir combien de personnes utilisent Art Studio et pour quoi aide à décider de la suite. Rien de personnel : ni images, ni descriptions, ni noms de fichiers — seulement des compteurs de tâches, les fonctions du studio utilisées (par leur nom, jamais avec quoi), les modèles de chaque étape, la version, un numéro d’ordinateur commun à nos programmes (un hachage irréversible, pas le numéro du système), la classe de carte graphique, la raison d’un échec, chemins, noms et texte entre guillemets retirés sur cet ordinateur avant l’envoi.",
     "checkbox": "Envoyer des statistiques d'utilisation anonymes",
     "what": "Ce qui est envoyé",
@@ -3563,6 +3848,20 @@
       "wontRun": "s’installe, mais ne démarrera pas",
       "notSupported": "non pris en charge"
     },
+    "baseCatalog": {
+      "vram": "Mémoire vidéo · {{vram}}",
+      "title": "Modèles de base",
+      "family": "Famille",
+      "version": "Version du modèle",
+      "local": "Sur le disque",
+      "partial": "Partiel",
+      "details": "Fichiers et détails",
+      "use": "Utiliser {{quant}}",
+      "files": "Fichiers du modèle",
+      "other": "Autres fichiers",
+      "download": "Télécharger {{quant}} · {{size}}",
+      "downloadFrom": "Télécharger {{quant}} · dès {{size}}"
+    },
     "families": {
       "title": "Ensembles de modèles",
       "sets": "Ensembles de modèles",
@@ -3657,7 +3956,7 @@
       "commandRecommended": "Installer l'ensemble recommandé pour cette carte",
       "installSetCommand": "Installer l'ensemble {{name}}",
       "noRecommended": "Le catalogue ne recommande aucun ensemble pour cette carte.",
-      "started": "Le téléchargement de {{name}} a commencé. Suivez-le dans la section Modèles.",
+      "started": "Le téléchargement de {{name}} a commencé",
       "alreadyWhole": "Rien à télécharger : {{name}} est déjà sur le disque.",
       "update": "Remplacer les révisions précédentes",
       "apply": "Appliquer les réglages",
@@ -3732,6 +4031,18 @@
       "retry": "Réessayer"
     },
     "openSite": "Ouvrir sur le site",
+    "generateExample": {
+      "profile": "Modèle d’origine non confirmé. Étapes, guidage et échantillonnage par défaut du modèle local, sans consigne négative.",
+      "run": "Générer",
+      "prompt": "Cet exemple n’a pas de description.",
+      "model": "Aucun modèle compatible installé. Consultez les modèles.",
+      "unsupported": "Les réglages disponibles ne permettent pas de reproduire cet exemple.",
+      "local": "Passez à la génération locale pour utiliser cet exemple.",
+      "failed": "Impossible de mettre cet exemple en file d’attente. Réessayez.",
+      "target": "En local : {{model}} · {{width}} × {{height}}",
+      "noLoras": "Sans les LoRA de l’exemple"
+    },
+    "checkpointOffline": "Fichier enregistré, mais indisponible pour la génération. Utilisez le mode local, le modèle de base installé et un fichier GGUF ou SafeTensors compatible et vérifié.",
     "toCreate": "Vers le générateur",
     "needs": "Nécessite : {{list}}",
     "needsKey": "Nécessite une clé du site",
@@ -3742,6 +4053,10 @@
       "more": "Plus",
       "less": "Moins",
       "examples": "Exemples",
+      "showExample": "Afficher",
+      "hideExample": "Masquer",
+      "showAllExamples": "Tout afficher",
+      "hideAllExamples": "Tout masquer",
       "noExamples": "Le site ne montre aucun exemple pour cette version.",
       "download": "Téléchargement",
       "triggers": "Mots déclencheurs",
@@ -4148,7 +4463,7 @@
       "start": {
         "title": "La première image",
         "p1": "Ouvrez Création, écrivez ce qui doit figurer sur l'image et appuyez sur Créer ({{create}}). L'image apparaît au centre ; ses réglages sont dans le panneau de droite.",
-        "p2": "Il faut d'abord un modèle sur l'ordinateur : Paramètres › Modèles montre ce qui est téléchargé et la place que cela prend.",
+        "p2": "Il faut d'abord un modèle sur l'ordinateur : Modèles montre ce qui est téléchargé et la place que cela prend.",
         "p3": "Chaque résultat est une nouvelle œuvre : rien n'est écrasé, et l'œuvre garde les réglages avec lesquels elle a été faite."
       },
       "settings": {
@@ -4177,13 +4492,13 @@
       "symptoms": {
         "title": "Que faire si…",
         "memoryHead": "La carte n'a plus de mémoire",
-        "memory": "Fermez les programmes qui utilisent la carte (un jeu, un navigateur avec de la vidéo, un autre studio) : le moniteur de l'en-tête montre combien de mémoire de la carte est prise. Choisissez ensuite un ensemble de modèles plus petit dans Paramètres › Modèles.",
+        "memory": "Fermez les programmes qui utilisent la carte (un jeu, un navigateur avec de la vidéo, un autre studio) : le moniteur de l'en-tête montre combien de mémoire de la carte est prise. Choisissez ensuite un ensemble de modèles plus petit dans Modèles.",
         "slowHead": "Les images se créent lentement",
         "slow": "Regardez le moniteur de l'en-tête pendant qu'une image se crée. Si la mémoire de la carte est pleine, le modèle ne tient pas et la mémoire de l'ordinateur est utilisée, ce qui est bien plus lent : libérez la carte ou choisissez un ensemble plus petit. La première image après le démarrage est plus longue, car le modèle se charge.",
         "crashHead": "Le programme se ferme ou une image échoue sur un ordinateur ancien",
         "crash": "Mettez à jour le pilote de la carte : les cartes NVIDIA ont besoin du pilote {{driver}} ou plus récent pour la version la plus rapide. Créez ensuite un rapport dans Paramètres › Diagnostic et envoyez-le avec « Signaler un problème » : il contient les journaux qui disent ce qui a échoué.",
         "loadHead": "Un modèle ne se charge pas",
-        "load": "Ouvrez Paramètres › Modèles : un fichier manquant ou téléchargé en partie y est signalé et peut être retéléchargé. Vérifiez que le disque des modèles a de la place."
+        "load": "Ouvrez Modèles : un fichier manquant ou téléchargé en partie y est signalé et peut être retéléchargé. Vérifiez que le disque des modèles a de la place."
       },
       "memory": {
         "title": "Qui occupe la mémoire de la carte",
@@ -4546,6 +4861,7 @@
     }
   },
   "assistant": {
+    "contextLimit": "La demande et les pièces jointes dépassent le contexte du modèle. Raccourcissez le texte, retirez la pièce jointe ou choisissez un modèle avec un contexte plus long.",
     "title": "Assistant IA",
     "short": "IA",
     "provider": "Fournisseur de l’assistant",
@@ -4579,9 +4895,38 @@
     "improvePrompt": "Améliorer le prompt (anglais)",
     "translatePrompt": "Traduire le prompt en anglais",
     "useAgentInPanel": "Utiliser l’agent MCP connecté dans le panneau Assistant et les outils de prompt",
-    "sharedVisionBadge": "Vision, 0 Mo",
-    "sharedTextBadge": "Texte seul, 0 Mo",
-    "openrouterModelPlaceholder": "ID modèle OpenRouter (ex. qwen/qwen3.5-4b)",
+    "sharedVisionBadge": "Accepte les images",
+    "sharedTextBadge": "Texte seul",
+    "router": {
+      "use": "Utiliser OpenRouter",
+      "choose": "Modèle de chat OpenRouter",
+      "search": "Rechercher un modèle ou un fournisseur",
+      "all": "Tous",
+      "context": "Contexte : {{size}}",
+      "tools": "Outils",
+      "reload": "Actualiser les modèles",
+      "loading": "Chargement des modèles…",
+      "missing": "Connectez OpenRouter dans les paramètres du cloud.",
+      "offline": "La liste est indisponible hors ligne.",
+      "failed": "Impossible de charger les modèles OpenRouter.",
+      "empty": "Aucun modèle de chat disponible pour cette clé.",
+      "noMatches": "Aucun modèle correspondant.",
+      "needsVision": "Choisissez un modèle acceptant les images pour envoyer la pièce jointe.",
+      "notice": "Le choix du modèle active OpenRouter. Envoyer un message partage l’historique avec le cloud et peut entraîner des frais.",
+      "dedicated": "Modèles dédiés à l’assistant",
+      "sort": "Trier les modèles",
+      "popular": "Popularité",
+      "price": "Prix croissant (3:1)",
+      "provider": "Par fournisseur",
+      "recommended": "Recommandé",
+      "rates": "Entrée {{input}} · sortie {{output}} par million de tokens",
+      "rankSource": "Classement OpenRouter",
+      "restart": "Redémarrez Art Studio pour charger les modèles OpenRouter.",
+      "cloud": "L’envoi partage l’historique avec le cloud. Frais possibles.",
+      "bundles": "Ensembles compatibles",
+      "onDisk": "Installé",
+      "installed": "Sur le disque · inclus avec les modèles d’image"
+    },
     "externalUrlPlaceholder": "URL serveur OpenAI (ex. http://127.0.0.1:11434/v1)",
     "externalModelPlaceholder": "Nom du modèle serveur (ex. qwen3.5:4b)"
   },
@@ -4698,7 +5043,8 @@
     "threshold": "Seuil des étiquettes",
     "thresholdHint": "Une valeur plus basse affiche plus d’étiquettes et plus de bruit.",
     "statusLabels": "Étiquettes : {{version}}",
-    "statusModels": "Modèles : S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
+    "deviceCpu": "Les détecteurs utilisent le processeur (CPU).",
+    "statusModels": "Fichiers : MobileCLIP2 S2 {{s2}} · Recherche par texte {{text}} · Freepik NSFW {{nsfw}} · NudeNet {{nudenet}} · Lumina {{lumina}}",
     "statusPreset": "Préréglage :",
     "quality": "Note de qualité",
     "customPresetName": "Nom du préréglage",
@@ -4736,6 +5082,10 @@
   }
 ,
   "editor": {
+    "choose": "Sélectionnez une image dans la bibliothèque, puis ouvrez l’éditeur.",
+    "library": "Ouvrir la bibliothèque",
+    "replace": "Ouvrir une autre image ?",
+    "discardOpen": "Ignorer les modifications et ouvrir",
     "sourceRestored": "Original rouvert. Les modifications non enregistrées ne sont pas restaurées.",
     "title": "Éditeur",
     "back": "Retour au studio",

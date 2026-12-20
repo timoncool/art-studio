@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SlidersHorizontal } from "lucide-react";
 import { canvasError } from "../canvasApi";
 import { isCanvasConflict, useCanvas, type CanvasTab } from "../canvasStore";
 import {
@@ -191,10 +192,11 @@ export default function CanvasAdjustment({ tab }: { tab: CanvasTab }) {
     }
   };
   const reason = issue?.id === tab.activeLayerId && issue.reason;
-  return <div style={{ padding: "4px 8px 8px", display: "grid", gap: 6 }}>
+  const title = t(typeof target !== "string" && target.filter ? "canvas.adjustment.edit" : "canvas.adjustment.add");
+  return <div className="cv-adjust-trigger">
     <button ref={trigger} type="button" className="cr-chip cr-small" aria-expanded={!!session}
-      aria-controls={session ? id : undefined} onClick={open} style={{ justifySelf: "start" }}>
-      {t(typeof target !== "string" && target.filter ? "canvas.adjustment.edit" : "canvas.adjustment.add")}
+      aria-controls={session ? id : undefined} onClick={open} aria-label={title} title={title}>
+      <SlidersHorizontal size={15} /><span>{title}</span>
     </button>
     {!session && reason && <small role="status">{t(reason === "stale" ? "canvas.stale" : `canvas.adjustment.${reason}`)}</small>}
     {session && <Editor session={session} close={close} id={id} />}

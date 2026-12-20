@@ -32,6 +32,87 @@ fn no_jobs() -> HashMap<String, u32> {
 }
 
 #[test]
+fn loose_work_uses_one_store_with_independent_heads_and_revisions() {
+    use crate::documents::SaveReason;
+    use crate::library::{tests::new_work, Library};
+
+    let root = tempfile::tempdir().unwrap();
+    let projects = store(root.path());
+    let library = Library::new(root.path().join("lib"));
+    let a = library.add(new_work("first", 1)).unwrap();
+    let b = library.add(new_work("second", 2)).unwrap();
+    let c = library.add(new_work("third", 3)).unwrap();
+    let first = projects.canvas_open_work(&library, None, &a.id).unwrap();
+    let mut document = projects.canvas_get(&first.pid, &first.id, None).unwrap().document;
+    document.edit_metadata = Some(Map::from_iter([("caption".into(), json!("original edit"))]));
+    let save = projects.canvas_prepare(&library, &first.pid, &first.id, first.head.clone(), SaveReason::Edit, document).unwrap();
+    let (second, third) = std::thread::scope(|scope| {
+        let second = scope.spawn(|| projects.canvas_open_work(&library, None, &b.id).unwrap());
+        let third = scope.spawn(|| projects.canvas_open_work(&library, None, &c.id).unwrap());
+        (second.join().unwrap(), third.join().unwrap())
+    });
+    assert_eq!(first.pid, second.pid);
+    assert_eq!(first.pid, third.pid);
+    assert_ne!(first.id, second.id);
+    assert_ne!(second.id, third.id);
+    assert_ne!(first.id, third.id);
+    assert_ne!(second.revision, third.revision);
+    // Opening another document must not invalidate a prepared edit to this one.
+    let saved = projects.canvas_commit(&first.pid, &first.id, save).unwrap();
+    assert_eq!(saved.revision, 4);
+    let restarted = Projects::new(root.path());
+    let reopened = restarted.canvas_open_work(&library, None, &a.id).unwrap();
+    assert_eq!((reopened.pid, reopened.id, reopened.head, reopened.revision),
+        (first.pid.clone(), first.id.clone(), saved.head, saved.revision));
+    let view = restarted.canvas_get(&first.pid, &first.id, None).unwrap();
+    assert_eq!(view.document.edit_metadata.unwrap()["caption"], "original edit");
+    assert_eq!(restarted.canvas_open_work(&library, None, &b.id).unwrap().head, second.head);
+    let list = restarted.list(&query(), 0, &no_jobs()).unwrap();
+    assert_eq!(list.total, 1);
+    assert_eq!(list.projects.len(), 1);
+    assert_eq!(list.resume, None);
+    assert_eq!(serde_json::to_value(&list).unwrap()["projects"][0]["is_canvas_storage"], true);
+    assert!(library.get(&a.id).unwrap().work.project.is_none());
+}
+
+#[test]
+fn explicit_and_legacy_canvas_projects_are_distinguished_without_migrating_files() {
+    use crate::library::{tests::new_work, Library};
+
+    let root = tempfile::tempdir().unwrap();
+    let projects = store(root.path());
+    let library = Library::new(root.path().join("lib"));
+    let a = library.add(new_work("legacy", 4)).unwrap();
+    let b = library.add(new_work("loose", 5)).unwrap();
+    let c = library.add(new_work("named", 6)).unwrap();
+    let legacy = projects.canvas_open_work(&library, None, &a.id).unwrap();
+    rewrite(root.path(), &legacy.pid, |file| {
+        file.as_object_mut().unwrap().remove("canvas_storage");
+        file["name"] = json!("Проект 23");
+        file["canvas"][legacy.id.as_str()]["steps"][0]["at"] = file["created_at"].clone();
+    });
+    let legacy_file = root.path().join("projects").join(&legacy.pid).join("project.json");
+    let bytes = std::fs::read(&legacy_file).unwrap();
+    let explicit = projects.create(Some("Проект 24")).unwrap();
+    projects.canvas_open_work(&library, Some(&explicit.id), &c.id).unwrap();
+    let forced = projects.canvas_open_work_in_new_project(&library, &a.id).unwrap();
+    let blank = projects.canvas_open_blank(None, 8, 8).unwrap();
+    let loose = projects.canvas_open_work(&library, None, &b.id).unwrap();
+    assert_ne!(legacy.pid, loose.pid);
+    assert_eq!(projects.canvas_open_work(&library, None, &a.id).unwrap().id, legacy.id);
+    assert_eq!(std::fs::read(legacy_file).unwrap(), bytes);
+    let flags = || projects.list(&query(), 0, &no_jobs()).unwrap().projects.into_iter()
+        .map(|entry| (entry.id, entry.is_canvas_storage)).collect::<HashMap<_, _>>();
+    let initial = flags();
+    assert_eq!(initial.len(), 5);
+    assert!(initial[&legacy.pid] && initial[&loose.pid]);
+    assert!(!initial[&explicit.id] && !initial[&forced.pid] && !initial[&blank.pid]);
+    projects.patch(&legacy.pid, Some("Compositions"), None).unwrap();
+    projects.patch(&loose.pid, None, Some(true)).unwrap();
+    assert!(flags().values().all(|hidden| !hidden));
+}
+
+#[test]
 fn a_new_project_is_a_folder_with_its_file_a_revision_and_a_numbered_default_name() {
     let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();

@@ -31,10 +31,14 @@ export function ConsentDialog({ onStarted }: { onStarted: () => void }) {
   const asking = useFamilies((s) => s.asking);
   const starting = useFamilies((s) => s.starting);
   if (!asking) return null;
-  return <Question consent={asking} busy={starting} onStarted={onStarted} />;
+  return <FamilyQuestion consent={asking} busy={starting}
+    onConfirm={async () => { if (await useFamilies.getState().start()) onStarted(); }}
+    onCancel={() => useFamilies.getState().ask(null)} />;
 }
 
-function Question({ consent, busy, onStarted }: { consent: Consent; busy: boolean; onStarted: () => void }) {
+export function FamilyQuestion({ consent, busy, onConfirm, onCancel }: {
+  consent: Consent; busy: boolean; onConfirm: () => Promise<void>; onCancel: () => void;
+}) {
   const { t } = useTranslation();
   const none = isEmpty(consent);
   const message = none ? t("models.families.consentEmpty") : [
@@ -47,7 +51,7 @@ function Question({ consent, busy, onStarted }: { consent: Consent; busy: boolea
       extra={!none && consent.modelTerms.length > 0 && (
         <DownloadModelTerms models={consent.modelTerms} />
       )} confirmLabel={t("setup.downloadOne")} disabled={none || consent.fits === false || busy}
-      onConfirm={async () => { if (await useFamilies.getState().start()) onStarted(); }} onCancel={() => useFamilies.getState().ask(null)} />
+      onConfirm={onConfirm} onCancel={onCancel} />
   );
 }
 
@@ -55,7 +59,7 @@ export function InstallTrouble() {
   const { t } = useTranslation();
   const problem = useFamilies((s) => s.installProblem);
   const starting = useFamilies((s) => s.starting);
-  if (starting) return <p className="md-quiet" role="status"><Loader2 size={14} className="animate-spin" /> {t("models.families.starting")}</p>;
+  if (starting) return <span className="sr-only" role="status">{t("models.families.starting")}</span>;
   if (!problem) return <InstallNotes />;
   return (
     <div className="md-note fm-install-trouble" role="alert">
@@ -74,18 +78,19 @@ export function InstallNotes() {
   const last = useFamilies((s) => s.last);
   if (!last) return null;
   const { answer, consent } = last;
-  const started = "download" in answer;
   const unrecognised = "unrecognised" in answer ? answer.unrecognised.text : null;
   const lines = [...answer.wont_run.map((one) => one.text), answer.outdated.text, unrecognised].filter((line): line is string => !!line);
+  const canUpdate = answer.outdated.files.length > 0 && !consent.ask.update;
+  if (!lines.length && !canUpdate) return null;
   return (
     <div className="md-note" role="status">
-      <p>{t(started ? "models.families.started" : "models.families.alreadyWhole", { name: consent.name })}</p>
+      <p>{consent.name}</p>
       {lines.map((line, index) => (
         <p key={index} className="md-status-text">
           {(line === unrecognised || answer.wont_run.some((one) => one.text === line)) && <StatusIcon tone="warn" />}{line}
         </p>
       ))}
-      {answer.outdated.files.length > 0 && !consent.ask.update && (
+      {canUpdate && (
         <button type="button" className="md-btn" onClick={() => useFamilies.getState().askUpdate()}>{t("models.families.update")}</button>
       )}
       <button type="button" className="md-btn" onClick={() => useFamilies.getState().clearLast()}>{t("models.families.dismiss")}</button>

@@ -85,3 +85,46 @@ it("stops the current hover animation when motion is reduced", () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps every chosen swatch visible and removable while the results refresh", () => {
+  const previous = useLibrarySearch.getState();
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const palette = ["#ff0000", "#0000ff", "#ffff00"].map((hex) => ({ hex, count: 3 }));
+  const onChange = vi.fn();
+  try {
+    useLibrarySearch.setState({ facets: {
+      total: 3, model: [], operation: [], project: [], favorite: [], disliked: [], palette,
+    } });
+    const one = { hex: "#ff0000", distance: 16 };
+    const two = { ...one, extra: ["#0000ff"] };
+    const three = { ...one, extra: ["#0000ff", "#ffff00"] };
+    act(() => root.render(<LibraryColorFilter inline value={one} onChange={onChange} />));
+    const buttons = host.querySelectorAll<HTMLButtonElement>(".lb-color-swatch");
+    buttons[1].focus();
+    act(() => buttons[1].click());
+    expect(onChange).toHaveBeenLastCalledWith(two);
+    act(() => {
+      root.render(<LibraryColorFilter inline value={two} onChange={onChange} />);
+      useLibrarySearch.setState({ facets: null, phase: "loading" });
+    });
+    expect(document.activeElement).toBe(buttons[1]);
+    expect(buttons[1].getAttribute("aria-pressed")).toBe("true");
+    act(() => buttons[2].click());
+    expect(onChange).toHaveBeenLastCalledWith(three);
+    act(() => root.render(<LibraryColorFilter inline value={three} onChange={onChange} />));
+    expect(host.querySelectorAll('.lb-color-swatch[aria-pressed="true"]')).toHaveLength(3);
+    act(() => buttons[2].click());
+    expect(onChange).toHaveBeenLastCalledWith(two);
+    const chips = host.querySelectorAll<HTMLButtonElement>(".lb-color-selected button");
+    expect(chips).toHaveLength(4);
+    act(() => chips[0].click());
+    expect(onChange).toHaveBeenLastCalledWith({ hex: "#0000ff", extra: ["#ffff00"], distance: 16 });
+    act(() => chips[3].click());
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    useLibrarySearch.setState(previous, true);
+  }
+});

@@ -1,10 +1,11 @@
+import { transferImages } from "./imageTransfer";
 import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
 import { copyWorkImage } from "../../lib/workCopy";
 import { create } from "zustand";
 import { art, ArtError, nextWorkMarkGeneration, type Recipe, type Work, type WorkSummary } from "../../lib/art";
 import { useCreate, type TaskView } from "./createStore";
 import {
-  activeAfter, extendTo, extensionOf, viewingAfter, marksToFlip, mergedTasks, NO_SELECTION, pendingOf, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
+  activeAfter, extendTo, viewingAfter, marksToFlip, mergedTasks, NO_SELECTION, pendingOf, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
   type Density, type Selection,
 } from "./feedLogic";
 import { branchedFrom, LIVE, stepHistory, type HistoryState } from "./promptHistory";
@@ -201,30 +202,15 @@ export const useFeed = create<FeedState>((set, get) => {
     },
     saveWorks: async (works) => {
       const format = defaultWorkFormat();
-      for (const work of works) {
-        try {
-          const answer = await fetch(exportUrl(art.fileUrl(work), format));
-          if (!answer.ok) throw new Error(`${answer.status} ${answer.statusText}`);
-          const blob = await answer.blob();
-          const extension = extensionOf(blob.type);
-          if (!blob.size || !extension || (format !== "original" && format !== extension)) {
-            throw new Error(`${blob.type || "?"} · ${blob.size} B`);
-          }
-          const link = document.createElement("a");
-          const url = URL.createObjectURL(blob);
-          try {
-            link.href = url;
-            link.download = `${work}.${extension}`;
-            document.body.append(link);
-            link.click();
-          } finally {
-            link.remove();
-            window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-          }
-        } catch (problem) {
-          fail({ key: "create.feed.downloadFailed" }, problem);
-          return;
-        }
+      try {
+        await transferImages(works.map(work => ({
+          work,
+          name: format === "original" ? work : work + "." + format,
+          original: format === "original",
+          source: exportUrl(art.fileUrl(work), format),
+        })));
+      } catch (problem) {
+        fail({ key: "create.feed.downloadFailed" }, problem);
       }
     },
     copyWork: async (work) => {

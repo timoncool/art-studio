@@ -1,16 +1,17 @@
 import { useStore } from "../../store";
 import { useBatch } from "./form/useBatch";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard, Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
-import { openSettings } from "../../lib/settingsNav";
+import { useAssets } from "../models/assetsStore";
+import { RECOMMENDED, useModels } from "../models/modelsStore";
 import { heard } from "../../lib/keyStore";
 import { mainLabel, sameAsTask, type MainLabel } from "./createLogic";
-import { basePlanForLaunch, currentGridPlan, useCreate, type TaskView } from "./createStore";
+import { basePlanForLaunch, currentGridPlan, extendControls, useCreate, type TaskView } from "./createStore";
 import { useSize } from "./form/hooks";
 import { blocking, launchProblems } from "./launch";
-import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
+import { fourVariants, openVariations, pickStartFile, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
 import { contributed, problemsOf, SECTIONS, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
 import { stripComments } from "./prompt/syntax";
@@ -22,6 +23,9 @@ import { useVariants } from "./prompt/variantsStore";
 import { useCanvas } from "../canvas/canvasStore";
 import { activeContextTab, canvasContext, isCurrentContext, launchCanvasContext } from "../canvas/contextLaunch";
 import { regionError } from "../canvas/region/regionApi";
+import { inpaintChoice, useRegion } from "../canvas/region/regionState";
+import { hasInlineText, subscribeInlineText } from "../canvas/fabric/inlineText";
+import { prepareRefinement } from "./neuralize";
 
 const LABEL_KEYS = {
   go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
@@ -49,6 +53,9 @@ export function askToNotify() {
 }
 
 export type Launch = {
+  inpaintLabel?: string;
+  promptOnly?: boolean;
+  chooseRefine?: () => void;
   label: string;
   receipt?: { task: string | null } | null;
   /** The button's name for a screen reader: the label and every reason it does not launch. */
@@ -94,7 +101,16 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
   useCreate((s) => gridOn ? currentGridPlan(s) : null);
   const allVariants = useVariants((s) => s.launch === "all");
   const tab = useCanvas((s) => canvas ? activeContextTab(s) : undefined);
-  const context = canvasContext(!mode && !upscaleRestore && !start && !gridOn && !allVariants ? tab : undefined, model, prompt);
+  const contextual = !mode && !upscaleRestore && !start && !gridOn && !allVariants;
+  const maskKey = contextual && tab?.selection ? JSON.stringify([tab.doc.pid, tab.doc.id, tab.doc.sourceWork]) : null;
+  const mainModelId = useCreate(s => maskKey ? s.modelId : null);
+  const region = useRegion(s => maskKey ? s.documents[maskKey] : undefined);
+  const contextModel = maskKey ? inpaintChoice(region?.cards ?? models, mainModelId, region?.draft.model) : model;
+  const context = canvasContext(contextual ? tab : undefined, contextModel, prompt);
+  const inpaintLabel = maskKey && context.kind !== "create"
+    ? contextModel?.name ?? t("canvasRegion.reason.chooseModel") : undefined;
+  const inline = useSyncExternalStore(subscribeInlineText, () => !!tab && hasInlineText(tab.key));
+  const promptOnly = !!(contextual && context.kind === "create" && tab?.doc.sourceWork && (tab.pixelGeneration > 0 || inline));
   useSections((s) => s.revision + s.shown);
   const [listOpen, setListOpen] = useState(false);
   const beginAttempt = useLaunchAttempt();
@@ -111,11 +127,18 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
     {
       mode, variation, model, prompt, plan: gridOn ? null : plan, sides, hasStart: !!start || hasPicture,
       sections: problemsOf(model, SECTIONS.filter((section) => gridOn || section.id !== "grid")),
-      noWords: mode === "refine" && !!start && modePrompt.trim() === "" && prompt.trim() === "",
+      noWords: (mode === "refine" && !!start && modePrompt.trim() === "") && prompt.trim() === "",
       picture: hasPicture && pictureModel ? { id: pictureModel, card: models.find((card) => card.id === pictureModel) } : null,
     },
     {
-      openPanel: () => set({ panelOpen: true }), openModels: () => openSettings("models"), focusPrompt, pickStart: pickStartFile,
+      openPanel: () => set({ panelOpen: true }),
+      openModels: () => {
+        useModels.getState().close();
+        useAssets.getState().open(null);
+        useModels.getState().setTab(RECOMMENDED);
+        useStore.getState().setSection("models");
+      },
+      focusPrompt, pickStart: pickStartFile,
       useSize: (size) => atSize(size),
       retryPlan: () => { void useCreate.getState().askPlan({ keepRefusal: true }); },
       exit: (exit) => void runMemoryExit(exit), word: (words) => t(words.key, words.values ?? {}),
@@ -151,7 +174,10 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
     if (canvas && (state.upscaleRestore || (state.mode === "upscale" && shownOf(state).unit?.work))) return;
     if (canvas && !state.mode && !state.start && !useGrid.getState().on && useVariants.getState().launch !== "all") {
       const active = activeContextTab(useCanvas.getState());
-      const selectedModel = state.models.find((card) => card.id === state.modelId);
+      const currentMask = active?.selection ? JSON.stringify([active.doc.pid, active.doc.id, active.doc.sourceWork]) : null;
+      const latest = currentMask ? useRegion.getState().documents[currentMask] : undefined;
+      const selectedModel = currentMask ? inpaintChoice(latest?.cards ?? state.models, state.modelId, latest?.draft.model)
+        : state.models.find((card) => card.id === state.modelId);
       const words = stripComments(state.prompt).trim();
       const decision = canvasContext(active, selectedModel, words);
       if (context.kind !== "create" || decision.kind !== "create") {
@@ -159,7 +185,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
           setListOpen(true);
           return;
         }
-        if (!tab || !isCurrentContext(tab)) {
+        if (!tab || !isCurrentContext(tab) || maskKey !== currentMask || (currentMask && selectedModel?.id !== contextModel?.id)) {
           useCreate.setState({ submitError: t("canvas.stale") });
           return;
         }
@@ -176,6 +202,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
         let accepted = false;
         void launchCanvasContext(tab, selectedModel, {
           model: selectedModel.id, prompt: words, strength: Math.min(state.strength / 100, maxStrength),
+          ...(decision.kind === "extend" ? { extendContext: state.extendContext, ...extendControls(state, selectedModel) } : {}),
         }, new AbortController(), () => {
           // Watching the submitted jobs must not hold the next POST open.
           accepted = true;
@@ -209,7 +236,8 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
     askToNotify();
     void send(options);
   };
-  return { label, receipt, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && stops.length > 0, closeList: () => setListOpen(false), go };
+  const chooseRefine = () => prepareRefinement(canvas && !mode, shownOf(useCreate.getState()).unit?.work ?? null);
+  return { label, inpaintLabel, promptOnly, chooseRefine, receipt, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && stops.length > 0, closeList: () => setListOpen(false), go };
 }
 
 const KINDS = { slight: "create.launch.variation.slight", strong: "create.launch.variation.strong", alike: "create.launch.variation.alike" } as const;
@@ -231,7 +259,7 @@ export function useLaunchCommands(launch: Launch) {
     { id: "create-four", label: t("create.launch.fourVariants"), group, disabled: !has, run: onShown((work) => void fourVariants(work)) },
     { id: "create-exact", label: t("create.launch.repeatExactly"), group, disabled: !has, run: onShown((work) => void repeatExactly(work)) },
     { id: "create-settings", label: t("create.launch.repeatSettings"), group, disabled: !has, run: onShown((work) => void repeatSettings(work)) },
-    { id: "create-refine", label: t("create.launch.refine"), group, disabled: !has, run: refineShown },
+    { id: "create-refine", label: t("create.launch.refine"), group, disabled: !has, run: launch.chooseRefine ?? (() => prepareRefinement(false, null)) },
     { id: "create-refine-file", label: t("create.launch.refineFile"), group, run: pickStartFile },
   ]);
 }

@@ -1,14 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Sparkles, X, ExternalLink } from "lucide-react";
+import { StudioIssue } from "./StudioIssue";
 import newsData from "../data/news.json";
 import { HUB_GRADIENTS, HUB_TEXT, hubMediaUrl, hubText, openHubTarget, reportNotice, useHubState, type HubButton, type HubState } from "../lib/studioHub";
 import changelogRaw from "../../../CHANGELOG.md?raw";
 import { useEscapeLayer } from "../lib/escape";
 import { useModalTab } from "../lib/modalTab";
 import { topModal } from "../lib/modal";
-import type { MonitorFocus } from "./ResourceMonitor";
 
 type Localized = Record<string, string>;
 interface NewsItem {
@@ -62,11 +62,13 @@ function parseChangelog(raw: string): ChangelogRelease[] {
   let release: ChangelogRelease | null = null;
   let section: ChangelogSection | null = null;
   for (const line of raw.split(/\r?\n/)) {
-    // Release headings are "## <version> — <date>" ("## Unreleased — <version>" for the pending one).
-    const head = line.match(/^## (\S+) — (\S+)/);
-    if (head) {
-      const unreleased = head[1] === "Unreleased";
-      release = { heading: line.slice(3), unreleased, version: unreleased ? head[2] : head[1], date: unreleased ? "" : head[2], sections: [] };
+    const pending = line.match(/^## Unreleased(?: — (\S+))?\s*$/);
+    const dated = line.match(/^## (\d{4}-\d{2}-\d{2}) — (\S+)\s*$/);
+    const versioned = line.match(/^## (\S+) — (\d{4}-\d{2}-\d{2})\s*$/);
+    if (pending || dated || versioned) {
+      const version = pending?.[1] ?? dated?.[2] ?? versioned?.[1] ?? "";
+      const date = dated?.[1] ?? versioned?.[2] ?? "";
+      release = { heading: line.slice(3), unreleased: !!pending, version, date, sections: [] };
       releases.push(release);
       section = null;
       continue;
@@ -103,7 +105,7 @@ function inline(text: string, key: string): ReactNode[] {
 
 export function NewsBody({ text }: { text: string }) {
   return (
-    <div className="mt-2 space-y-2.5 text-[13px] leading-relaxed text-[var(--color-muted)]">
+    <div className="mt-2 space-y-2.5 text-[14px] leading-relaxed text-[var(--color-text)]">
       {text.split(/\n\s*\n/).map((block, i) => {
         const lines = block.split("\n").filter((l) => l.trim());
         if (lines.length && lines.every((l) => l.trimStart().startsWith("- "))) {
@@ -136,7 +138,7 @@ function NewsTab({ lang, news: NEWS }: { lang: string; news: NewsItem[] }) {
   };
   return (
     <div className="space-y-3">
-      {NEWS.map((n) => (
+      {NEWS.filter(n => n.id.startsWith("hub:")).map((n) => (
         <article key={n.id} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3.5"
           onClickCapture={(e) => {
             if (!(e.target as HTMLElement).closest("a") || !n.id.startsWith("hub:")) return;
@@ -144,7 +146,7 @@ function NewsTab({ lang, news: NEWS }: { lang: string; news: NewsItem[] }) {
           }}>
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="text-[14px] font-semibold">{pick(n.title, lang)}</h3>
-            {n.date && <time className="text-[11px] text-[var(--color-muted)] shrink-0 tabnum" dateTime={n.date}>{new Date(n.date).toLocaleDateString(lang)}</time>}
+            {n.date && <time className="text-[11px] text-[var(--color-muted)] shrink-0 tabnum" dateTime={n.date}>{new Date(n.date).toLocaleDateString(lang, { timeZone: "UTC" })}</time>}
           </div>
           {n.image && <img src={hubMediaUrl(n.image)} alt="" className="mt-2 max-h-56 w-full rounded-md object-cover" />}
           <NewsBody text={pick(n.body, lang)} />
@@ -167,6 +169,9 @@ function NewsTab({ lang, news: NEWS }: { lang: string; news: NewsItem[] }) {
           )}
         </article>
       ))}
+      <StudioIssue items={NEWS.filter(n => !n.id.startsWith("hub:")).map(n => ({
+        id: n.id, date: n.date, title: pick(n.title, lang), body: pick(n.body, lang),
+      }))} renderText={text => <NewsBody text={text} />} />
     </div>
   );
 }
@@ -189,7 +194,7 @@ function ChangelogTab() {
         {releases.map((r) => (
           <section key={r.heading}>
             <h3 className="text-[14px] font-semibold flex items-baseline gap-2">
-              <span>{r.unreleased ? `${t("news.unreleased")} · ${r.version}` : `v${r.version}`}</span>
+              <span>{r.unreleased ? [t("news.unreleased"), r.version].filter(Boolean).join(" · ") : `v${r.version}`}</span>
               {!r.unreleased && <time className="text-[11px] font-normal text-[var(--color-muted)] tabnum" dateTime={r.date}>{r.date}</time>}
             </h3>
             {r.sections.filter((s) => s.items.length).map((s) => (
@@ -220,10 +225,8 @@ function WhatsNewModal({ active, onClose, news, restoreFocus }: {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const monitorSlot = useRef<HTMLDivElement>(null);
-  const monitorScope = useId();
   const scrollTop = useRef(0);
-  const lastFocused = useRef<HTMLElement | MonitorFocus | null>(null);
+  const lastFocused = useRef<HTMLElement | null>(null);
   const dismiss = () => {
     if (!active) return;
     const focused = document.activeElement;
@@ -236,8 +239,7 @@ function WhatsNewModal({ active, onClose, news, restoreFocus }: {
     const surface = dialog.current!;
     const trackFocus = (event: FocusEvent) => {
       if (!(event.target instanceof HTMLElement) || event.target === surface) return;
-      const control = event.target.dataset.monitorFocus;
-      lastFocused.current = control === "chip" || control === "readings" ? control : event.target;
+      lastFocused.current = event.target;
     };
     surface.addEventListener("focusin", trackFocus);
     return () => surface.removeEventListener("focusin", trackFocus);
@@ -246,42 +248,13 @@ function WhatsNewModal({ active, onClose, news, restoreFocus }: {
     if (!active) return;
     const surface = dialog.current!;
     const pane = content.current!;
-    const slot = monitorSlot.current!;
-    const offset = scrollTop.current;
     const previous = lastFocused.current;
-    const control = typeof previous === "string" ? previous : null;
-    const canRestoreFocus = () => topModal(document) === surface;
-    pane.scrollTop = offset;
-
-    const restoreMonitor = () => {
-      const chip = slot.querySelector<HTMLElement>('[data-monitor-focus="chip"]');
-      if (!chip) return false;
-      const target = control === "readings" ? slot.querySelector<HTMLElement>('[data-monitor-focus="readings"]') : chip;
-      if (!target) return false;
-      if (control && document.activeElement === surface && canRestoreFocus()) {
-        target.focus({ preventScroll: true });
-      }
-      return true;
-    };
-    if (canRestoreFocus()) {
-      if (control) surface.focus({ preventScroll: true });
-      else if (previous instanceof HTMLElement && surface.contains(previous)) previous.focus({ preventScroll: true });
-      else close.current?.focus({ preventScroll: true });
+    pane.scrollTop = scrollTop.current;
+    if (topModal(document) === surface) {
+      const target = previous && surface.contains(previous) ? previous : close.current;
+      target?.focus({ preventScroll: true });
     }
-    let observer: MutationObserver | undefined;
-    // The portal can attach after this layout effect, changing both the controls and the scroll range.
-    if ((control || offset !== 0) && !restoreMonitor()) {
-      observer = new MutationObserver(() => {
-        if (!restoreMonitor()) return;
-        pane.scrollTop = offset;
-        observer?.disconnect();
-      });
-      observer.observe(slot, { childList: true, subtree: true });
-    }
-    return () => {
-      scrollTop.current = pane.scrollTop;
-      observer?.disconnect();
-    };
+    return () => { scrollTop.current = pane.scrollTop; };
   }, [active]);
   useLayoutEffect(() => {
     const previous = lastFocused.current;
@@ -290,26 +263,25 @@ function WhatsNewModal({ active, onClose, news, restoreFocus }: {
       close.current?.focus({ preventScroll: true });
     }
   }, [active, news]);
+  useLayoutEffect(() => { if (content.current) content.current.scrollTop = 0; }, [tab]);
   const tabCls = (on: boolean) =>
     `px-3 py-1.5 rounded-md text-[13px] transition-colors ${on ? "bg-[var(--color-surface-2)] text-[var(--color-text)] border border-[var(--color-border)]" : "text-[var(--color-muted)] hover:text-[var(--color-text)] border border-transparent"}`;
   return (
     <div inert={!active} className={`fixed inset-0 z-50 grid place-items-center glass-scrim anim-fade ${active ? "" : "invisible"}`} onClick={dismiss}>
       <div ref={dialog} role="dialog" aria-modal={active ? true : undefined} aria-label={t("news.title")} tabIndex={-1}
-        className="w-[min(92vw,680px)] max-h-[86dvh] flex flex-col overflow-hidden rounded-xl glass-panel anim-pop px-5 py-[min(1.25rem,3dvh)]" onClick={(e) => e.stopPropagation()}>
+        className="w-[min(94vw,760px)] max-h-[88dvh] flex flex-col overflow-hidden rounded-xl glass-panel anim-pop px-5 py-[min(1.25rem,3dvh)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex shrink-0 items-center justify-between mb-[min(0.75rem,2dvh)]">
           <span className="flex items-center gap-2 font-semibold"><Sparkles size={17} className="text-[var(--color-accent)]" />{t("news.title")}</span>
           <button ref={close} type="button" onClick={dismiss} aria-label={t("news.close")} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
         </div>
         <div className="flex min-h-0 flex-col overflow-y-auto">
           <div className="flex shrink-0 gap-1.5 mb-[min(1rem,2dvh)]">
-            <button type="button" onClick={() => setTab("news")} className={tabCls(tab === "news")}>{t("news.tabNews")}</button>
-            <button type="button" onClick={() => setTab("changelog")} className={tabCls(tab === "changelog")}>{t("news.tabChangelog")}</button>
+            <button type="button" aria-pressed={tab === "news"} onClick={() => setTab("news")} className={tabCls(tab === "news")}>{t("news.tabNews")}</button>
+            <button type="button" aria-pressed={tab === "changelog"} onClick={() => setTab("changelog")} className={tabCls(tab === "changelog")}>{t("news.tabChangelog")}</button>
           </div>
-          <div ref={content} tabIndex={0} className="min-h-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent)]">
+          <div ref={content} tabIndex={0} className="min-h-0 overflow-y-auto pe-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent)]">
             {tab === "news" ? <NewsTab lang={i18n.language} news={news} /> : <ChangelogTab />}
           </div>
-          <div ref={monitorSlot} data-resource-monitor-slot data-news-monitor-slot={monitorScope}
-            className="flex shrink-0 justify-end border-t border-[var(--color-border)] mt-[min(0.75rem,2dvh)] pt-[min(0.75rem,2dvh)] empty:hidden" />
         </div>
       </div>
     </div>

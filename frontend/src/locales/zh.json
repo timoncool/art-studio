@@ -1,4 +1,79 @@
 {
+  "transfers": {
+    "move": "移动窗口",
+    "empty": "暂无传输任务",
+    "files": "图片和导出",
+    "saving": "准备中…",
+    "sent": "已提交下载",
+    "exported": "导出已就绪"
+  },
+  "libraryExport": {
+    "title": "导出",
+    "custom": "自定义日期",
+    "all": "整个图库",
+    "from": "开始日期",
+    "to": "结束日期（含）",
+    "query": "主题或提示词",
+    "folder": "图库文件夹",
+    "any": "全部文件夹",
+    "reloadFolders": "重新加载文件夹",
+    "range": "请选择起止日期，结束日期不能早于开始日期。",
+    "badQuery": "请检查查询条件和日期。",
+    "failed": "无法加载图片列表。",
+    "counting": "正在统计图片…",
+    "found": "待导出图片：{{n}}",
+    "empty": "未找到图片，请调整筛选条件。",
+    "noFolder": "无法选择文件夹，请下载 ZIP。",
+    "limit": "已超出 ZIP32 限制。请减少图片数量或导出到文件夹。",
+    "memory": "此窗口的 ZIP 文件上限为 512 MB。请减少图片数量或导出到文件夹。"
+  },
+  "assistantDrop": {
+    "canvas": "松开以附加当前画布快照",
+    "gallery": "松开以附加此图库图片",
+    "file": "松开以附加一张图片",
+    "unsupported": "请拖入图片文件，而不是链接",
+    "invalid": "无法附加，请选择一张可正常打开的图片。",
+    "reading": "正在准备图片…",
+    "remove": "移除附加图片"
+  },
+  "cloudList": {
+    "loading": "正在获取模型和价格…",
+    "status": "图像模型：{{total}} · 固定价格：{{priced}}",
+    "refresh": "刷新",
+    "chat": "打开助手",
+    "error": "无法更新目录，请检查网络和密钥。",
+    "offline": "离线时仅显示已保存的数据。",
+    "title": "模型和参数",
+    "search": "按名称或编号搜索",
+    "noApi": "没有同步图像接口配置",
+    "vector": "仅支持矢量图",
+    "noPrompt": "不接受文字提示",
+    "noPrice": "没有已验证的单张图片价格",
+    "unsupported": "暂不支持此模式",
+    "priced": "提供单张图片价格",
+    "none": "没有匹配的模型"
+  },
+  "cloudApproval": {
+    "title": "云端生成",
+    "waiting": "发送数据前正在核实价格…",
+    "failed": "无法核实价格。请检查服务商设置和费率后重试。尚未开始生成。",
+    "expired": "报价已过期，请取消后重新询价。",
+    "summary": "{{stage}} · 图片数量：{{n}} · 总计：{{amount}} 美元",
+    "create": "生成图片",
+    "edit": "编辑图片",
+    "upscale": "放大图片",
+    "settings": "生成设置",
+    "prompt": "提示词",
+    "negative": "反向提示词",
+    "source": "原图",
+    "mask": "选区蒙版",
+    "refs": "参考图数量：{{n}}",
+    "share": "服务商将收到：{{data}}。",
+    "pay": "支付 {{amount}} 美元",
+    "confirm": "确认付款",
+    "cancelled": "已取消云端生成。",
+    "previewOnly": "目前仅可查询价格，暂时无法提交给服务商，不会扣费。"
+  },
   "zones": {
     "short": "分区",
     "title": "Ideogram 分区",
@@ -89,6 +164,16 @@
     "open": "打开图片 {{index}}",
     "show": "显示整批"
   },
+  "scoreRange": {
+    "qualityModel": "{{name}} · 评分模型 Lumina v2",
+    "title": "评分范围",
+    "from": "从",
+    "to": "到",
+    "reset": "重置评分范围",
+    "qualityHint": "没有评分？请在检测设置中启用质量检测，并重新扫描图库。",
+    "visualHint": "请为新图像启用图像指标和语义分析，并在助手中启动本地视觉模型。可在图像详情中查看模型名称。",
+    "technicalHint": "根据细节和对比度评分，不使用 AI。在设置中为新作品启用图像指标。"
+  },
   "semanticReview": {
     "invalidTag": "只能使用字母、数字、空格、连字符和下划线。最多 80 字节。",
     "title": "本地图片分析",
@@ -154,6 +239,7 @@
   },
   "studioTools": {
     "ideogramPreview": "浏览 Ideogram 4.6",
+    "discussAssistant": "与助手讨论",
     "discuss": "讨论图像",
     "sendPicture": "附加到下一条消息",
     "detach": "普通聊天",
@@ -297,7 +383,7 @@
         "clear": "使用已下载的版本"
       },
       "compat": {
-        "title": "本程序接受的引擎版本",
+        "title": "兼容版本",
         "hint": "程序 {{program}} 是为引擎的这些修订编写的；其他版本不予采用。",
         "engine": "引擎",
         "revision": "修订",
@@ -338,15 +424,38 @@
       "notStarted": "本次运行未启用统计（离线模式已开启或客户端未启动）：不会发送任何内容。"
     }
   },
+  "outputFolder": {
+    "title": "保存文件夹",
+    "auto": "自动",
+    "day": "按日期",
+    "month": "按月份",
+    "model": "按模型",
+    "word": "提示词首词",
+    "words": "提示词前四个词",
+    "session": "会话文件夹",
+    "name": "查找或输入文件夹名",
+    "use": "保存到此文件夹",
+    "invalid": "请输入不含路径的名称，最多 64 个字符。",
+    "failed": "无法读取文件夹列表。"
+  },
+  "upcoming": {
+    "status": "开发中",
+    "scenarios": "将生成、编辑和放大组合为工作流，保存后可用于其他图像。",
+    "plugins": "用额外工具扩展工作室，在这里发现、安装和更新插件。",
+    "animations": "即将支持使用 Deforum 制作动画，设置关键帧并控制帧间的镜头运动。",
+    "training": "使用自己的图片训练 LoRA。准备样本，选择参数并比较训练结果。"
+  },
   "rail": {
     "label": "分区",
     "home": "首页",
     "create": "创作",
     "library": "作品库",
+    "editor": "编辑器",
     "models": "模型",
     "training": "训练",
     "scenarios": "流程",
     "plugins": "插件",
+    "animations": "动画",
     "queue": "队列",
     "assistant": "助手",
     "assistantOpens": "助手：通过 MCP 连接智能体，由它操作工作室",
@@ -560,6 +669,8 @@
     "pausedWhy": "队列已暂停：正在生成的图片会完成，不再取新的。点击“继续队列”即可恢复。",
     "pause": "暂停",
     "resume": "继续队列",
+    "moreActions": "更多操作",
+    "clearMenu": "清理",
     "clearFinished": "清除已完成",
     "save": "保存队列",
     "saved": "已保存的等待任务：{{count}}。文件：{{path}}",
@@ -592,6 +703,11 @@
     "noModel": "此任务的模型（“{{model}}”）未安装，因此“创作”表单没有填写。请在“模型”页安装它，或原样重复该任务。",
     "noSource": "此任务所用的图片不在“创作”最近的图片中，因此表单没有填写。请在图库中找到该图片并由它重新生成，或原样重复该任务。",
     "noMode": "模型“{{model}}”无法执行此操作，因此表单没有填写。请在“创作”中换一个模型，或原样重复该任务。",
+    "quant": "量化",
+    "copyPrompt": "复制提示词",
+    "copySeed": "复制种子",
+    "copyParams": "复制参数",
+    "resultGone": "图片不可用",
     "noResult": "此任务的图片不在“创作”最近的图片中，无法在那里显示。请在图库中查找。",
     "todayUnknown": "今日已完成：未知",
     "todayFailed": "无法统计今天生成的图片：{{text}} 在下次成功读取之前，该数字显示为未知。",
@@ -714,6 +830,16 @@
     "clearAll": "清除历史记录"
   },
   "lora": {
+    "speed": {
+      "title": "LoRA 模式",
+      "summary": "LoRA 模式 · {{steps}} · CFG 1 · Euler · Simple",
+      "normal": "普通",
+      "createOnly": "仅支持不进行对比的创作",
+      "size": "此 LoRA 请选择不超过 100 万像素（1024 × 1024）的尺寸。",
+      "unavailable": "部分 LoRA 配置不可用。",
+      "managed": "请在 LoRA 模式中选择此配置，不要将其添加到堆栈。",
+      "reset": "已恢复普通 LoRA 模式。"
+    },
     "summary": "{{number}} · {{list}}",
     "add": "添加 LoRA",
     "empty": "堆叠中没有 LoRA。LoRA 可以改变风格或加入某个主体，请添加已安装的一个。",
@@ -857,6 +983,11 @@
     "refused": "无法将放大任务加入队列。"
   },
   "create": {
+    "dockUp": "上移分区",
+    "dockDown": "下移分区",
+    "generationTab": "生成",
+    "editTab": "编辑",
+    "quickPreview": "快速预览",
     "previewWaiting": "正在等待首次预览",
     "install": {
       "expectedBytes": "总计 {{total}}，需下载 {{download}}，需要 {{disk}} 磁盘空间。",
@@ -876,6 +1007,7 @@
       "history": "历史",
       "soonFor": "{{name}}：尚未接入",
       "dice": "随机现成提示词",
+      "diceHint": "从 prompts/examples.txt 随机选择提示词。每行一个示例。",
       "diceFailed": "无法获取提示词（{{detail}}）。",
       "diceBundled": "工作室没有给出提示词（{{detail}}），已放入程序自带的示例。再试一次可获取工作室的提示词。",
       "wildcardsFailed": "无法读取通配符名称（{{detail}}），因此不会给出建议。",
@@ -1182,6 +1314,9 @@
     "improve": "优化",
     "dictation": "语音输入",
     "openSettings": "打开设置",
+    "pixelUnit": "像素",
+    "extendContext": "原图参考范围",
+    "extendContextHint": "在新边缘旁供模型参考的原图像素数",
     "dragHint": "拖动边框的边缘",
     "side": {
       "left": "左边缘",
@@ -1212,6 +1347,14 @@
       "diagnosisRequired": "必需组件",
       "diagnosisOptional": "可选组件",
       "diagnosisOneOf": "需要一个兼容的组件。",
+      "baseMemory": "基础模型约 {{need}} GiB · 显存 {{total}} GiB",
+      "planMemory": "预计 {{need}} GiB · 可用 {{budget}} GiB",
+      "planPeak": "含余量的峰值约 {{peak}} GiB",
+      "planOffload": "部分权重可能移至内存",
+      "optionalExtras": "未安装的可选附加组件：{{names}}。",
+      "forReferences": "参考图需要额外文件",
+      "assistantVision": "添加视觉投影器，让模型能够识别图片。",
+      "accessoryChanged": "此文件已不可下载。请检查所选模型。",
       "diagnosisSummary": "缺少组件",
       "downloadPart": "下载 {{name}} · {{size}}",
       "downloadPlanChanged": "下载计划已更改。请重新打开组件面板查看。",
@@ -1342,6 +1485,30 @@
     "stepsN_other": "{{count}} 步",
     "mp": "{{value}} 百万像素",
     "chooseModel": "选择模型",
+    "cloudControls": {
+      "perImage": "{{price}} / 张",
+      "unknown": "价格未知",
+      "ranking": "每周图片排名 · OpenRouter",
+      "search": "搜索模型或提供商",
+      "accepts": "支持图片",
+      "none": "没有可用的云模型。请检查设置中的 OpenRouter。",
+      "editTitle": "使用 OpenRouter 编辑原图",
+      "noEdit": "没有可用的云端图片编辑模型。请检查 OpenRouter 设置。",
+      "editHint": "仅使用原图，不含画布上的修改。发送前请确认价格。",
+      "editPrompt": "需要修改什么？",
+      "review": "查看费用",
+      "text": "文生图",
+      "edit": "编辑图片",
+      "upscale": "放大",
+      "aspect_ratio": "宽高比",
+      "resolution": "分辨率",
+      "size": "尺寸",
+      "quality": "质量",
+      "background": "背景",
+      "output_format": "文件格式",
+      "failed": "无法加载模型设置。",
+      "retry": "重试"
+    },
     "pick": {
       "hint": "模型的封面是你用它制作的最新图片。将指针移到卡片上，可查看最多 {{max}} 张图片及其提示词。",
       "view": "模型列表的视图",
@@ -1630,7 +1797,6 @@
       "nothingFinished": "所选项中还没有已完成的图片",
       "referencesMissing": "参考图部分尚未接入",
       "stage5": "将随画布一起提供",
-      "stage6": "将随控制部分一起提供",
       "notFromWords": "只有由文字生成的图片才能找回提示词",
       "group": {
         "continue": "继续",
@@ -1651,7 +1817,6 @@
         "extend": "扩展",
         "reference": "作为参考图",
         "zones": "用分区编辑",
-        "control": "作为控制",
         "similar": "生成相似图",
         "prompt": "提示词和设置回到表单",
         "open": "打开",
@@ -1752,7 +1917,7 @@
       },
       "seconds": "约 {{value}} 秒",
       "minutes": "约 {{value}} 分钟",
-      "otherStart": "{{time}}，依据启动方式不同的图片测得（是否先加载模型）",
+      "otherStart": "根据之前的生成记录，预计需要 {{time}}。加载模型可能影响实际用时。",
       "starting": "正在启动引擎",
       "working": "正在处理",
       "picture": "图片 {{index}}/{{total}}",
@@ -1842,9 +2007,12 @@
     "retry": "重试"
   },
   "library": {
+    "backToTop": "返回顶部",
     "stacks": {
       "toggle": "按提示词分组",
-      "expand": "展开堆叠 · {{number}}",
+      "expand": "显示堆叠 ({{number}})",
+      "collapse": "收起堆叠 ({{number}})",
+      "selectionHint": "取消选择图片以收起堆叠",
       "disband": "取消堆叠"
     },
     "sort": {
@@ -1939,7 +2107,7 @@
       "aspect": "缩略图形状",
       "square": "正方形",
       "natural": "原始比例",
-      "blurMature": "模糊成人内容",
+      "blurMature": "模糊显示 18+",
       "blurOff": "关",
       "blurOn": "开"
     },
@@ -1969,9 +2137,15 @@
       "weird": "扭曲"
     },
     "semantic": {
-      "groupHint": "请关闭语义搜索以按提示词分组或查找重复项。",
+      "mode": "搜索模式",
+      "auto": "自动",
+      "literal": "按词搜索",
+      "meaning": "按语义",
+      "matches": "相似图片：{{formatted}}",
+      "unavailable": "语义搜索不可用。请尝试按词搜索。",
+      "groupHint": "提示词和重复项仅按词搜索。",
       "toggle": "语义搜索",
-      "hint": "按含义而不是提示词中的精确词语对作品排序（MobileCLIP2 文本编码器）"
+      "hint": "自动模式先匹配提示词，找不到时再搜索语义相近的图片。"
     },
     "detector": {
       "level": "分级",
@@ -1983,6 +2157,12 @@
       "artifacts": "伪影"
     },
     "folders": {
+      "partial": "已加载 {{n}} 张 · 未完成",
+      "emptyFolder": "此文件夹中没有图片。",
+      "grouping": "文件夹分组",
+      "topics": "按主题",
+      "disk": "磁盘目录",
+      "unfiled": "无文件夹",
       "tab": "文件夹",
       "untitled": "无描述",
       "loading": "正在整理文件夹…",
@@ -2011,6 +2191,9 @@
       "cool": "冷色",
       "dark": "深色",
       "light": "浅色",
+      "combine": "选择必须同时出现在同一张图片中的颜色。再次点击即可取消选择。",
+      "selected": "已选颜色",
+      "remove": "移除颜色 {{hex}}",
       "swatch": "颜色 {{hex}}，图片：{{count}}",
       "none": "此主题没有颜色",
       "empty": "图片索引后会显示颜色"
@@ -2099,7 +2282,6 @@
     "steps": {
       "title": "下一步",
       "asReference": "作为参考",
-      "asControl": "作为控制",
       "repeat": "重复设置",
       "repeatAll": "重复全部",
       "repeatNoSeed": "重复（不含种子）",
@@ -2110,11 +2292,13 @@
       "replayUpscaleQueued": "已保存的放大任务已加入队列。",
       "replayUpscaleFailed": "无法将已保存的放大任务加入队列。",
       "repeated": "设置已填入表单。",
+      "restore": "重复生成",
+      "restoreTip": "在“创作”中打开图片和参数，不会自动生成",
+      "quantChanged": "这张图片使用的量化为 {{prior}}。当前选择的是 {{current}}，其他设置已恢复。",
       "cannotRepeat": "这张图片没有可重复的此项设置。",
       "cannotUpscale": "现在无法放大这张图片。",
       "openInCreate": "请在“创作”中打开图片后再放大。",
       "stage5": "随画布一同提供。",
-      "stage6": "随图片控制一同提供。",
       "referenceSoon": "参考图部分尚未完成。",
       "repeatWait": "仍在读取图片记录。",
       "modelAmbiguous": "有多个已安装的模型与记录中的名称相同，无法确定使用的是哪一个。",
@@ -2127,6 +2311,9 @@
     "compare": {
       "steps": "对比预览帧",
       "step": "第 {{step}} 帧",
+      "archive": "图库",
+      "search": "按提示词搜索图库",
+      "input": "原图",
       "firstStep": "第一帧",
       "secondStep": "第二帧",
       "unavailableStep": "第 {{step}} 帧已不可用",
@@ -2136,6 +2323,8 @@
       "curtain": "拉帘",
       "flicker": "闪烁",
       "difference": "差异",
+      "pickA": "选择主图 (A)",
+      "pickB": "选择对比图 (B)",
       "with": "对比对象",
       "choose": "选择图片",
       "parent": "原图",
@@ -2187,9 +2376,13 @@
     "title": "设置",
     "close": "关闭",
     "done": "完成",
+    "hardware": {
+      "catalog": "请在“模型”中选择和下载图像生成模型。",
+      "failed": "无法识别组件的用途。"
+    },
     "sections": {
-      "models": "模型",
-      "modelsHint": "本地引擎、量化与硬件预设",
+      "models": "硬件",
+      "modelsHint": "显卡、内存、引擎和辅助组件",
       "cloud": "云端",
       "cloudHint": "用于云端引擎的 OpenRouter 密钥",
       "quality": "诊断",
@@ -2197,6 +2390,10 @@
       "network": "网络",
       "networkHint": "用于下载模型和云端的代理",
       "interface": "语言与外观",
+      "library": "作品库",
+      "libraryHint": "缩略图、原图格式、图像评估与生成预览",
+      "detectors": "检测器",
+      "detectorsHint": "图像检测、标签、预设与重新扫描",
       "interfaceHint": "语言、主题、强调色、缩放、帮助模式与音效",
       "voice": "语音输入",
       "voiceHint": "用于提示词听写的语音识别包",
@@ -2303,6 +2500,10 @@
   "settings": {
     "sounds": "通知音效",
     "vision": {
+      "planned": "已配置的设备：{{device}}",
+      "noModels": "未安装完整的选区模型。",
+      "vulkanHint": "使用 Vulkan 时，显卡负责处理图像，CPU 负责细化蒙版和处理文本。",
+      "vulkanUnavailable": "Vulkan 不可用。请选择其他设备。",
       "title": "智能选择设备",
       "active": "当前设备：{{device}}",
       "unavailable": "CUDA 不可用。",
@@ -2391,6 +2592,28 @@
     "supportPageButton": "全部支持方式及说明"
   },
   "canvasRegion": {
+    "settings": "局部重绘设置",
+    "feather": "羽化",
+    "generate": "生成",
+    "resolution": "区域尺寸",
+    "resolutionHint": "这是生成区域的长边，不是画布尺寸。超出模型像素上限时会自动缩小。",
+    "inpaint": {
+      "dedicated": "专用局部重绘模型",
+      "latent": "潜空间蒙版",
+      "software": "柔和融合",
+      "native": "原生蒙版",
+      "marked_reference": "标注参考图",
+      "reference_only": "仅参考图",
+      "manual": "已为此区域手动选择模型。",
+      "current": "当前模型支持此方式。",
+      "preferred": "已选择本地安装的专用局部重绘模型。",
+      "fallback": "当前模型无法进行此编辑，已选择兼容的本地模型。"
+    },
+    "dragEdge": "拖动边框，可缩回至原始画布边缘。",
+    "sourceEdge": "原始画布边缘",
+    "resultSize": "结果：{{width}} × {{height}} 像素",
+    "mainPrompt": "使用主提示词",
+    "noMainPrompt": "无提示词 · 可在下方添加",
     "dockBar": "停靠在画布下方",
     "bar": "区域控件",
     "drag": "移动控件（方向键微调）",
@@ -2470,20 +2693,30 @@
       "whole": "整张图像"
     },
     "verb": {
-      "fill": "填充",
-      "add": "添加",
-      "replace": "替换",
-      "edit": "编辑",
-      "remove": "移除",
-      "extend": "扩展",
-      "refine": "细化"
+      "redraw": "局部重绘",
+      "fill": "延续背景",
+      "add": "添加物体",
+      "replace": "替换物体",
+      "edit": "按描述修改",
+      "remove": "移除物体",
+      "extend": "扩图",
+      "refine": "细化细节"
+    },
+    "outcome": {
+      "redraw": "重新绘制区域。留空时仅参考原图。",
+      "fill": "延续选区周围的颜色和纹理。",
+      "add": "描述要在选区内添加的内容。",
+      "replace": "描述用什么替换选中的内容。",
+      "edit": "说明要修改什么，例如衣服的颜色。",
+      "remove": "移除物体并重建背景。",
+      "extend": "将原图向外扩展到新画框的边缘。",
+      "refine": "请模型进一步刻画已有内容。"
     },
     "reason": {
       "chooseModel": "请选择模型。",
       "modelUnavailable": "此模型不可用。",
       "unsupported": "此模型不支持该操作。",
       "frameInvalid": "请按模型的尺寸步长和限制设置边框。",
-      "noRemoval": "请安装点选模型，以验证对象是否已移除。",
       "needPrompt": "请为此操作输入提示词。",
       "sourceMissing": "请打开图库中的作品作为源图。",
       "areaLimit": "请将重绘带缩小到 256 像素以内。",
@@ -2584,6 +2817,7 @@
     "streamLost": "事件流连接已断开"
   },
   "canvas": {
+    "renameLayer": "重命名图层",
     "text": {
       "add": "添加文字",
       "edit": "编辑文字",
@@ -2651,6 +2885,8 @@
     "returnToPreview": "返回预览",
     "filterCompositing": "请在父图层上调整不透明度和混合模式。",
     "title": "画布",
+    "detachTools": "浮动工具栏",
+    "dockTools": "停靠工具栏",
     "panelSize": "重置大小 · 使用方向键调整大小",
     "toolOptions": "工具设置",
     "tabs": {
@@ -2756,7 +2992,25 @@
       "eraser": "橡皮擦",
       "eyedropper": "吸管",
       "heal": "局部消除",
-      "textKeys": "按 Enter 输入文字，按 Ctrl+Enter 或 Esc 结束并返回画布。",
+      "textKeys": "单击或按 Enter 添加文字。拖出文本框可自动调整字号。Ctrl+Enter 保存，Esc 取消。",
+      "healLoading": "正在加载橡皮擦…",
+      "healBusy": "正在移除细节…",
+      "shapes": "形状",
+      "shape_line": "直线",
+      "shape_arrow": "箭头",
+      "shape_rectangle": "矩形",
+      "shape_ellipse": "椭圆",
+      "shape_triangle": "三角形",
+      "shapeStroke": "描边",
+      "shapeWidth": "线宽 (px)",
+      "shapeFill": "填充",
+      "shapeFillColor": "填充颜色",
+      "shapeTip": "在画布上拖动。按住 Shift 保持等宽高，按 Esc 取消。",
+      "shapeLineTip": "在画布上拖动。按住 Shift 以 45° 为步长调整角度，按 Esc 取消。",
+      "maskBrush": "蒙版画笔",
+      "maskAdd": "添加",
+      "maskErase": "擦除",
+      "maskClear": "清空蒙版",
       "healTip": "涂抹细节及其边缘",
       "healHint": "请缩小笔触并在周围保留可见的背景。对于大物体，请选择移除。",
       "sampleTransparent": "此像素是透明的。请选择可见的像素。",
@@ -2780,9 +3034,17 @@
     },
     "untitled": "画布",
     "cutout": {
+      "recover": "填充背景",
+      "recoverHint": "剪切时使用 MI-GAN 修复对象下方的背景。",
+      "recovered": "已修复的背景",
+      "snapshotFailed": "生成前无法填补剪切留下的空洞。图层未更改。请隐藏剪切蒙版或重试。",
+      "recoveryFailed": "无法修复背景。选区已保留。取消勾选“填充背景”后重新剪切，即可保留空白区域。",
       "copy": "复制到图层",
       "dragScale": "拖动以在新图层上调整选区大小。方向键：每次调整 10%。",
       "recolour": "重新着色",
+      "stroke": "描边",
+      "strokeWidth": "描边宽度（像素）",
+      "strokeHint": "在新图层上用前景色沿选区内侧描边",
       "recolourHint": "在新图层上为选区着色，保留光影与纹理",
       "action": "抠出为图层",
       "fillAction": "剪切并填充",
@@ -2792,11 +3054,20 @@
       "scale": "缩放"
     },
     "neuralize": {
+      "preparing": "正在准备画布…",
       "expandPrompt": "展开提示词和工具",
       "collapsePrompt": "收起提示词和工具",
       "action": "用 AI 精修",
       "hint": "按提示词 img2img",
-      "tip": "将已编辑的画布发送到 img2img：使用表单中的提示词和强度"
+      "title": "AI 图生图",
+      "visible": "可见图层 ·",
+      "words": "要修改什么？",
+      "less": "保留细节",
+      "more": "加大变化",
+      "passes": "处理次数",
+      "run": "生成",
+      "promptOnly": "仅文字",
+      "tip": "设置图生图并处理画布上的所有可见图层。"
     },
     "done": "完成"
   },
@@ -2806,6 +3077,19 @@
     "fsGesture": "此浏览器需要手动操作。请在窗口中按全屏快捷键。",
     "fsUnavailable": "浏览器无法进入全屏模式。请检查权限。",
     "esc": "关闭 / 退出全屏"
+  },
+  "cloudRoutes": {
+    "mode": "图像处理位置",
+    "create": "生成",
+    "edit": "编辑",
+    "upscale": "放大",
+    "limit": "每日限额（美元）",
+    "hint": "0 表示不限额。保存设置不会启动任务或开启网络访问。云端任务可能收费，设置此限额不能限制服务商扣款。",
+    "invalid": "请输入 0 到 10000 之间的数值，最多保留六位小数。",
+    "saved": "已保存设置",
+    "limitError": "限额保存失败，处理位置未更改。",
+    "routeError": "无法确认处理位置。请在启动任务前检查已保存的设置。",
+    "loadError": "无法读取云端设置。"
   },
   "lazy": {
     "loading": "正在加载窗口的这一部分…",
@@ -2862,7 +3146,7 @@
     },
     "action": {
       "palette": "命令面板",
-      "projects": "项目",
+      "projects": "保存文件夹",
       "settings": "设置",
       "help": "帮助",
       "work": "仅工作模式",
@@ -3076,7 +3360,7 @@
     "gpuTitle": "显卡",
     "gpuNoNvidia": "未找到 NVIDIA 驱动。本地阶段将在 CPU 上运行（较慢）或使用云端。",
     "gpuNoDevice": "已安装 NVIDIA 驱动，但未检测到 NVIDIA 显卡。本地阶段将在 CPU 上运行或使用云端。",
-    "gpuMissing": "在“设置 → 模型 → 显卡”中选择的显卡 {{index}} 不在此电脑中（现有：{{cards}}）。请在那里选择其他显卡；在此之前本地阶段在 CPU 上运行。",
+    "gpuMissing": "在“设置 → 硬件 → 显卡”中选择的显卡 {{index}} 不在此电脑中（现有：{{cards}}）。请在那里选择其他显卡；在此之前本地阶段在 CPU 上运行。",
     "gpuCudaInit": "NVIDIA 驱动没有响应。请重新安装或更新驱动 —— 在此之前本地阶段在 CPU 上运行。",
     "gpuDriverOld": "驱动 {{driver}} 支持 CUDA {{cuda}}，但 GPU 引擎需要 {{min}} 或更新版本的驱动（CUDA 13）。请更新驱动 —— 在此之前本地阶段在 CPU 上运行。",
     "gpuTooOld": "{{name}}（计算能力 {{cc}}）早于 CUDA 13 所需的 Turing 架构（{{min}}）。本地阶段将在 CPU 上运行或使用云端。",
@@ -3143,14 +3427,14 @@
     "pinned": "已固定：在你释放显卡之前一直保留",
     "pin": "固定模型：空闲时不卸载",
     "unpin": "取消固定：空闲时让模型卸载",
-    "pinFailed": "固定状态未更改：{{reason}}。请重试，或在 设置 → 模型 → 内存 中更改。",
-    "modeFailed": "内存模式未切换为“{{mode}}”：{{reason}}。请重试，或在 设置 → 模型 → 内存 中选择。",
-    "quantFailed": "{{model}} 的量化版本未改回自动：{{reason}}。当前仍为 {{quant}}；请重试，或在 设置 → 模型 → 内存 中点击“自动”。",
+    "pinFailed": "固定状态未更改：{{reason}}。请重试，或在 设置 → 硬件 → 内存 中更改。",
+    "modeFailed": "内存模式未切换为“{{mode}}”：{{reason}}。请重试，或在 设置 → 硬件 → 内存 中选择。",
+    "quantFailed": "{{model}} 的量化版本未改回自动：{{reason}}。当前仍为 {{quant}}；请重试，或在 设置 → 硬件 → 内存 中点击“自动”。",
     "readFailed": "无法得知已加载的模型：{{reason}}。程序每隔几秒会再次查询。",
     "quantAuto": "{{model}}：量化版本改回自动（当前 {{quant}}）",
     "retry": "重试",
     "calibrateLoaded": "校准 {{model}}：三张小图测量它的内存和时间",
-    "calibrateFailed": "校准未完成：{{reason}}。之前的测量已保留；请重试，或在 设置 → 模型 → 内存 中校准。"
+    "calibrateFailed": "校准未完成：{{reason}}。之前的测量已保留；请重试，或在 设置 → 硬件 → 内存 中校准。"
   },
   "monitor": {
     "popOut": "分离资源监视器",
@@ -3271,7 +3555,7 @@
       "lora": "为图片添加 LoRA 和风格",
       "library": "保存每张图片及其生成配方"
     },
-    "stats": "在你勾选此选项之前，不会向工作室中心发送任何内容，连获取新闻的请求也不会发送。",
+    "stats": "统计信息默认勾选。确认设置后才会发送。取消勾选即可拒绝。",
     "pictureTitle": "你的第一张图片",
     "pictureLead": "保留示例或输入你自己的描述，然后点击“生成”。",
     "examplePrompt": "黎明时悬崖上的灯塔，海面上轻柔的薄雾，胶片摄影",
@@ -3323,6 +3607,7 @@
     "retry": "重试"
   },
   "hub": {
+    "confirmStatistics": "确认发送统计数据",
     "why": "有多少人在用 Art Studio、用来做什么，决定接下来做什么。不含任何个人信息：没有图片、提示词或文件名——只有任务计数、用过哪些功能（仅功能名，不含内容）、各阶段所用模型、版本、我们各程序共用的电脑编号（不可逆哈希，不是系统编号本身）、显卡档次、任务失败原因；原因中的路径、名称和引号内文字会在发送前于本机删除。",
     "checkbox": "发送匿名使用统计",
     "what": "发送的内容",
@@ -3523,6 +3808,20 @@
       "wontRun": "可安装，但无法运行",
       "notSupported": "不支持"
     },
+    "baseCatalog": {
+      "vram": "显存 · {{vram}}",
+      "title": "基础模型",
+      "family": "系列",
+      "version": "版本",
+      "local": "已在磁盘上",
+      "partial": "部分下载",
+      "details": "文件和详情",
+      "use": "使用 {{quant}}",
+      "files": "模型文件",
+      "other": "其他文件",
+      "download": "下载 {{quant}} · {{size}}",
+      "downloadFrom": "下载 {{quant}} · 至少 {{size}}"
+    },
     "families": {
       "title": "模型套装",
       "sets": "模型套装",
@@ -3607,7 +3906,7 @@
       "commandRecommended": "安装适合这张显卡的推荐套装",
       "installSetCommand": "安装套装 {{name}}",
       "noRecommended": "目录没有为这张显卡推荐任何套装。",
-      "started": "{{name}} 已开始下载。可在“模型”部分查看进度。",
+      "started": "{{name}} 已开始下载",
       "alreadyWhole": "无需下载：{{name}} 已在磁盘上。",
       "update": "替换旧版本",
       "apply": "应用设置",
@@ -3682,6 +3981,18 @@
       "retry": "重试"
     },
     "openSite": "在网站上打开",
+    "generateExample": {
+      "profile": "无法确认原始模型。将使用本地模型的默认步数、引导强度和采样设置，不使用反向提示词。",
+      "run": "生成",
+      "prompt": "此示例没有提示词。",
+      "model": "未安装兼容的模型。请检查“模型”页面。",
+      "unsupported": "现有设置无法复现此示例。",
+      "local": "请先切换到本地生成。",
+      "failed": "无法将示例加入队列，请重试。",
+      "target": "本地：{{model}} · {{width}} × {{height}}",
+      "noLoras": "不使用示例中的 LoRA"
+    },
+    "checkpointOffline": "文件已保存，但暂时无法生成。请切换到本地模式、安装基础模型并使用已验证且兼容的 GGUF 或 SafeTensors 文件。",
     "toCreate": "发送到生成器",
     "needs": "需要：{{list}}",
     "needsKey": "需要网站密钥",
@@ -3692,6 +4003,10 @@
       "more": "展开",
       "less": "收起",
       "examples": "示例",
+      "showExample": "显示",
+      "hideExample": "隐藏",
+      "showAllExamples": "全部显示",
+      "hideAllExamples": "全部隐藏",
       "noExamples": "网站没有展示此版本的示例。",
       "download": "下载",
       "triggers": "触发词",
@@ -4098,7 +4413,7 @@
       "start": {
         "title": "第一张图片",
         "p1": "打开“创作”，写下图片里应该有什么，然后按“生成”（{{create}}）。图片出现在中央，它的设置在右侧面板里。",
-        "p2": "电脑上首先要有模型：在“设置 › 模型”中可以看到已下载的内容及其占用的空间。",
+        "p2": "电脑上首先要有模型：在“模型”中可以看到已下载的内容及其占用的空间。",
         "p3": "每个结果都是一件新作品：不会覆盖任何东西，作品会保存生成它时的设置。"
       },
       "settings": {
@@ -4127,13 +4442,13 @@
       "symptoms": {
         "title": "遇到问题怎么办…",
         "memoryHead": "显存用完了",
-        "memory": "关闭占用显卡的程序（游戏、播放视频的浏览器、其他工作室）：标题栏中的监视器显示显存已占用多少。然后在“设置 › 模型”中选择较小的模型组合。",
+        "memory": "关闭占用显卡的程序（游戏、播放视频的浏览器、其他工作室）：标题栏中的监视器显示显存已占用多少。然后在“模型”中选择较小的模型组合。",
         "slowHead": "图片生成得很慢",
         "slow": "生成图片时看一下标题栏中的监视器。如果显存已满，说明模型放不下，会改用电脑内存，速度要慢很多倍：请释放显卡或选择较小的组合。启动后的第一张图片更慢，因为要加载模型。",
         "crashHead": "在较旧的电脑上程序关闭或图片生成失败",
         "crash": "请更新显卡驱动：NVIDIA 显卡需要 {{driver}} 或更新的驱动才能使用最快的构建。然后在“设置 › 诊断”中生成报告，并通过“报告问题”发送：其中的日志能说明哪里出了问题。",
         "loadHead": "模型无法加载",
-        "load": "打开“设置 › 模型”：缺失或未完整下载的文件会在那里标出，可以重新下载。请检查存放模型的磁盘是否有可用空间。"
+        "load": "打开“模型”：缺失或未完整下载的文件会在那里标出，可以重新下载。请检查存放模型的磁盘是否有可用空间。"
       },
       "memory": {
         "title": "谁占用了显存",
@@ -4470,6 +4785,7 @@
     }
   },
   "assistant": {
+    "contextLimit": "请求和附件超过了模型的上下文限制。请缩短文字、移除附件，或选择上下文更长的模型。",
     "title": "助手",
     "short": "助手",
     "provider": "助手提供方",
@@ -4503,9 +4819,38 @@
     "improvePrompt": "优化提示词（英文）",
     "translatePrompt": "翻译提示词为英文",
     "useAgentInPanel": "在助手面板与提示词工具中使用已连接的 MCP 代理",
-    "sharedVisionBadge": "视觉，0 MB",
-    "sharedTextBadge": "纯文本，0 MB",
-    "openrouterModelPlaceholder": "OpenRouter 模型 ID（如 qwen/qwen3.5-4b）",
+    "sharedVisionBadge": "支持图片",
+    "sharedTextBadge": "仅文本",
+    "router": {
+      "use": "使用 OpenRouter",
+      "choose": "OpenRouter 聊天模型",
+      "search": "搜索模型或提供商",
+      "all": "全部",
+      "context": "上下文：{{size}}",
+      "tools": "工具",
+      "reload": "刷新模型列表",
+      "loading": "正在加载模型…",
+      "missing": "请在云设置中连接 OpenRouter。",
+      "offline": "离线时无法获取模型列表。",
+      "failed": "无法加载 OpenRouter 模型。",
+      "empty": "此密钥没有可用的聊天模型。",
+      "noMatches": "未找到匹配的模型。",
+      "needsVision": "请选择支持图片的模型以发送附件。",
+      "notice": "选择模型将把助手切换到 OpenRouter。发送消息时会将聊天记录一并发送至云端，可能产生费用。",
+      "dedicated": "助手专用模型",
+      "sort": "模型排序",
+      "popular": "按热门程度",
+      "price": "价格从低到高 (3:1)",
+      "provider": "按提供商",
+      "recommended": "推荐",
+      "rates": "每百万词元：输入 {{input}} · 输出 {{output}}",
+      "rankSource": "OpenRouter 排行榜",
+      "restart": "请重启 Art Studio 以加载 OpenRouter 模型。",
+      "cloud": "发送消息会将历史记录上传至云端，可能产生费用。",
+      "bundles": "兼容的模型包",
+      "onDisk": "已安装",
+      "installed": "已在磁盘上 · 来自图像模型包"
+    },
     "externalUrlPlaceholder": "OpenAI 兼容接口地址（如 http://127.0.0.1:11434/v1）",
     "externalModelPlaceholder": "服务器模型名称（如 qwen3.5:4b）"
   },
@@ -4622,7 +4967,8 @@
     "threshold": "标签阈值",
     "thresholdHint": "值越低，标签越多，噪声也越多。",
     "statusLabels": "标签：{{version}}",
-    "statusModels": "模型：S2 {{s2}}，NSFW {{nsfw}}，NudeNet {{nudenet}}",
+    "deviceCpu": "检测器使用 CPU。",
+    "statusModels": "文件：MobileCLIP2 S2 {{s2}} · 文字搜索 {{text}} · Freepik NSFW {{nsfw}} · NudeNet {{nudenet}} · Lumina {{lumina}}",
     "statusPreset": "预设：",
     "quality": "画质评分",
     "customPresetName": "自定义预设名称",
@@ -4660,6 +5006,10 @@
   }
 ,
   "editor": {
+    "choose": "在图库中选择一张图片，然后打开编辑器。",
+    "library": "打开图库",
+    "replace": "打开另一张图片？",
+    "discardOpen": "放弃修改并打开",
     "sourceRestored": "已重新打开原图。未恢复未保存的更改。",
     "title": "编辑器",
     "back": "返回工作室",

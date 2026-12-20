@@ -292,7 +292,7 @@ export const useProjects = create<State>((set, get) => {
     const mine = ++listAsk;
     try {
       const reply = await listing;
-      if (mine === listAsk) set({ projects: reply.projects, total: reply.total, resume: reply.continue, listed: true, listError: null });
+      if (mine === listAsk) set({ projects: reply.projects.filter(row => !row.is_canvas_storage), total: Math.max(0, reply.total - reply.projects.filter(row => row.is_canvas_storage).length), resume: reply.continue, listed: true, listError: null });
     } catch (problem) {
       if (mine === listAsk) set({ listed: true, listError: codedText(problem) });
     }
@@ -303,7 +303,7 @@ export const useProjects = create<State>((set, get) => {
       const reply = await listing;
       if (mine === switcherAsk) {
         switcherAccepted = mine;
-        set({ switcherProjects: reply.projects, switcherError: null });
+        set({ switcherProjects: reply.projects.filter(row => !row.is_canvas_storage), switcherError: null });
       }
     } catch (problem) {
       if (mine === switcherAsk) set({ switcherError: codedText(problem) });

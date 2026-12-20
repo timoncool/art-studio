@@ -4,7 +4,7 @@ use image::{imageops::FilterType, RgbImage};
 
 use super::*;
 
-const IDENTITY: &str = "edgetam-fp32v-int8d-1024";
+pub(super) const IDENTITY: &str = "edgetam-fp32v-int8d-1024";
 const REVISION: &str = "edgetam-fp32v-int8d-1024-v2";
 const VISION_ROLE: &str = "edgetam-vision";
 const PROMPT_ROLE: &str = "edgetam-prompt";
@@ -97,7 +97,7 @@ pub(crate) fn vetted(models_root: &Path) -> Option<VettedGraphs> {
     })
 }
 
-const TINY: &str = "sam2.1-hiera-tiny-fp32-1024-v1";
+pub(super) const TINY: &str = "sam2.1-hiera-tiny-fp32-1024-v1";
 
 // Both exports use the same three embedding planes and prompt tensor contract.
 // Select a complete pair only; never mix an encoder with another model's decoder.
@@ -108,7 +108,7 @@ pub(crate) fn vetted_on(models_root: &Path, cuda: bool) -> Option<VettedGraphs> 
     {
         return vetted(models_root);
     }
-    Some(VettedGraphs {
+    let tiny = VettedGraphs {
         capabilities: Capabilities { points: true, ..Capabilities::default() },
         graphs: vec![
             Graph {
@@ -137,7 +137,8 @@ pub(crate) fn vetted_on(models_root: &Path, cuda: bool) -> Option<VettedGraphs> 
             },
         ],
         adapter: Box::new(|run| Box::new(EdgeTam { run, identity: TINY })),
-    })
+    };
+    if tiny.complete() { Some(tiny) } else { vetted(models_root) }
 }
 
 struct EdgeTam {

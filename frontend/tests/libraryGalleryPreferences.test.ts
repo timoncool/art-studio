@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
-import { galleryThumbWidth } from "../src/components/library/galleryPreferences";
+import { OPEN_SETTINGS_EVENT } from "../src/lib/settingsNav";
+import { galleryThumbWidth, storeGalleryPreferences } from "../src/components/library/galleryPreferences";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
 import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
 import en from "../src/locales/en.json";
@@ -53,6 +54,7 @@ describe("Library gallery preferences", () => {
     const library = {
       ...en.library,
       gallery: {
+        ...en.library.gallery,
         settings: "Gallery settings", size: "Thumbnail size", aspect: "Thumbnail shape",
         square: "Square", natural: "Original proportions",
       },
@@ -78,6 +80,53 @@ describe("Library gallery preferences", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
   }
+
+  it("links to dedicated panels and applies external thumbnail preferences without reloading the gallery", async () => {
+    const list = vi.spyOn(art, "works").mockResolvedValue(searchPage([portrait, panorama]));
+    await mount();
+    const opened: string[] = [];
+    const listener = (e: Event) => opened.push((e as CustomEvent<string>).detail);
+    window.addEventListener(OPEN_SETTINGS_EVENT, listener);
+    try {
+      for (const section of ["library", "detectors"] as const) {
+        settings.open = true;
+        const button = [...settings.querySelectorAll("button")].find(b => b.textContent?.includes(en.prefs.sections[section]));
+        act(() => button!.click());
+        expect(settings.open).toBe(false);
+        expect(document.activeElement).toBe(settings.querySelector("summary"));
+      }
+      expect(opened).toEqual(["library", "detectors"]);
+      act(() => storeGalleryPreferences({ size: 128, aspect: "natural", blurMature: true }));
+      expect(grid().dataset.aspect).toBe("natural");
+      expect(sizeSelect().value).toBe("128");
+      expect(host.querySelector('.lb-viewbar [role="switch"]')?.getAttribute("aria-checked")).toBe("true");
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(OPEN_SETTINGS_EVENT, listener);
+    }
+  });
+
+  it("offers a persistent blur switch outside settings for 18+ only and omits safe badges", async () => {
+    const items = [0, 1, 2, 3, undefined].map((level, n) => ({
+      ...work("item-" + n, 10 - n, 512, 512), detector_level: level,
+    }));
+    const list = vi.spyOn(art, "works").mockResolvedValue(searchPage(items));
+    await mount();
+    settings.open = false;
+    const toggle = host.querySelector<HTMLButtonElement>('.lb-viewbar [role="switch"]')!;
+    expect(toggle.textContent).toContain(en.library.gallery.blurMature);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(tiles()[0].querySelector(".lb-detector-badge")).toBeNull();
+    expect(tiles()[2].querySelector(".lb-detector-mature")).not.toBeNull();
+    expect(tiles().some(tile => tile.dataset.blurred)).toBe(false);
+    act(() => toggle.click());
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(tiles().filter(tile => tile.dataset.blurred).map(tile => tile.dataset.workId)).toEqual(["item-2", "item-3"]);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toMatchObject({ blurMature: true, size: 192 });
+    act(() => toggle.click());
+    expect(tiles().some(tile => tile.dataset.blurred)).toBe(false);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
 
   it("changes the existing tiles, keeps source dimensions and focus, and restores the selection on reentry", async () => {
     const list = vi.spyOn(art, "works").mockResolvedValue(searchPage([portrait, panorama]));

@@ -15,13 +15,14 @@ connectLaunchInputs({
 });
 
 /** The strength of a refinement: a slider and a number field. The field keeps what is typed as a draft, so "40" can be typed through "4". */
-export function StrengthField() {
+export function StrengthField({ local }: { local?: { value: number; change: (next: number) => void } } = {}) {
   const { t, i18n } = useTranslation();
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const max = refineMax(model);
   const strength = useCreate((s) => s.strength);
-  const shown = heldStrength(strength, model);
+  const shown = heldStrength(local?.value ?? strength, model);
   const set = useCreate((s) => s.set);
+  const change = local?.change ?? ((value: number) => set({ strength: value }));
   const [draft, setDraft] = useState<string | null>(null);
   const compact = Number(shown.toFixed(2));
   const number = compact.toLocaleString(i18n.resolvedLanguage);
@@ -29,17 +30,17 @@ export function StrengthField() {
   const label = t("create.launch.strength");
   const slide = (value: number) => {
     setDraft(null);
-    set({ strength: value });
+    change(value);
   };
   const typed = (text: string) => {
     setDraft(text);
     const value = typedStrength(text, max);
-    if (value !== null) set({ strength: value });
+    if (value !== null) change(value);
   };
   const settle = () => {
     if (draft === null) return;
     const value = Number(draft);
-    if (draft.trim() !== "" && Number.isFinite(value)) set({ strength: keptStrength(value, max) });
+    if (draft.trim() !== "" && Number.isFinite(value)) change(keptStrength(value, max));
     setDraft(null);
   };
   return (

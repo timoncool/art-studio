@@ -42,6 +42,12 @@ beforeEach(() => {
   usePicks.setState({ picks: [] });
 });
 
+it("opens base models first and still honours a deliberate local-library tab", () => {
+  expect(useModels.getInitialState().tab).toBe("recommended");
+  useModels.getState().setTab("mine");
+  expect(useModels.getState().tab).toBe("mine");
+});
+
 describe("the saved 18+ setting", () => {
   const adultKey = "art-studio:models-adult";
 

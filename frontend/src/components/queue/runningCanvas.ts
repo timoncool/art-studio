@@ -3,6 +3,7 @@ import type { QueueTask } from "../../lib/art";
 import { useStore } from "../../store";
 import { useCanvas } from "../canvas/canvasStore";
 import { useCreate } from "../create/createStore";
+import { shownOf } from "../create/taskViews";
 import { useGrids } from "../create/grid/gridsStore";
 import { useFeedSearch } from "../create/search/feedSearch";
 import { useProjects } from "../projects/projectStore";
@@ -34,13 +35,15 @@ export function useRunningCanvas() {
   // A job may start while another surface owns the preview. Reconsider the
   // same job when it closes, even if no later queue event ever arrives.
   const blocked = useCreate(s => s.submitting || !!s.mode || !!s.viewing);
-  const restored = useCreate(s => s.restoredWork);
+  // The editor opens automatically for every completed result, not just
+  // restored ones. A pristine auto-opened document must yield to the next job.
+  const passive = useCreate(s => s.restoredWork ?? shownOf(s).unit?.work);
   const editor = useCanvas(s => {
     if (!s.active && !s.opening) return false;
-    if (!restored) return true;
-    if (s.opening) return s.openTarget?.work !== restored;
+    if (!passive) return true;
+    if (s.opening) return s.openTarget?.work !== passive;
     const tab = s.active ? s.tabs[s.active] : undefined;
-    return !tab || tab.doc?.sourceWork !== restored || tab.generation !== 0 || tab.busy ||
+    return !tab || tab.doc?.sourceWork !== passive || tab.generation !== 0 || tab.busy ||
       tab.painting || tab.transitioning || tab.saving || !!tab.pendingStroke || !!tab.selection;
   });
   const grid = useGrids(s => !!s.shown);
@@ -55,7 +58,11 @@ export function useRunningCanvas() {
     if (!task || state.canvasPinned || state.mode || state.viewing || heldAttempt ||
         useGrids.getState().shown ||
         useFeedSearch.getState().viewing) return;
-    if (state.watchRunning(task) && state.restoredWork) {
+    // The queue poll can still say "running" after the job stream ended.
+    if (state.tasks.some(t => t.id === task.id && t.units.some(u =>
+      u.jobId === job && (u.status === "done" || u.status === "cancelled" || u.status === "error")))) return;
+    const priorWork = state.restoredWork ?? shownOf(state).unit?.work;
+    if (state.watchRunning(task) && priorWork) {
       const canvas = useCanvas.getState();
       if (canvas.active || canvas.opening) canvas.deactivate();
     }

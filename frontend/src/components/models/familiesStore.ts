@@ -3,10 +3,34 @@ import { api, SetupError, type SetupComponent } from "../../lib/api";
 import { art, ArtError, type ModelCard } from "../../lib/art";
 import { familiesApi, type Installed, type Overview } from "../../lib/families";
 import i18n from "../../lib/i18n";
+import { notify } from "../../lib/notices";
 import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, type Consent, type Refreshed } from "./familiesLogic";
 import { failureView, type FailureView } from "./modelsLogic";
 
 export type Trouble = FailureView;
+
+export function restrictedAccess(model: Pick<Overview["families"][number], "access" | "original_access">) {
+  return model.access === "on_request" || model.original_access === "on_request";
+}
+
+/** Only called from an explicit catalogue Download action. Updates and accessories keep their own confirmation. */
+export async function downloadBase(target: { family: string; only?: string[] } | { set: string }, reload?: () => void) {
+  const { overview, cards, components, quants, start, starting, refreshing } = useFamilies.getState();
+  if (!overview || starting || refreshing) return;
+  let plan: Consent;
+  if ("family" in target) {
+    const family = familyOf(overview, target.family);
+    if (!family) return;
+    plan = consentOfFamily(overview, family, quants[family.id] ?? null, target.only, target.only ? [] : engineNeed(family, cards, components));
+    // An individual file must never silently expand to an entire variant.
+    if (target.only && !plan.ask.only) return;
+  } else {
+    const set = overview.sets.find(one => one.id === target.set);
+    if (!set) return;
+    plan = consentOfSet(overview, set, engineOf(overview, target, cards, components));
+  }
+  if (await start(plan)) reload?.();
+}
 
 export function troubleOf(problem: unknown): Trouble {
   if (problem instanceof ArtError) return { ...failureView(null), code: problem.code, text: problem.message.trim() || null };
@@ -39,7 +63,7 @@ type State = {
   askFamily: (id: string, only?: string[], pick?: boolean) => void;
   askSet: (id: string) => void;
   askUpdate: () => void;
-  start: () => Promise<boolean>;
+  start: (direct?: Consent) => Promise<boolean>;
   chooseQuant: (family: string, quant: string | null) => void;
   clearInstallProblem: () => void;
   retryInstall: () => void;
@@ -123,18 +147,26 @@ export const useFamilies = create<State>((set, get) => ({
     const consent = consentOfUpdate(overview, last.consent, engineOf(overview, last.consent.ask, cards, components));
     if (consent) get().ask(consent);
   },
-  start: async () => {
-    const { asking: consent, starting, refreshing } = get();
+  start: async (direct) => {
+    const { asking, starting, refreshing } = get();
+    if (direct && asking) return false;
+    const consent = direct ?? asking;
+    if (direct && (direct.fits === false || direct.canConfirm || direct.modelTerms.some(restrictedAccess))) {
+      get().ask(direct);
+      return false;
+    }
     if (starting || refreshing || !consent || isEmpty(consent)) return false;
-    set({ starting: true, installProblem: null });
+    set({ starting: true, installProblem: null, failed: null, last: null });
     try {
-      if (get().asking !== consent) return false;
+      if (get().asking !== asking) return false;
       if (consent.canConfirm && !consent.canConfirm(consent.ask)) {
         set(planChanged());
         return false;
       }
       const answer = await familiesApi.install(consent.ask);
       set({ last: { answer, consent }, asking: null });
+      if ("download" in answer) notify(i18n.t("models.families.started", { name: consent.name }), "success");
+      else if (!answer.outdated.files.length && !answer.wont_run.length) notify(i18n.t("models.families.alreadyWhole", { name: consent.name }));
       await get().load();
       return true;
     } catch (problem) {

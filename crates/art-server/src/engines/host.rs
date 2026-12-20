@@ -282,6 +282,7 @@ pub(crate) struct Engines {
     /// The folder the program keeps its downloads in.
     root: PathBuf,
     entries: Vec<Entry>,
+    cloud: super::cloud_entry::Slot,
     /// Held for the whole of a run: two runs never share the card.
     run: Mutex<()>,
     held: Mutex<Option<Held>>,
@@ -367,6 +368,10 @@ pub(crate) struct Advised {
     pub(crate) time_source: &'static str,
     /// The measures were taken on another driver.
     pub(crate) time_stale: bool,
+    /// A historical peak with headroom above the current card budget. This
+    /// informs admission, not where the engine plans to place its weights.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) peak_estimate_bytes: Option<u64>,
     /// With weights off the card: how far earlier runs peaked over the budget the engine fits its weights to,
     /// already counted in `plan.vram_bytes`.
     pub(crate) peak_overrun_bytes: Option<u64>,
@@ -591,8 +596,8 @@ impl Sink for Reporting<'_> {
     fn preview(&mut self, _image: &art_engine_api::Pixels) {}
 }
 
-struct Checked<'a> {
-    entry: &'a Entry,
+struct Checked {
+    entry: Entry,
     manifest: EngineManifest,
     family: Family,
 }
@@ -609,6 +614,7 @@ impl Engines {
         Engines {
             root: root.to_path_buf(),
             entries,
+            cloud: super::cloud_entry::Slot::open(root),
             run: Mutex::new(()),
             held: Mutex::new(None),
             probe: Arc::new(arbiter::DrawingFirst { inner: Arc::new(Drivers), card: arbiter::drawing_card_of(std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref()) }),
@@ -685,12 +691,30 @@ impl Engines {
         self
     }
 
+    /// Keep runs, calibration and the runtime in a disposable test profile,
+    /// but resolve model part paths against the real local catalogue.
+    #[cfg(test)]
+    pub(crate) fn with_fixture_weights(mut self, root: &Path) -> Self {
+        self.root = root.to_path_buf();
+        self
+    }
+
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }
 
-    pub(crate) fn entries(&self) -> &[Entry] {
-        &self.entries
+    pub(crate) fn entries(&self) -> Vec<Entry> {
+        let mut entries = self.entries.clone();
+        entries.extend(self.cloud.snapshot());
+        entries
+    }
+
+    pub(crate) fn refresh_cloud(&self) -> Result<usize, art_engine_cloud::CloudError> {
+        self.cloud.refresh(&self.root)
+    }
+
+    pub(crate) fn clear_cloud(&self) {
+        self.cloud.clear();
     }
 
     pub(crate) fn rules(&self) -> Rules {
@@ -730,8 +754,9 @@ impl Engines {
         self.helpers.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn entry(&self, id: &str) -> Option<&Entry> {
-        self.entries.iter().find(|entry| entry.id == id)
+    pub(crate) fn entry(&self, id: &str) -> Option<Entry> {
+        self.entries.iter().find(|entry| entry.id == id).cloned()
+            .or_else(|| self.cloud.snapshot().filter(|entry| entry.id == id))
     }
 
     fn held(&self) -> MutexGuard<'_, Option<Held>> {
@@ -756,7 +781,7 @@ impl Engines {
         self.model_bytes().max(measured) + self.helper_bytes()
     }
 
-    fn checked(&self, model: &Model, request: &Request) -> Result<Checked<'_>, EngineError> {
+    fn checked(&self, model: &Model, request: &Request) -> Result<Checked, EngineError> {
         if let Some(path) = &model.missing_part {
             return Err(EngineError::MissingFile { path: path.clone() });
         }
@@ -789,13 +814,13 @@ impl Engines {
         arbiter::budget_of(machine.cards.first(), machine.free_ram, freeable, rules)
     }
 
-    fn key(checked: &Checked<'_>, model: &Model, offload: bool) -> Key {
+    fn key(checked: &Checked, model: &Model, offload: bool) -> Key {
         Key { engine: model.engine.clone(), set: model.set.id.clone(), files_bytes: files_bytes(&model.set), backend: backend_of(&checked.manifest), offload }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn advise(&self, checked: &Checked<'_>, model: &Model, request: &Request, rules: &Rules, machine: &Machine, budget: MemoryBudget, purpose: AdviceFor) -> Result<Advised, EngineError> {
-        if rules.mode == Mode::Disk {
+    fn advise(&self, checked: &Checked, model: &Model, request: &Request, rules: &Rules, machine: &Machine, budget: MemoryBudget, purpose: AdviceFor) -> Result<Advised, EngineError> {
+        if rules.mode == Mode::Disk && checked.manifest.place == art_engine_api::Place::Local {
             return Err(EngineError::Unsupported { family: checked.family.id.clone(), feature: "disk_weight_reads".into() });
         }
         let engine = &checked.entry.engine;
@@ -809,6 +834,7 @@ impl Engines {
         let cold = checked.entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone());
         let mut time_source = if plan.seconds.is_some() { "engine" } else { "unknown" };
         let mut time_stale = false;
+        let mut peak_estimate_bytes = None;
         let mut peak_overrun_bytes = None;
         let mut peak_overrun_source = None;
         if plan.fit == Fit::WithOffload && budget.vram_bytes.is_some() {
@@ -828,22 +854,32 @@ impl Engines {
             }
             if plan.fit == Fit::Fits {
                 if let Some(peak) = measured.peak_bytes(pixels) {
-                    plan.vram_bytes = plan.vram_bytes.max(peak);
-                    if let Some(card) = budget.vram_bytes.filter(|card| peak > *card) {
-                        plan.fit = Fit::WithOffload;
-                        plan.vram_bytes = card;
+                    if budget.vram_bytes.is_some_and(|card| peak > card) {
+                        // A peak includes temporary allocations and a safety margin.
+                        // It is not evidence of offloaded weights. Keep the engine's
+                        // strategy, layout and calibration key consistent.
+                        peak_estimate_bytes = Some(peak);
+                    } else {
+                        plan.vram_bytes = plan.vram_bytes.max(peak);
                     }
                 }
             }
         }
+        // Preserve conservative admission: Auto must still refuse an over-budget
+        // peak, and no option delta can be inferred for that measured run.
+        let mut admission = plan.clone();
+        if let Some(peak) = peak_estimate_bytes {
+            admission.fit = Fit::WithOffload;
+            admission.ram_bytes = peak;
+        }
         let option_memory = if let Some(raw_plan) = raw_plan {
             let without_second_pass = engine.without_second_pass(&checked.family, request);
-            option_memory(&checked.family, request, &raw_plan, plan.fit, without_second_pass, estimate)
+            option_memory(&checked.family, request, &raw_plan, admission.fit, without_second_pass, estimate)
         } else {
             Vec::new()
         };
         if plan.seconds.is_none() {
-            if let Some(seconds) = self.journal_seconds(checked.entry, &checked.manifest, request) {
+            if let Some(seconds) = self.journal_seconds(&checked.entry, &checked.manifest, request) {
                 plan.seconds = Some(seconds);
                 time_source = "journal";
             }
@@ -860,7 +896,7 @@ impl Engines {
         };
         let asked = Asked { family: &checked.family, request, budget, rules, planned: &planned, offload_seconds };
         let native_placement = native_card_placement(&model.engine, &checked.manifest, rules);
-        let problems = if native_placement { Vec::new() } else { advice::before_launch(&plan, &asked) };
+        let problems = if native_placement { Vec::new() } else { advice::before_launch(&admission, &asked) };
         let card = machine.cards.first().map(|card| arbiter::limited(card, rules));
         let memory = PlanMemory {
             native_placement,
@@ -888,7 +924,7 @@ impl Engines {
             }
         });
         let full_weights = (rules.weights == rules::Weights::Full).then(|| Self::full_weights_of(model, budget)).flatten();
-        Ok(Advised { plan, option_memory, problems, memory, time_source, time_stale, peak_overrun_bytes, peak_overrun_source, weights_layout, full_weights })
+        Ok(Advised { plan, option_memory, problems, memory, time_source, time_stale, peak_estimate_bytes, peak_overrun_bytes, peak_overrun_source, weights_layout, full_weights })
     }
 
     /// How the full weights of the model lie on the card, where its diffusion file lists its tensors
@@ -908,7 +944,7 @@ impl Engines {
         }
     }
 
-    fn machine(&self, checked: &Checked<'_>) -> Machine {
+    fn machine(&self, checked: &Checked) -> Machine {
         self.probe.now(arbiter::computes_on_a_card(&checked.manifest))
     }
 
@@ -924,6 +960,7 @@ impl Engines {
     /// Only the active Create form may rotate an idle model. Estimates for
     /// grids, the catalogue and external callers must remain side-effect free.
     pub(crate) fn plan_selection(&self, model: &Model, request: &Request) -> Result<Advised, EngineError> {
+        let model = &*crate::models::with_reference_parts(model, self.root(), !request.references.is_empty());
         let checked = self.checked(model, request)?;
         let inspect = || self.plan_with_options(model, request);
         let Ok(_run) = self.run.try_lock() else { return inspect() };
@@ -953,6 +990,7 @@ impl Engines {
     }
 
     fn plan_for(&self, model: &Model, request: &Request, purpose: AdviceFor) -> Result<Advised, EngineError> {
+        let model = &*crate::models::with_reference_parts(model, self.root(), !request.references.is_empty());
         let checked = self.checked(model, request)?;
         let (rules, machine) = (self.rules(), self.machine(&checked));
         let budget = self.budget(&machine, &rules, self.freeable(&machine));
@@ -998,7 +1036,7 @@ impl Engines {
 
     /// `tuned` for the engine a model runs on, for the journal of its runs.
     pub(crate) fn tuned_on(&self, engine: &str, request: &Request) -> bool {
-        self.entry(engine).is_some_and(|entry| Self::tuned(entry, request))
+        self.entry(engine).as_ref().is_some_and(|entry| Self::tuned(entry, request))
     }
 
     /// The build of an engine that runs on this computer, by the name the journal keeps (`cuda12`, `vulkan`).
@@ -1009,7 +1047,7 @@ impl Engines {
 
     /// The build a model's engine runs on, for the journal of its runs.
     pub(crate) fn backend_named(&self, engine: &str) -> Option<String> {
-        self.entry(engine).and_then(Self::backend_of)
+        self.entry(engine).as_ref().and_then(Self::backend_of)
     }
     #[cfg(test)]
     pub(crate) fn version_named(&self, engine: &str) -> Option<String> {
@@ -1102,7 +1140,10 @@ impl Engines {
     }
 
     pub(crate) fn batch_limit(&self, engine: &str, request: &Request) -> u32 {
-        self.entry(engine).map_or(1, |entry| entry.engine.batch_limit(request))
+        if let Some(entry) = self.entries.iter().find(|entry| entry.id == engine) {
+            return entry.engine.batch_limit(request);
+        }
+        self.cloud.engine(engine).map_or(1, |adapter| adapter.batch_limit(request))
     }
 
     /// Runs an engine upscaler (an ESRGAN or MoSR file) without loading a diffusion model: one owner of the card
@@ -1184,16 +1225,18 @@ impl Engines {
     fn run_now(&self, model: &Model, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn(), calibration: Option<&mut Vec<(bool, Sample)>>) -> Result<(Vec<Output>, Option<String>), EngineError> {
         art_engine_api::validate_batch(request, seeds)?;
         let request = &*super::benchmark::with_decisions(&self.root, request);
+        let model = &*crate::models::with_reference_parts(model, self.root(), !request.references.is_empty());
         let calibrating = calibration.is_some();
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);
         }
         started();
         let checked = self.checked(model, request)?;
+        crate::assets::checkpoints::verify(&self.root, &model.set)?;
         for encoder in &model.local_encoders {
             encoder.verify(&self.root, &model.set)?;
         }
-        let entry = checked.entry;
+        let entry = &checked.entry;
         let rules = self.rules();
         let on_card = arbiter::computes_on_a_card(&checked.manifest);
         let mut machine = self.probe.now(on_card);
@@ -1203,14 +1246,16 @@ impl Engines {
         if let Some(problem) = advised.problems.iter().find(|problem| problem.blocks) {
             return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
         }
-        let other = self.held().as_ref().filter(|held| held.engine != model.engine).map(|held| held.engine.clone());
+        // A remote registration holds no local weights and must not evict the GPU owner.
+        let local = checked.manifest.place == art_engine_api::Place::Local;
+        let other = self.held().as_ref().filter(|held| local && held.engine != model.engine).map(|held| held.engine.clone());
         let mut freed = 0;
         if let Some(other) = other.as_deref().and_then(|id| self.entry(id)) {
             freed += other.engine.loaded().and_then(|loaded| loaded.vram_bytes).unwrap_or(0);
             other.engine.unload();
             *self.held() = None;
         }
-        let has_card = budget.vram_bytes.is_some();
+        let has_card = local && budget.vram_bytes.is_some();
         let mut others = self.held().as_ref().and_then(|held| held.others);
         let loaded_now = entry.engine.loaded().map(|loaded| loaded.set) != Some(model.set.id.clone());
         let mut watch = None;
@@ -1218,7 +1263,9 @@ impl Engines {
             sink.progress(Progress { stage: Stage::Loading, step: 0, steps: 0, fraction: 0.0 });
             freed += entry.engine.loaded().and_then(|loaded| loaded.vram_bytes).unwrap_or(0);
             entry.engine.unload();
-            *self.held() = None;
+            if local {
+                *self.held() = None;
+            }
             if has_card {
                 let before = machine.cards.first().map_or(0, |card| card.free);
                 // a helper stays while the model fits beside it whole
@@ -1256,7 +1303,9 @@ impl Engines {
                 watch.sample_now();
             }
         }
-        *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
+        if local {
+            *self.held() = Some(Held { engine: model.engine.clone(), last_used: Instant::now(), others });
+        }
         // a stop asked for while the model was loading: the steps do not start
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);
@@ -1297,7 +1346,7 @@ impl Engines {
                 }
             }
         }
-        if let Some(held) = self.held().as_mut() {
+        if let Some(held) = self.held().as_mut().filter(|_| local) {
             held.last_used = Instant::now();
         }
         let outputs = outputs?;
@@ -1406,6 +1455,7 @@ impl Engines {
     /// What a failure of a run means for the memory: the problem with its ways out when the memory ran out,
     /// and the symptoms the guide knows. `stage` is the last one the run reported.
     pub(crate) fn explain(&self, model: &Model, request: &Request, error: &EngineError, stage: Option<Stage>) -> Value {
+        let model = &*crate::models::with_reference_parts(model, self.root(), !request.references.is_empty());
         let mut details = json!({});
         if let EngineError::Unavailable { code, detail } = error {
             if matches!(code.as_str(), LOCAL_ENCODER_CHANGED | LOCAL_ENCODER_UNTRUSTED) {
@@ -1593,7 +1643,7 @@ pub(crate) mod tests {
     }
 
     fn test_model(engines: &Engines) -> Model {
-        let entry = engines.entries().iter().find(|entry| entry.id == art_engine_mock::ENGINE_ID).expect("the test engine is registered in tests");
+        let entry = engines.entry(art_engine_mock::ENGINE_ID).expect("the test engine is registered in tests");
         Model::new(entry.id.clone(), entry.own_sets[0].clone())
     }
 
@@ -1875,8 +1925,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn option_memory_respects_calibrated_offload_and_preserves_admission_problems() {
-        let (engines, model, engine) = option_planner();
+    fn measured_peak_preserves_placement_and_option_memory_admission_guards() {
+        let (mut engines, model, engine) = option_planner();
         let mut request = request(&model);
         request.loras.push(art_engine_api::Lora { path: "option.safetensors".into(), weight: 1.0 });
         let before = engines.plan_with_options(&model, &request).unwrap();
@@ -1906,13 +1956,43 @@ pub(crate) mod tests {
         let plain = engines.plan(&model, &request).unwrap();
         assert_eq!(advised.plan, plain.plan);
         assert_eq!((advised.plan.fit, advised.plan.vram_bytes, advised.plan.ram_bytes),
-            (Fit::WithOffload, 6 * GIB, before.plan.ram_bytes));
+            (Fit::Fits, before.plan.vram_bytes, before.plan.ram_bytes));
+        assert_eq!(advised.plan.strategy, before.plan.strategy);
+        let expected = (peak as f64 * 1.05) as u64;
+        assert_eq!(advised.peak_estimate_bytes, Some(expected));
+        assert_eq!(plain.peak_estimate_bytes, Some(expected));
+        assert_eq!(advised.peak_overrun_bytes, None);
+        assert!(advised.weights_layout.is_none());
+        assert!(serde_json::to_value(&before).unwrap().get("peak_estimate_bytes").is_none());
         assert_eq!(serde_json::to_value(&advised.problems).unwrap(), serde_json::to_value(&plain.problems).unwrap());
         let problem = &advised.problems[0];
         assert_eq!((problem.code, problem.blocks, problem.exits[0].kind), ("model_larger_than_card", true, "weights_to_ram"));
+        assert_eq!((problem.needed_bytes, problem.budget_bytes), (expected, 6 * GIB));
         assert_eq!(serde_json::to_value(&advised.option_memory).unwrap(), json!([
             { "kind": "lora", "index": 0, "delta": null, "unavailable": "memory_estimate_unavailable" },
         ]));
+
+        engines.rules = Box::new(|| Rules { mode: Mode::Ram, ..Rules::default() });
+        let allowed = engines.plan(&model, &request).unwrap();
+        assert!(allowed.problems.is_empty());
+        assert_eq!(allowed.peak_estimate_bytes, Some(expected));
+        assert_eq!(allowed.plan, advised.plan);
+        let layout = allowed.weights_layout.unwrap();
+        assert_eq!((layout.card_bytes, layout.ram_bytes), (before.plan.vram_bytes, 0));
+
+        // The measured run itself fits. Only calibration's 5% headroom crosses
+        // the budget, so still warn without inventing a different load mode.
+        let near = 6 * GIB - (64 << 20);
+        let near_sample = Sample {
+            peak_bytes: Some(near),
+            phase_peaks: Some(PhasePeaks { pre_decode_peak_bytes: None, decode_peak_bytes: Some(near) }),
+            ..sample
+        };
+        assert!(engines.calibration.replace_calibrated(&keys, None, &[(false, near_sample)]));
+        let marginal = engines.plan(&model, &request).unwrap();
+        assert_eq!(marginal.plan.fit, Fit::Fits);
+        assert_eq!(marginal.peak_estimate_bytes, Some((near as f64 * 1.05) as u64));
+        assert_eq!(marginal.weights_layout.unwrap().ram_bytes, 0);
     }
 
     #[test]
@@ -2093,6 +2173,7 @@ pub(crate) mod tests {
         assert!(first.problems.is_empty(), "automatic fallback: {:?}", first.problems);
         assert_eq!((first.plan.fit, first.plan.vram_bytes), (Fit::WithOffload, 6 * GIB + RECORDED_OVERRUN_BYTES));
         assert_eq!(first.peak_overrun_source, Some("recorded"));
+        assert_eq!(first.peak_estimate_bytes, None, "real offload has its own overrun estimate");
         let layout = first.weights_layout.unwrap();
         assert_eq!((layout.card_bytes, layout.ram_bytes, layout.disk_bytes), (6 * GIB, 7 * GIB, 0));
 
@@ -2758,7 +2839,7 @@ pub(crate) mod tests {
     fn a_request_with_settings_of_the_model_s_own_that_are_not_their_defaults_is_tuned_and_has_no_measured_time() {
         let engines = Engines::bare();
         let model = test_model(&engines);
-        let entry = engines.entries().iter().find(|entry| entry.id == model.engine).unwrap();
+        let entry = &engines.entry(&model.engine).unwrap();
         let plain = request(&model);
         assert!(!Engines::tuned(entry, &plain));
         let mut odd = plain.clone();

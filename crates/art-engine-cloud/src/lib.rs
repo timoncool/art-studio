@@ -483,17 +483,21 @@ impl CloudEngine {
             _ => return Err(CloudError::OutputInvalid.into()),
         };
         let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| CloudError::OutputInvalid)?;
+        // /images providers accepting ratios/resolution tiers pick their own
+        // exact pixels. Never resize the result or trust it without limits.
+        let provider_size = provider == Provider::Openrouter
+            && self.catalog.model(&request.family)?.or_provider_dimensions(request);
         let mut limits = image::Limits::default();
-        limits.max_image_width = Some(request.width);
-        limits.max_image_height = Some(request.height);
+        limits.max_image_width = Some(if provider_size { MAX_SIDE } else { request.width });
+        limits.max_image_height = Some(if provider_size { MAX_SIDE } else { request.height });
         limits.max_alloc = Some(128 * 1024 * 1024);
         reader.limits(limits);
         let image = reader.decode().map_err(|_| CloudError::OutputInvalid)?;
-        if image.width() != request.width || image.height() != request.height {
+        if !provider_size && (image.width() != request.width || image.height() != request.height) {
             return Err(CloudError::OutputInvalid.into());
         }
         let image = image.into_rgba8();
-        Pixels::new(request.width, request.height, 4, image.into_raw()).ok_or_else(|| CloudError::OutputInvalid.into())
+        Pixels::new(image.width(), image.height(), 4, image.into_raw()).ok_or_else(|| CloudError::OutputInvalid.into())
     }
 
     async fn download(&self, url: Url) -> Result<Vec<u8>, CloudError> {

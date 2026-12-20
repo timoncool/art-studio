@@ -16,6 +16,7 @@ pub(crate) const SDCPP_CUDA12_DIR: &str = "models/engine/sd-cuda12";
 #[cfg(test)]
 pub(crate) const SDCPP_VULKAN_DIR: &str = "models/engine/sd-vulkan";
 
+#[derive(Clone)]
 pub(crate) struct Entry {
     pub(crate) id: String,
     pub(crate) engine: Arc<dyn Engine>,
@@ -100,11 +101,7 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
             own_sets: vec![art_engine_mock::MockEngine::set()],
         });
     }
-    match super::cloud_entry::from_profile(root) {
-        Ok(Some(entry)) => all.push(entry),
-        Ok(None) => {}
-        Err(error) => tracing::warn!(code = error.code(), "[ERROR] the Cloud snapshot could not be registered"),
-    }
+    // The runtime Cloud snapshot belongs to the host, not the local GPU probe.
     all
 }
 

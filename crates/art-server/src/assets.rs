@@ -4,6 +4,7 @@
 //! `models/.previews/<id>/`. Nothing here downloads a model file: the downloader does, and hands the file over.
 
 mod layout;
+pub(crate) mod checkpoints;
 mod previews;
 mod safetensors;
 mod scan;

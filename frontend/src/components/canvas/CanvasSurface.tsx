@@ -5,7 +5,7 @@ import { useProjects } from "../projects/projectStore";
 import { canvasError, documentApi } from "./canvasApi";
 import { canvasDrop, type CanvasDropPreview, type CanvasDropTextKey } from "./canvasDrop";
 import {
-  brushDabs, brushPressure, centeredView, compositeOps, coversBounds, deviceTransform, drawBrush, drawing, drawStrokeRegion,
+  brushDabs, brushPressure, centeredView, frameView, compositeOps, coversBounds, deviceTransform, drawBrush, drawing, drawStrokeRegion,
   inBounds, intersectBounds, isAttachedFilter, maskCoverage, maskStrokeTile, paintDab, pixelContext, renderDocument, strokeTilePadding,
   strokeTileSize, toDocument, toViewport, visibleStageWidth, zoomAt, type CanvasView, type TiledStroke,
 } from "./canvasPixels";
@@ -352,18 +352,21 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
     });
   }
 
-  function center(actual: boolean) {
+  function center(actual: boolean, keep?: CanvasView) {
     fitted.current = !actual;
     const width = inspector
       ? visibleStageWidth(viewport.getBoundingClientRect(), viewport.clientWidth, inspector.getBoundingClientRect())
       : viewport.clientWidth;
     const height = viewport.clientHeight;
     if (!width || !height) return;
-    view.current = centeredView(latest.current.doc.width, latest.current.doc.height, width, height, actual);
+    const { doc, tool } = latest.current;
+    view.current = tool === "frame"
+      ? frameView(doc, width, height, keep ?? (actual ? centeredView(doc.width, doc.height, width, height, true) : undefined))
+      : centeredView(doc.width, doc.height, width, height, actual);
     onZoom?.(view.current.scale);
     schedule();
   }
-  const resized = useEffectEvent(() => { if (fitted.current) center(false); else schedule(); });
+  const resized = useEffectEvent(() => { if (fitted.current) center(false); else if (latest.current.tool === "frame") center(true, view.current); else schedule(); });
   const refresh = useEffectEvent(() => schedule());
   const dropText = useEffectEvent((key: CanvasDropTextKey) => t(key));
   const wheel = useEffectEvent((event: WheelEvent) => {
@@ -373,6 +376,7 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
     const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
     view.current = zoomAt(view.current, at, Math.exp(-event.deltaY * scale * 0.002));
     fitted.current = false;
+    if (latest.current.tool === "frame") return center(true, view.current);
     onZoom?.(view.current.scale);
     schedule();
   });
@@ -483,6 +487,18 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
       }
     };
   }, [viewport, inspector, key, incarnation]);
+  const framing = tab.tool === "frame";
+  const wasFraming = useRef(false);
+  useLayoutEffect(() => {
+    const entered = !wasFraming.current && framing;
+    const exited = wasFraming.current && !framing;
+    wasFraming.current = framing;
+    if (entered || exited || (framing && !tab.doc.frame && fitted.current)) center(false);
+    else if (framing) center(!fitted.current, view.current);
+    // Only a switch of tool or a new frame should change this view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [framing, tab.doc.frame]);
+
   useEffect(() => { resized(); }, [tab.doc.width, tab.doc.height]);
   useEffect(() => { refresh(); }, [tab.doc.frame, tab.pendingStroke, tab.transitioning]);
 
@@ -671,6 +687,7 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
       const next = cssPoint(viewport, event.clientX, event.clientY);
       fitted.current = false;
       view.current = { scale: active.view.scale, x: active.view.x + next.x - active.start.x, y: active.view.y + next.y - active.start.y };
+      if (latest.current.tool === "frame") center(true, view.current);
     } else {
       const store = useCanvas.getState();
       const current = store.tabs[key];

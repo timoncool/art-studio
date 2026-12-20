@@ -37,6 +37,18 @@ export function modelLabel(card: Route, models: readonly Route[]): string {
     : card.name;
 }
 
+/** /models resolves the selected quant, or the offered one for a missing card. */
+export function modelQuant(card: ModelCard | undefined): string | undefined {
+  return card?.place === "cloud" ? undefined : card?.model_parts?.quant.trim() || undefined;
+}
+
+export function modelChoiceLabel(card: ModelCard, models: readonly ModelCard[]): string {
+  const label = modelLabel(card, models);
+  if (card.place === "cloud" && label === card.name) return label + " · " + engineLabel(card, models);
+  const quant = modelQuant(card);
+  return quant ? `${label} · ${quant}` : label;
+}
+
 export function modelLabelById(models: readonly Route[], id: string): string {
   const card = indexOf(models).byId.get(id);
   return card ? modelLabel(card, models) : id;

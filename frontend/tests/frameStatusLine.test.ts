@@ -473,6 +473,38 @@ describe("the resource monitor", () => {
     expect(localStorage.getItem("art-seen-news")).toBe("hub:new-top");
   });
 
+  it("ships localized news and the complete local changelog even without Hub", async () => {
+    const bundled = JSON.parse(readFileSync(new NodeURL("../src/data/news.json", import.meta.url), "utf8")) as {
+      id: string; date: string; title: Record<string, string>; body: Record<string, string>;
+    }[];
+    expect(bundled.length).toBeGreaterThan(0);
+    expect(new Set(bundled.map(item => item.id)).size).toBe(bundled.length);
+    for (const item of bundled) {
+      expect(item.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      for (const lang of ["en", "ru", "zh", "es", "pt", "fr"]) {
+        expect(item.title[lang]?.trim()).toBeTruthy();
+        expect(item.body[lang]?.trim()).toBeTruthy();
+      }
+    }
+    hubItems = [];
+    await mountHeaderMonitor();
+    await act(async () => { openNews(); });
+    const dialog = newsDialog()!;
+    expect(dialog.querySelectorAll("article")).toHaveLength(bundled.length);
+    expect(dialog.querySelector("article h3")?.textContent).toBe(bundled[0].title.en);
+    expect(dialog.querySelectorAll("article time")).toHaveLength(new Set(bundled.map(item => item.date)).size);
+    expect(dialog.textContent).toContain("EdgeTAM");
+    expect(dialog.textContent).toContain("OpenRouter");
+    expect(dialog.textContent).toContain("MI-GAN");
+    expect(dialog.textContent).not.toContain(en.news.empty);
+    const tab = Array.from(dialog.querySelectorAll("button")).find(button => button.textContent === en.news.tabChangelog)!;
+    await act(async () => tab.click());
+    expect(tab.getAttribute("aria-pressed")).toBe("true");
+    expect(dialog.querySelector("section h3 span")?.textContent).toBe(en.news.unreleased);
+    const version = dialog.querySelector('time[datetime="2026-12-06"]');
+    expect(version?.parentElement?.querySelector("span")?.textContent).toBe("v0.0.1");
+  });
+
   it("marks deferred news only when it is shown", async () => {
     hubItems = [hubNews];
     await mountHeaderMonitor();
@@ -491,7 +523,7 @@ describe("the resource monitor", () => {
     expect(localStorage.getItem("art-seen-news")).toBe("hub:keyboard-news");
   });
 
-  it.each([1280, 500])("restores both scroll offsets and expansion after settings at width %i", async (width) => {
+  it.each([1280, 500])("restores changelog scroll and keyboard focus without a monitor after settings at width %i", async (width) => {
     await mountHeaderMonitor(width);
     const opener = await openNewsFromHeader(width);
     const dialog = newsDialog()!;
@@ -500,15 +532,11 @@ describe("the resource monitor", () => {
     await press("Enter");
     const content = dialog.querySelector<HTMLElement>('[tabindex="0"]')!;
     content.scrollTop = 90;
-    monitor().focus();
-    await press("Enter");
-    const oldReadings = readings();
-    oldReadings.scrollTop = 35;
+    expect(dialog.querySelector("[data-resource-monitor]")).toBeNull();
     content.focus();
 
     await requestSettings();
     expect(newsDialog()).toBe(dialog);
-    expect(oldReadings.isConnected).toBe(false);
     content.scrollTop = 0;
     const settings = activeDialog();
     expect(document.activeElement).toBe(labelButton(en.prefs.close, settings));
@@ -519,23 +547,12 @@ describe("the resource monitor", () => {
     expect(content.textContent).toContain(en.news.changelogNote);
     expect(content.scrollTop).toBe(90);
     expect(document.activeElement).toBe(content);
-    expect(monitor().getAttribute("aria-expanded")).toBe("true");
-    expect(readings().scrollTop).toBe(35);
-    readings().focus();
-    await press("Tab");
-    expect(document.activeElement).toBe(labelButton(en.news.close, dialog));
+    expect(monitor().closest("#dock-slot")).not.toBeNull();
     await press("Tab", true);
-    expect(document.activeElement).toBe(readings());
-    await press("Escape");
-    expect(document.activeElement).toBe(monitor());
+    expect(document.activeElement).toBe(changelog);
     await press("Escape");
     expect(newsDialog()).toBeNull();
     expect(document.activeElement).toBe(opener);
-    await act(async () => { openNews(); });
-    expect(monitor().getAttribute("aria-expanded")).toBe("false");
-    monitor().focus();
-    await press("Enter");
-    expect(readings().scrollTop).toBe(0);
   });
 
   it("focuses news close when the Hub opener disappears behind loaded settings", async () => {
@@ -562,32 +579,18 @@ describe("the resource monitor", () => {
   it.each([
     { width: 1280, floating: false },
     { width: 500, floating: true },
-  ])("restores the News monitor control at width $width (floating: $floating)", async ({ width, floating }) => {
+  ])("keeps the monitor out of News at width $width (floating: $floating)", async ({ width, floating }) => {
     localStorage.setItem("fl:monitor:on", floating ? "1" : "0");
     await mountHeaderMonitor(width, true);
     await openNewsFromHeader(width);
     const dialog = newsDialog()!;
-
-    monitor().focus();
-    const oldChip = monitor();
+    const close = labelButton(en.news.close, dialog);
+    expect(dialog.querySelector("[data-resource-monitor]")).toBeNull();
     await requestSettings();
-    expect(oldChip.isConnected).toBe(false);
     await press("Escape");
     expect(activeDialog()).toBe(dialog);
-    expect(dialog.contains(monitor())).toBe(true);
-    expect(document.activeElement).toBe(monitor());
-
-    await press("Enter");
-    await press("Tab");
-    const oldReadings = readings();
-    expect(document.activeElement).toBe(oldReadings);
-    oldReadings.scrollTop = 35;
-    await requestSettings();
-    expect(oldReadings.isConnected).toBe(false);
-    await press("Escape");
-    expect(activeDialog()).toBe(dialog);
-    expect(document.activeElement).toBe(readings());
-    expect(readings().scrollTop).toBe(35);
+    expect(document.activeElement).toBe(close);
+    expect(dialog.querySelector("[data-resource-monitor]")).toBeNull();
     expect(samples()).toBe(1);
   });
 
@@ -603,7 +606,8 @@ describe("the resource monitor", () => {
     expect(button.isConnected).toBe(false);
     expect(document.activeElement).toBe(labelButton(en.news.close, dialog));
     await press("Tab", true);
-    expect(document.activeElement).toBe(monitor());
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(monitor());
     await press("Tab");
     expect(document.activeElement).toBe(labelButton(en.news.close, dialog));
   });
@@ -614,15 +618,16 @@ describe("the resource monitor", () => {
     expect(samples()).toBe(1);
     await act(async () => { openNews(); });
     const dialog = activeDialog();
-    const button = monitor();
+    const outside = () => document.querySelector<HTMLElement>("[data-resource-monitor] > [aria-label]")!;
+    const button = outside();
     expect(dialog).toBe(newsDialog());
-    expect(dialog.contains(button)).toBe(true);
+    expect(dialog.contains(button)).toBe(false);
     expect(button.getAttribute("aria-label")).toContain("GPU 42%");
     expect(samples()).toBe(1);
 
     snapshotDown = true;
     await tick();
-    expect(monitor()).toBe(button);
+    expect(outside()).toBe(button);
     expect(button.getAttribute("aria-label")).toBe(`${en.monitor.title}: ${en.frame.chip.offline}`);
     expect(button.textContent).not.toContain("42%");
     expect(samples()).toBe(2);
@@ -630,9 +635,9 @@ describe("the resource monitor", () => {
     snapshotDown = false;
     answers.hardware = { ...snapshot, gpuUtilization: 57 };
     await tick();
-    expect(monitor()).toBe(button);
+    expect(outside()).toBe(button);
     expect(activeDialog()).toBe(dialog);
-    expect(dialog.contains(button)).toBe(true);
+    expect(dialog.contains(button)).toBe(false);
     expect(button.getAttribute("aria-label")).toContain("GPU 57%");
     expect(document.querySelectorAll("[data-resource-monitor]")).toHaveLength(1);
     await press("Escape");
@@ -1252,7 +1257,7 @@ describe("the resource monitor", () => {
       }
       await press("Escape");
       expect(activeDialog()).toBe(dialog);
-      expect(dialog.contains(monitor())).toBe(true);
+      expect(dialog.querySelector("[data-resource-monitor]")).toBeNull();
       expect(document.activeElement).toBe(opener);
       if (upperModal) {
         await press("Escape");
@@ -1285,7 +1290,7 @@ describe("the resource monitor", () => {
       const dialog = newsDialog()!;
       const content = dialog.querySelector<HTMLElement>('[tabindex="0"]')!;
       content.scrollTop = 40;
-      expect(dialog.contains(monitor())).toBe(true);
+      expect(dialog.querySelector("[data-resource-monitor]")).toBeNull();
       expect(samples()).toBe(1);
 
       for (const label of ["Open settings fixture", "Open models fixture", "Open update fixture"]) {
@@ -1308,7 +1313,7 @@ describe("the resource monitor", () => {
         await press("Escape");
         expect(cancel.isConnected).toBe(false);
         expect(newsDialog()).toBe(dialog);
-        expect(dialog.contains(monitor())).toBe(true);
+        expect(dialog.querySelector("[data-resource-monitor]")).toBeNull();
         expect(document.activeElement).toBe(button);
         expect(content.scrollTop).toBe(40);
       }
@@ -1343,7 +1348,7 @@ describe("the resource monitor", () => {
       await press("Enter");
       expect(failure.isConnected).toBe(false);
       expect(newsDialog()).toBe(dialog);
-      expect(dialog.contains(monitor())).toBe(true);
+      expect(dialog.querySelector("[data-resource-monitor]")).toBeNull();
       expect(document.activeElement).toBe(button);
       expect(content.scrollTop).toBe(40);
       expect(samples()).toBe(2);

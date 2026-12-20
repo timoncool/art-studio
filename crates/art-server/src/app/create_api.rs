@@ -45,12 +45,12 @@ pub(super) fn lost(error: LibraryError) -> Response {
     refused(&CreateError::Library(error))
 }
 
-fn recipe_of(body: Value) -> Result<Recipe, Fail> {
+pub(super) fn recipe_of(body: Value) -> Result<Recipe, Fail> {
     serde_json::from_value(body).map_err(|error| Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_recipe", error.to_string())))
 }
 
 /// Takes the `project` field off a request body: the project is no part of the recipe.
-fn lift_project(body: &mut Value) -> Result<Option<String>, Fail> {
+pub(super) fn lift_project(body: &mut Value) -> Result<Option<String>, Fail> {
     match body.as_object_mut().and_then(|fields| fields.remove("project")) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(pid)) if !pid.is_empty() => Ok(Some(pid)),
@@ -59,7 +59,7 @@ fn lift_project(body: &mut Value) -> Result<Option<String>, Fail> {
 }
 
 /// Takes the `first` field off a request body: how the task goes into the queue is no part of the recipe.
-fn lift_first(body: &mut Value) -> Result<bool, Fail> {
+pub(super) fn lift_first(body: &mut Value) -> Result<bool, Fail> {
     match body.as_object_mut().and_then(|fields| fields.remove("first")) {
         None => Ok(false),
         Some(Value::Bool(first)) => Ok(first),
@@ -326,18 +326,26 @@ pub(super) fn works_color_query(asked: &[(String, String)]) -> Result<(library::
     let distance = single_works_parameter(asked, "color_distance")?;
     let color = match raw_color {
         Some(raw) => {
-            let packed = raw.strip_prefix('#')
-                .filter(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
-                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
-                .ok_or_else(|| bad_works_parameter("color", &t!("works-color-format")))?;
-            let [_, red, green, blue] = packed.to_be_bytes();
+            // One query parameter (also for MCP), with up to the full 16-swatch palette.
+            let mut rgb = Vec::new();
+            for (index, part) in raw.split(',').enumerate() {
+                let packed = part.strip_prefix('#')
+                    .filter(|hex| index < 16 && hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                    .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                    .ok_or_else(|| bad_works_parameter("color", &t!("works-color-format")))?;
+                let [_, red, green, blue] = packed.to_be_bytes();
+                rgb.push([red, green, blue]);
+            }
+            // A combination has no order; cursor signatures must not depend on click order.
+            rgb.sort_unstable();
+            rgb.dedup();
             let distance = match distance {
                 None => 48,
                 Some(value) => value.parse::<u8>().ok()
                     .filter(|parsed| *parsed <= 100 && value.bytes().all(|byte| byte.is_ascii_digit()))
                     .ok_or_else(|| bad_works_parameter("color_distance", &t!("works-color-distance")))?,
             };
-            Some(library::ColorFilter { rgb: [red, green, blue], distance })
+            Some(library::ColorFilter { rgb, distance })
         }
         None if distance.is_some() => return Err(bad_works_parameter("color_distance", &t!("works-color-required"))),
         None => None,
@@ -458,8 +466,19 @@ fn parse_works_query(
     };
     let max_quality = score_bound("max_quality")?;
     let min_quality = score_bound("min_quality")?;
-    let max_score = score_bound("max_score")?;
+    let max_technical_score = score_bound("max_technical_score")?;
+    let min_technical_score = score_bound("min_technical_score")?;
     let max_visual_score = score_bound("max_visual_score")?;
+    let min_visual_score = score_bound("min_visual_score")?;
+    for (name, lower, upper) in [
+        ("min_quality", min_quality, max_quality),
+        ("min_technical_score", min_technical_score, max_technical_score),
+        ("min_visual_score", min_visual_score, max_visual_score),
+    ] {
+        if lower.zip(upper).is_some_and(|(min, max)| min > max) {
+            return Err(bad_works_parameter(name, "minimum must not exceed maximum"));
+        }
+    }
     let min_detector_level = level_bound("min_detector_level")?;
     let artifact = match id("artifact")?.map(|value| value.trim().to_lowercase()) {
         Some(value) if ["overexposed", "underexposed", "oversaturated", "blurry", "noisy", "artifacts", "low_contrast", "weird"].contains(&value.as_str()) => Some(value),
@@ -487,8 +506,10 @@ fn parse_works_query(
         min_detector_level,
         max_quality,
         min_quality,
-        max_score,
+        max_technical_score,
+        min_technical_score,
         max_visual_score,
+        min_visual_score,
         since,
         until,
         seed,
@@ -545,6 +566,26 @@ fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool,
 
 const SORT_VALUES: &str = "random, detail, score, visual_score, detector_level or quality";
 
+fn with_search_readiness(mut page: library::Page, models: &std::path::Path) -> library::Page {
+    if let Some(facets) = page.facets.as_mut().filter(|facets| facets.semantic_ready == Some(true)) {
+        let detector = models.join("detector");
+        if !["mobileclip2_s2_vision.onnx", "mobileclip2_s2_text.onnx", "vocab.json", "merges.txt"]
+            .iter().all(|name| detector.join(name).metadata().is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0))
+        {
+            facets.semantic_ready = None;
+        }
+    }
+    page
+}
+
+pub(super) async fn work_folders(State(state): State<AppState>) -> Response {
+    match joined(tokio::task::spawn_blocking(move || state.library.work_folders()).await) {
+        Ok(Ok(folders)) => Json(json!({ "folders": folders })).into_response(),
+        Ok(Err(error)) => lost(error),
+        Err(response) => response,
+    }
+}
+
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
     let semantic = match single_works_parameter(&asked, "semantic") {
         Ok(value) => value,
@@ -582,7 +623,8 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
         };
         let library = state.library.clone();
         return match joined(tokio::task::spawn_blocking(move || library.semantic_search(&query, &vector, with_facets)).await) {
-            Ok(Ok(page)) => Json(page).into_response(),
+            Ok(Ok(Ok(page))) => Json(page).into_response(),
+            Ok(Ok(Err(indexing))) => color_index_response(indexing),
             Ok(Err(error)) => lost(error),
             Err(response) => response,
         };
@@ -612,6 +654,7 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
         let library = state.library.clone();
         return match joined(tokio::task::spawn_blocking(move || {
             library.query_sorted(&query, order, cursor.as_deref(), facets)
+                .map(|result| result.map(|page| with_search_readiness(page, &state.models_root)))
         }).await) {
             Ok(Ok(Ok(page))) => Json(page).into_response(),
             Ok(Ok(Err(indexing))) => color_index_response(indexing),
@@ -627,6 +670,7 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
     let library = state.library.clone();
     match joined(tokio::task::spawn_blocking(move || {
         library.query_works(&query, random.as_ref(), with_facets)
+            .map(|result| result.map(|page| with_search_readiness(page, &state.models_root)))
     }).await) {
         Ok(Ok(Ok(page))) => Json(page).into_response(),
         Ok(Ok(Err(indexing))) => color_index_response(indexing),
@@ -638,7 +682,10 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
 pub(super) async fn work_get(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
     let library = state.library.clone();
     match joined(tokio::task::spawn_blocking(move || library.get(&id)).await) {
-        Ok(Ok(shown)) => Json(shown).into_response(),
+        Ok(Ok(mut shown)) => {
+            shown.work.project_studio_tags();
+            Json(shown).into_response()
+        }
         Ok(Err(error)) => lost(error),
         Err(response) => response,
     }
@@ -1377,6 +1424,9 @@ mod library_tests {
         let app = crate::build_router(state);
         for (uri, expected) in [
             ("/works?sort=visual_score&facets=1", vec![measured.id.as_str(), old.id.as_str()]),
+            ("/works?min_visual_score=0&max_visual_score=0&facets=1", vec![measured.id.as_str()]),
+            ("/works?min_visual_score=1&facets=1", vec![]),
+            ("/works?min_technical_score=0&max_technical_score=100&facets=1", vec![measured.id.as_str()]),
             ("/works?sort=visual_score&prompt_tag=+RED+FOX+&metric_tag=+Night+Sky+&facets=1", vec![measured.id.as_str()]),
             ("/works?sort=score&prompt_tag=red+fo&facets=1", vec![]),
             ("/works?sort=visual_score&metric_tag=night&facets=1", vec![]),
@@ -1424,6 +1474,10 @@ mod library_tests {
         assert_eq!(get("/works?sort=visual_score&facets=1").await.1["facets"]["total"], 3);
         assert_eq!(get("/works?sort=visual_score&sort=score").await.0, StatusCode::BAD_REQUEST);
         assert_eq!(get("/works?sort=visual_score&before=2").await.0, StatusCode::BAD_REQUEST);
+        for uri in ["/works?min_technical_score=101", "/works?min_visual_score=-1", "/works?min_quality=20&max_quality=19",
+                    "/works?min_technical_score=42&max_technical_score=40", "/works?min_visual_score=1&max_visual_score=0"] {
+            assert_eq!(get(uri).await.0, StatusCode::BAD_REQUEST, "{uri}");
+        }
         let (status, answer) = get("/works?q=cat+dog&model=unused&model=mock,another&facets=1").await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         let works = answer["works"].as_array().unwrap();
@@ -1669,6 +1723,13 @@ mod library_tests {
         assert_eq!(page["works"].as_array().unwrap().len(), 1);
         assert_eq!(page["works"][0]["id"], low);
         assert_eq!(page["works"][0]["quality_score"], 22);
+        let (_, first) = get("/works?min_quality=22&max_quality=78&limit=1&sort=quality&facets=1").await;
+        assert_eq!(first["facets"]["total"], 2);
+        assert_eq!(first["works"][0]["id"], high);
+        let token = first["next_cursor"].as_str().unwrap();
+        let (_, second) = get(&format!("/works?min_quality=22&max_quality=78&limit=1&sort=quality&cursor={token}")).await;
+        assert_eq!(second["works"][0]["id"], low);
+        assert_eq!(get(&format!("/works?min_quality=23&max_quality=78&sort=quality&cursor={token}")).await.0, StatusCode::BAD_REQUEST);
         let (_, all) = get("/works?detector_category=blood&facets=1").await;
         assert_eq!(all["facets"]["detector_levels"], json!([{"value": 0, "count": 1}, {"value": 3, "count": 1}]));
         let (_, mature) = get("/works?min_detector_level=2").await;

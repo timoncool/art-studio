@@ -20,9 +20,13 @@ it("Interface settings keep labels and localized scale associated", async () => 
 
   try {
     await i18n.changeLanguage("fr");
+    // Changing language persists /settings/ui-lang. Only observe requests caused by mounting the pane.
+    vi.mocked(fetch).mockClear();
     await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(InterfaceSection))));
-    // A missing engine preview config must not hide the independent detector entry.
-    expect(host.textContent).toContain(i18n.t("detector.title"));
+    expect(host.textContent).not.toContain(i18n.t("detector.title"));
+    expect(host.textContent).not.toContain(i18n.t("media.storage"));
+    expect(host.textContent).not.toContain(i18n.t("prefs.preview.title"));
+    expect(fetch).not.toHaveBeenCalled();
     const [language, theme] = host.querySelectorAll("select");
     const scale = host.querySelector<HTMLInputElement>('input[type="range"]')!;
     const changeSelect = (control: HTMLSelectElement, value: string) => act(async () => {

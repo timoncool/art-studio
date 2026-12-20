@@ -65,7 +65,7 @@ impl PathEvidence {
         let identifier = |key| {
             resolved.get(key)?.as_str().filter(|value| !value.trim().is_empty()).map(str::to_owned)
         };
-        let entry = engines.entries().iter().find(|entry| entry.id == model.engine)?;
+        let entry = engines.entry(&model.engine)?;
         let engine_build = entry.engine.run_build(output).filter(|value| !value.trim().is_empty())?;
         Some(Self {
             engine_build,

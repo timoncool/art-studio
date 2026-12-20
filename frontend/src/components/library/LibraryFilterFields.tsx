@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { artifactPresets, metricPresets, validArtifact, validMetricTag } from "../create/search/worksQuery";
 import { useLibrarySearch } from "./librarySearch";
+import LibraryScoreRange from "./LibraryScoreRange";
 
 const DETECTOR_CATEGORIES = ["human_waste", "blood", "religious_hate", "copyrights", "weapons_and_military", "celebrity"] as const;
 
@@ -97,5 +98,6 @@ export default function LibraryFilterFields({ visible }: { visible: boolean }) {
         {artifactPresets.map((flag) => <option key={flag} value={flag}>{t((`library.artifacts.${flag}`) as "library.artifacts.overexposed")}</option>)}
       </select>
     </fieldset>
+    <LibraryScoreRange />
   </>;
 }

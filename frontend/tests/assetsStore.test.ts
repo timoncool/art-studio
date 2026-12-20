@@ -812,6 +812,32 @@ describe("a download set aside", () => {
 });
 
 describe("a rescan of the folders", () => {
+  it("does not publish a malformed inventory to a download completion handler and recovers on retry", async () => {
+    assets.mockResolvedValueOnce([asset("kept")]).mockResolvedValueOnce(undefined);
+    await useAssets.getState().load();
+    useAssets.getState().seen(fileJob("invalid-list", "a.safetensors", "completed", { label: "A" }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useAssets.getState()).toMatchObject({
+      phase: "failed", problem: { code: "invalid_assets" }, assets: [asset("kept")],
+      finished: [{ ask: { file: "a.safetensors" } }], staged: [],
+    });
+    assets.mockResolvedValueOnce([asset("new")]);
+    await useAssets.getState().load();
+    expect(useAssets.getState()).toMatchObject({ phase: "ready", problem: null, assets: [asset("new")] });
+  });
+
+  it("keeps the last valid inventory when a scan returns malformed rows or missing pending IDs", async () => {
+    assets.mockResolvedValueOnce([asset("kept")]);
+    await useAssets.getState().load();
+    for (const result of [{ assets: [null], pending: [] }, { assets: [] }]) {
+      scan.mockResolvedValueOnce(result);
+      await useAssets.getState().rescan();
+      expect(useAssets.getState()).toMatchObject({
+        phase: "ready", problem: { code: "invalid_assets" }, assets: [asset("kept")], scanning: false,
+      });
+    }
+  });
+
   it("shows why it failed even when the list was asked for meanwhile", async () => {
     let fail: (problem: unknown) => void = () => undefined;
     scan.mockReturnValue(new Promise((_, reject) => { fail = reject; }));

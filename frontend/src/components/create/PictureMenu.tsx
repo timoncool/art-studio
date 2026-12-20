@@ -3,7 +3,7 @@ import { useCreate } from "./createStore";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ArchiveX, Brush, Check, Copy, Star, Undo2, Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Quote, Ruler, Search, Shuffle, SlidersHorizontal,
+  ArchiveX, Brush, Check, Copy, Star, Undo2, Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Quote, Ruler, Search, Shuffle,
   TextCursorInput, Trash2, ZoomIn, Scan, type LucideIcon,
 } from "lucide-react";
 import { isPaletteOpen } from "../../lib/keyStore";
@@ -17,12 +17,12 @@ import { menuOf, runMenuItem } from "./pictureActions";
 import { menuNavigation, useMenu } from "./useMenu";
 
 const ICONS: Record<MenuItemId, LucideIcon> = {
-  editor: Brush, newProject: FilePlus, upscale: Maximize2, extend: Expand, reference: ImagePlus, zones: Scan, control: SlidersHorizontal, template: LayoutTemplate,
+  editor: Brush, newProject: FilePlus, upscale: Maximize2, extend: Expand, reference: ImagePlus, zones: Scan, template: LayoutTemplate,
   similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, size: Ruler, compare: Columns2, gallery: Search, open: ZoomIn, copy: Copy, download: Download, remove: Trash2,
 };
 
 const TOOLBAR = new Set<MenuItemId>(["upscale", "extend", "reference", "zones", "compare", "open", "download"]);
-const UNFINISHED_REASONS = new Set(["create.soon", "create.feed.stage5", "create.feed.stage6"]);
+const UNFINISHED_REASONS = new Set(["create.soon", "create.feed.stage5"]);
 
 /** The groups of a picture's menu: Continue, Use as, Repeat, the rest. Unfinished stubs are hidden; where unavailable items are hidden, a group with none left goes too. */
 function MenuGroups({ work, hideOff, done, repeat, gallery }: { work: string; gallery?: WorkSummary; hideOff: boolean; done: () => void; repeat?: ReactNode }) {

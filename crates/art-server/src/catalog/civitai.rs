@@ -133,6 +133,7 @@ struct FileMeta {
 struct Image {
     url: String,
     nsfw_level: Option<u32>,
+    meta: Option<Value>,
     width: Option<u32>,
     height: Option<u32>,
     #[serde(rename = "type")]
@@ -311,11 +312,68 @@ fn file(file: &File, needs_key: Option<bool>) -> FileRef {
     }
 }
 
+/// Only a local display name, never an external resource locator or a path.
+fn model_name(value: &Value) -> Option<&str> {
+    let raw = value.as_str()?.trim();
+    if raw.contains([':', '?', '#', '<', '>']) || raw.starts_with("//") || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let name = raw.rsplit(['/', '\\']).next()?.trim();
+    (!matches!(name, "" | "." | "..") && name.len() <= 512).then_some(name)
+}
+
+fn model_hash(value: &Value) -> Option<String> {
+    let hash = value.as_str()?.trim();
+    (matches!(hash.len(), 8 | 10 | 12 | 64) && hash.bytes().all(|c| c.is_ascii_hexdigit()))
+        .then(|| hash.to_ascii_lowercase())
+}
+
+/// A preview of a LoRA is usually made with a different checkpoint. Never
+/// treat the first resource, its hash, or the gallery's base family as that model.
+fn checkpoint(meta: &Value, params: &mut Map<String, Value>) {
+    let name = meta.get("Model").and_then(model_name);
+    let hash = ["Model hash", "modelHash", "model_hash"].iter()
+        .find_map(|key| meta.get(*key).and_then(model_hash))
+        .or_else(|| meta.get("hashes")?.get("model").and_then(model_hash));
+    let mut candidates = meta.get("resources").and_then(Value::as_array).into_iter().flatten()
+        .filter(|resource| {
+            let Some(kind) = resource.get("type").and_then(Value::as_str) else { return false };
+            if !(kind.eq_ignore_ascii_case("checkpoint") || kind.eq_ignore_ascii_case("model")) {
+                return false;
+            }
+            let other = resource.get("name").and_then(model_name);
+            let digest = resource.get("hash").and_then(model_hash);
+            if let (Some(expected), Some(found)) = (&hash, digest.as_ref()) {
+                return expected.starts_with(found.as_str()) || found.starts_with(expected.as_str());
+            }
+            name.is_none_or(|expected| other.is_some_and(|found| found.eq_ignore_ascii_case(expected)))
+        });
+    let first = candidates.next();
+    let resource = first.filter(|_| candidates.next().is_none());
+    let name = name.or_else(|| resource?.get("name").and_then(model_name));
+    let hash = hash.or_else(|| resource?.get("hash").and_then(model_hash));
+    let quant = |source: &Value| {
+        ["quant", "quantization", "Quantization"].iter()
+            .find_map(|key| text::quant(model_name(source.get(*key)?)?))
+    };
+    let quant = quant(meta).or_else(|| resource.and_then(quant)).or_else(|| name.and_then(text::quant));
+    if let Some(name) = name {
+        params.insert("model".into(), json!(name));
+    }
+    if let Some(hash) = hash {
+        params.insert("model_hash".into(), json!(hash));
+    }
+    if let Some(quant) = quant {
+        params.insert("quant".into(), json!(quant));
+    }
+}
+
 /// The parameters of an example as its `meta` gives them.
 fn params(meta: &Value) -> Map<String, Value> {
     let mut params = Map::new();
+    checkpoint(meta, &mut params);
     for (from, to) in [("steps", "steps"), ("cfgScale", "cfg"), ("sampler", "sampler"), ("scheduler", "scheduler"), ("seed", "seed")] {
-        if let Some(value) = meta.get(from).filter(|value| !value.is_null()) {
+        if let Some(value) = meta.get(from).filter(|value| value.is_number() || value.is_string()) {
             params.insert(to.into(), value.clone());
         }
     }
@@ -330,7 +388,9 @@ fn params(meta: &Value) -> Map<String, Value> {
     for (list, weight) in [("resources", "weight"), ("additionalResources", "strength")] {
         for resource in meta.get(list).and_then(Value::as_array).into_iter().flatten() {
             if resource.get("type").and_then(Value::as_str).is_some_and(|kind| kind.eq_ignore_ascii_case("lora")) {
-                loras.push(json!({ "name": resource.get("name"), "weight": resource.get(weight) }));
+                let Some(name) = resource.get("name").and_then(model_name) else { continue };
+                let weight = resource.get(weight).filter(|value| value.is_number() || value.is_string());
+                loras.push(json!({ "name": name, "weight": weight }));
             }
         }
     }
@@ -342,15 +402,18 @@ fn params(meta: &Value) -> Map<String, Value> {
 
 fn shown_example(image: &Image) -> Example {
     let level = adult_level(image.nsfw_level.unwrap_or(0));
-    Example { media: media(&image.url, image.width, image.height, image.kind.as_deref(), level), prompt: None, negative: None, params: Map::new() }
+    example(media(&image.url, image.width, image.height, image.kind.as_deref(), level), image.meta.as_ref())
 }
 
 fn feed_example(image: &FeedImage) -> Example {
     let level = adult_level(image.browsing_level.unwrap_or(0));
-    let meta = image.meta.as_ref();
+    example(media(&image.url, image.width, image.height, image.kind.as_deref(), level), image.meta.as_ref())
+}
+
+fn example(media: Media, meta: Option<&Value>) -> Example {
     let text = |key: &str| meta.and_then(|meta| meta.get(key)).and_then(Value::as_str).map(str::to_string);
     Example {
-        media: media(&image.url, image.width, image.height, image.kind.as_deref(), level),
+        media,
         prompt: text("prompt"),
         negative: text("negativePrompt"),
         params: meta.map(params).unwrap_or_default(),
@@ -638,6 +701,53 @@ mod tests {
     }
 
     #[test]
+    fn creator_and_feed_share_normalized_checkpoint_metadata() {
+        let row = json!({
+            "url": "https://image.civitai.com/a/fixture/preview.png",
+            "meta": {
+                "prompt": "a garden", "negativePrompt": "fog", "steps": 9,
+                "resources": [
+                    {"type":"lora", "name":"style", "hash":"1111111111", "weight":0.5},
+                    {"type":"Checkpoint", "name":"folder\\Bright-Q4_K_M.gguf", "hash":"ABCD012345"}
+                ],
+                "raw": {"private":"never copy me"}
+            }
+        });
+        let shown = shown_example(&serde_json::from_value(row.clone()).unwrap());
+        let feed = feed_example(&serde_json::from_value(row).unwrap());
+        assert_eq!(shown.prompt.as_deref(), Some("a garden"));
+        assert_eq!(shown.negative.as_deref(), Some("fog"));
+        assert_eq!(shown.params, feed.params);
+        assert_eq!(shown.params["model"], "Bright-Q4_K_M.gguf");
+        assert_eq!(shown.params["model_hash"], "abcd012345");
+        assert_eq!(shown.params["quant"], "Q4_K_M");
+        assert_eq!(shown.params["loras"][0]["name"], "style");
+        assert!(!shown.params.contains_key("raw"));
+    }
+
+    #[test]
+    fn checkpoint_lookup_does_not_mix_models_or_pass_untrusted_objects() {
+        let direct = params(&json!({
+            "Model":"Current", "hashes":{"model":"AABBCCDDEE"}, "quant":"q8_0",
+            "resources":[{"type":"model", "name":"Other", "hash":"8888888888"}]
+        }));
+        assert_eq!(direct["model"], "Current");
+        assert_eq!(direct["model_hash"], "aabbccddee");
+        assert_eq!(direct["quant"], "Q8_0");
+        let fallback = params(&json!({"resources":[{"type":"model", "name":"Sky", "hash":"FF00112233"}]}));
+        assert_eq!(fallback["model"], "Sky");
+        assert_eq!(fallback["model_hash"], "ff00112233");
+        assert!(!fallback.contains_key("quant"));
+        assert!(params(&json!({
+            "Model":"https://example.invalid/x", "Model hash":"not a hash", "quant":{"value":"Q8_0"},
+            "steps":{"raw":"unexpected"}, "resources":[
+                {"type":"model","name":"One"}, {"type":"checkpoint","name":"Two"},
+                {"type":"lora","name":{"raw":"payload"}}
+            ]
+        })).is_empty());
+    }
+
+    #[test]
     fn examples_with_parameters_come_after_the_creators_pictures() {
         let mini: Mini = fixture(include_str!("../../tests/fixtures/catalog/civitai_mini_adult.json"));
         let feed: Feed = fixture(include_str!("../../tests/fixtures/catalog/civitai_images_adult.json"));
@@ -647,6 +757,8 @@ mod tests {
         assert!(examples[..3].iter().all(|example| example.prompt.is_none()));
         let with_prompt = examples.iter().find(|example| example.prompt.is_some()).unwrap();
         assert!(with_prompt.params.contains_key("steps") && with_prompt.params.contains_key("seed"));
+        assert_eq!(with_prompt.params["model"], "feralFurry_v20");
+        assert_eq!(with_prompt.params["model_hash"], "3cd56cbb5c");
         assert!(examples.iter().any(|example| example.negative.is_some()));
         let named = examples.iter().find_map(|example| example.params.get("loras")).unwrap();
         assert!(named[0]["name"].is_string() && named[0]["weight"].is_number(), "{named}");

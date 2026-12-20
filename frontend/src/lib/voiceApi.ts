@@ -116,6 +116,7 @@ export const voiceApi = {
 type VoiceStore = {
   status: VoiceStatus | null;
   recordingProject: number | null;
+  owner: string | null;
   transcribing: boolean;
   error: VoiceErrorInfo | null;
   refresh: () => Promise<VoiceStatus | null>;
@@ -133,6 +134,7 @@ let pollError: VoiceErrorInfo | null = null;
 export const useVoiceStore = create<VoiceStore>((set, get) => ({
   status: null,
   recordingProject: null,
+  owner: null,
   transcribing: false,
   error: null,
   refresh: async () => {

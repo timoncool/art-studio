@@ -48,7 +48,12 @@ function savedSearch(value: unknown): SearchState | null {
     const { hex, distance } = value.color;
     if (typeof hex !== "string" || !/^#[0-9a-f]{6}$/i.test(hex)
       || typeof distance !== "number" || !Number.isInteger(distance) || distance < 0 || distance > 100) return null;
-    filters.color = { hex, distance };
+    const extra = value.color.extra;
+    if (extra !== undefined && (!Array.isArray(extra) || extra.length > 15
+      || extra.some((entry) => typeof entry !== "string" || !/^#[0-9a-f]{6}$/i.test(entry)))) return null;
+    const unique = [...new Set<string>((extra ?? []).map((entry: string) => entry.toLowerCase()))]
+      .filter((entry) => entry !== hex.toLowerCase());
+    filters.color = { hex, distance, ...(unique.length && { extra: unique }) };
   }
   if (value.review !== undefined) {
     if (value.review !== "kept" && value.review !== "pending") return null;
@@ -63,12 +68,15 @@ function savedSearch(value: unknown): SearchState | null {
     if (typeof value.promptTag !== "string" || !value.promptTag.trim() || value.promptTag.includes("\0")) return null;
     filters.promptTag = value.promptTag;
   }
-  for (const key of ["maxQuality", "minQuality", "maxScore", "maxVisualScore"] as const) {
+  for (const key of ["maxQuality", "minQuality", "maxScore", "minScore", "maxVisualScore", "minVisualScore"] as const) {
     const bound = value[key];
     if (bound === undefined) continue;
     if (typeof bound !== "number" || !Number.isInteger(bound) || bound < 0 || bound > 100) return null;
     filters[key] = bound;
   }
+  if ((filters.minQuality ?? 0) > (filters.maxQuality ?? 100)
+    || (filters.minVisualScore ?? 0) > (filters.maxVisualScore ?? 100)
+    || (filters.minScore ?? 0) > (filters.maxScore ?? 100)) return null;
   if (value.minDetectorLevel !== undefined) {
     const level = value.minDetectorLevel;
     if (level !== 0 && level !== 1 && level !== 2 && level !== 3) return null;
@@ -85,7 +93,7 @@ function savedSearch(value: unknown): SearchState | null {
   }
   if (value.semantic !== undefined) {
     if (typeof value.semantic !== "boolean") return null;
-    if (value.semantic) filters.semantic = true;
+    filters.semantic = value.semantic;
   }
   if (value.artifact !== undefined) {
     if (!validArtifact(value.artifact)) return null;

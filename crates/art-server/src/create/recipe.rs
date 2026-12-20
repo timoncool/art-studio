@@ -120,6 +120,9 @@ pub(crate) struct Recipe {
     pub(crate) upscale: Option<UpscaleAsk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) extend: Option<Sides>,
+    /// Depth of original pixels retained for the one-sided outpaint pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) extend_context: Option<u32>,
     /// Pictures the model looks at while it follows the words: a person, a thing, a style.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) references: Vec<PictureRef>,
@@ -387,7 +390,11 @@ fn shape(recipe: &Recipe, family: &Family) -> Request {
     let extending = recipe.operation == Op::Extend;
     request.source = recipe.source.as_ref().map(|source| Source {
         image: Pixels::filled(1, 1, 3, 0),
-        strength: if extending { 1.0 } else { source.strength.unwrap_or(DEFAULT_STRENGTH) },
+        strength: if extending {
+            // A full-strength flow pass starts with pure noise, so even the
+            // unmasked edge is invisible on the first prediction.
+            if family.id == "krea2-turbo" { 0.50 } else { 0.80 }
+        } else { source.strength.unwrap_or(DEFAULT_STRENGTH) },
     });
     request.mask = (recipe.mask.is_some() || extending).then(|| Mask { image: Pixels::filled(1, 1, 1, 0) });
     request.upscale = recipe.upscale.map(|upscale| Upscale { factor: upscale.factor, model: None });
@@ -515,6 +522,9 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     let reference_sizes = recipe.references.iter().map(|reference| {
         size_of(&file_of(library, "references", reference.work.as_deref(), reference.input.as_deref())?)
     }).collect::<Result<Vec<_>, CreateError>>()?;
+    if recipe.extend_context.is_some() && recipe.operation != Op::Extend {
+        return Err(bad("extend_context", "only valid for an extension"));
+    }
     match (recipe.operation, recipe.extend, source_size) {
         (Op::Extend, Some(sides), Some((width, height))) => {
             if sides == Sides::default() {
@@ -575,6 +585,10 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
 /// The planner needs reference geometry, not RGB data. Execution replaces these stand-ins.
 pub(crate) fn planned(prepared: &Prepared) -> Request {
     let mut request = shape(&prepared.recipe, &prepared.model.family);
+    if let Some(window) = super::outpaint::Window::for_recipe(&prepared.recipe, &prepared.model.family.size) {
+        request.width = window.width;
+        request.height = window.height;
+    }
     request.loras = prepared.loras.clone();
     request.embeddings = prepared.embeddings.clone();
     if let (Some((width, height)), Some(source)) = (prepared.edit_source_size, &mut request.source) {
@@ -633,7 +647,7 @@ pub(super) struct ExtendAlpha {
 }
 
 impl ExtendAlpha {
-    pub(super) fn restore(self, image: Pixels) -> Result<Pixels, CreateError> {
+    pub(super) fn restore(&self, image: Pixels) -> Result<Pixels, CreateError> {
         let (width, height) = self.target;
         let invalid = || EngineError::Backend {
             code: "extend_output".into(),
@@ -669,7 +683,9 @@ pub(super) fn request(prepared: &Prepared, library: &Library) -> Result<(Request
         return Err(CreateError::EmbeddingNotInstalled(asked.asset.clone()));
     }
     let mut request = planned(prepared);
-    let target = (request.width, request.height);
+    // The model processes a strip. Validate the source against the full
+    // output, not the smaller denoising window used for the memory plan.
+    let target = (recipe.width.unwrap_or(request.width), recipe.height.unwrap_or(request.height));
     let alpha = if let Some(path) = alpha_extend_path(recipe, library)? {
         let sides = recipe.extend.ok_or_else(|| bad("extend", "the sides to add"))?;
         let size = size_of(&path)?;

@@ -185,8 +185,8 @@ impl Projects {
         let resume = entries
             .iter()
             .filter_map(|entry| match entry {
-                Entry::Open(pid, project) => Some((project.opened_at, pid.clone())),
-                Entry::Broken(..) => None,
+                Entry::Open(pid, project) if !project.is_canvas_storage => Some((project.opened_at, pid.clone())),
+                _ => None,
             })
             .max()
             .map(|(_, pid)| pid);
@@ -296,7 +296,11 @@ impl Projects {
     fn edit(&self, pid: &str, change: impl FnOnce(&mut Project) -> Result<(), ProjectError>) -> Result<Shown, ProjectError> {
         let _guard = self.guard();
         let mut project = self.load(pid)?;
+        let old_name = project.name.clone();
         change(&mut project)?;
+        if project.name != old_name || project.pinned || !project.settings.is_empty() || !project.boards.is_empty() {
+            project.canvas_storage = Some(false);
+        }
         project.changed_at = now();
         self.write_revised(pid, &mut project)?;
         Ok(Shown::of(pid, project))

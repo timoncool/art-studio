@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BadgeDollarSign, Bell, BellOff, Eye, EyeOff, Star, StarOff, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, RotateCw, Sparkles, UserCheck, X } from "lucide-react";
+import { BadgeDollarSign, Bell, BellOff, Eye, EyeOff, Star, StarOff, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, RotateCw, Sparkles, UserCheck, UserMinus, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Entry, Example, FileRef, Version } from "../../lib/catalog";
 import { useEscapeLayer } from "../../lib/escape";
@@ -11,6 +11,8 @@ import { useCreate } from "../create/createStore";
 import { isNotInstalled } from "../create/modelDownload";
 import { InstallBar, InstallButton } from "../create/ModelInstall";
 import type { ModelInstall } from "../create/useModelInstall";
+import { exampleFacts } from "./exampleFacts";
+import ExampleGenerate from "./ExampleGenerate";
 import Lightbox from "../viewer/Lightbox";
 import type { LightboxItem } from "../viewer/lightboxLogic";
 import { useAssets } from "./assetsStore";
@@ -34,15 +36,14 @@ const FACTS = [
 
 const isLong = (text: string) => text.split("\n").length > LONG_LINES || text.length > LONG_LINES * LINE_LETTERS;
 const plain = (value: unknown): string | null => (typeof value === "number" || (typeof value === "string" && value.trim() !== "") ? String(value) : null);
-const number = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
-const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
 
-function viewerItem(example: Example, at: number): LightboxItem {
+function viewerItem(example: Example, at: number, previewOnly: boolean): LightboxItem {
   const { media, params } = example;
+  const thumb = media.preview_url ?? media.url;
   return {
     id: String(at), prompt: example.prompt ?? "", width: media.width ?? 0, height: media.height ?? 0,
-    steps: number(params.steps), seed: number(params.seed), guidance: number(params.cfg), sampler: text(params.sampler), scheduler: text(params.scheduler),
-    remote: { file: media.url, thumb: media.preview_url ?? media.url },
+    ...exampleFacts(params),
+    remote: { file: previewOnly ? thumb : media.url, thumb },
   };
 }
 
@@ -82,10 +83,24 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
   const [lorasOf, setLorasOf] = useState<Example | null>(null);
   const source = sources.find((one) => one.id === entry.source);
   const description = useMemo(() => (entry.description ? plainText(entry.description) : ""), [entry.description]);
-  const blurOf = (example: Example) => blurRadius(example.media.adult_level, EXAMPLE_TILE, adult);
+  // Body is keyed by the open entry/version. Never persist this temporary
+  // choice or carry it to a different preview after a catalogue refresh.
+  const [revealed, setRevealed] = useState<Set<Example>>(() => new Set());
+  const blurred = useMemo(() => new Map(version.examples.flatMap(example => {
+    const radius = blurRadius(example.media.adult_level, EXAMPLE_TILE, adult);
+    return radius > 0 ? [[example, radius] as const] : [];
+  })), [version, adult]);
+  const allVisible = blurred.size > 0 && Array.from(blurred.keys()).every(example => revealed.has(example));
+  const toggle = (example: Example) => setRevealed(previous => {
+    const next = new Set(previous);
+    if (next.has(example)) next.delete(example);
+    else next.add(example);
+    return next;
+  });
   const shown = useMemo(
-    () => version.examples.flatMap((example, at) => (example.media.kind === "image" && blurRadius(example.media.adult_level, EXAMPLE_TILE, adult) === 0 ? [viewerItem(example, at)] : [])),
-    [version, adult],
+    () => version.examples.flatMap((example, at) => example.media.kind === "image" && (!blurred.has(example) || revealed.has(example))
+      ? [viewerItem(example, at, blurred.has(example))] : []),
+    [version, blurred, revealed],
   );
   const ignoredList = useModels((s) => s.ignored);
   const earlier = useAssets((s) => s.earlier);
@@ -129,19 +144,36 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
           </section>
         )}
         <section className="md-block">
-          <span className="md-kick">{t("models.page.examples")}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="md-kick">{t("models.page.examples")}</span>
+            {blurred.size > 0 && <button type="button" className="md-btn"
+              onClick={() => setRevealed(allVisible ? new Set() : new Set(blurred.keys()))}>
+              {allVisible ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+              {t(allVisible ? "models.page.hideAllExamples" : "models.page.showAllExamples")}
+            </button>}
+          </div>
           {version.examples.length === 0 && <p className="md-quiet">{t("models.page.noExamples")}</p>}
           <div className="md-gallery">
             {version.examples.map((example, at) => {
               const recipe = exampleRecipe(example, null);
               const facts = FACTS.flatMap(([field, label]) => { const value = plain(example.params[field]); return value ? [{ label, value }] : []; });
               const viewable = shown.some((item) => item.id === String(at));
+              const radius = blurred.get(example);
+              const visible = revealed.has(example);
+              const action = t(visible ? "models.page.hideExample" : "models.page.showExample");
               return (
-                <figure key={example.media.url} className="md-example">
-                  <button type="button" className="md-example-pic" disabled={!viewable} aria-label={example.prompt || t("viewer.open")} title={viewable ? t("viewer.open") : undefined}
-                    onClick={() => setViewing(String(at))}>
-                    <Cover media={example.media} blur={blurOf(example)} label={entry.name} />
-                  </button>
+                <figure key={at + ":" + example.media.url} className="md-example">
+                  <div className="relative">
+                    <button type="button" className="md-example-pic w-full" disabled={!viewable} aria-label={example.prompt || t("viewer.open")} title={viewable ? t("viewer.open") : undefined}
+                      onClick={() => setViewing(String(at))}>
+                      <Cover media={example.media} blur={visible ? 0 : radius ?? 0} label={entry.name} />
+                    </button>
+                    {radius !== undefined && <button type="button"
+                      className={`absolute inline-flex min-h-8 max-w-[90%] items-center gap-1.5 rounded-lg bg-black/75 px-2.5 text-xs font-medium text-white hover:bg-black/90 focus-visible:outline-2 focus-visible:outline-white ${visible ? "right-2 top-2" : "left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"}`}
+                      aria-label={action + " · " + (at + 1)} onClick={() => toggle(example)}>
+                      {visible ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}{action}
+                    </button>}
+                  </div>
                   {(example.prompt || facts.length > 0 || recipe) && (
                     <figcaption>
                       {example.prompt && <p className="md-prompt" title={example.prompt}>{example.prompt}</p>}
@@ -274,7 +306,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
                   {parts.length > 0 && <small>{parts.join(", ")}</small>}
                   {absentView.running && <InstallBar pct={absentView.pct} />}
                 </span>
-                <InstallButton install={install} view={absentView} />
+                <InstallButton familyId={absent.family} install={install} view={absentView} />
               </div>
             )}
             {install.error && <p className="md-note bad" role="alert">{install.error}</p>}
@@ -282,7 +314,12 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
         )}
       </div>
 
-      {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}
+      {viewing !== null && shown.some(item => item.id === viewing) && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)}
+        actions={item => {
+          const example = version.examples[Number(item.id)];
+          return example && <ExampleGenerate example={example} family={version.family ?? entry.family}
+            checkpoint={entry.kind === "checkpoint" ? entry.name : null} close={useModels.getState().close} />;
+        }} />}
       {installing && <InstallSheet entry={entry} version={version} file={installing} free={free} families={families} onClose={() => setInstalling(null)} />}
       {lorasOf && <LoraSheet key={lorasOf.media.url} source={entry.source} version={version} example={lorasOf} free={free} onClose={() => setLorasOf(null)} />}
     </div>
@@ -363,7 +400,7 @@ export default function ModelPage({ families, install }: { families: Family[]; i
           {card?.author && (
             <button type="button" className="md-icon" aria-pressed={hidden} {...named(hidden ? t("models.authors.show", { author: card.author }) : t("models.authors.hide", { author: card.author }))}
               onClick={() => act.setBanned(card.source, card.author ?? "", !hidden)}>
-              {hidden ? <Eye size={18} /> : <EyeOff size={18} />}
+              {hidden ? <UserCheck size={18} /> : <UserMinus size={18} />}
             </button>
           )}
           {card && <a className="md-btn" href={modelSiteUrl(card, adult)} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
@@ -377,7 +414,7 @@ export default function ModelPage({ families, install }: { families: Family[]; i
             <Failure row view={stale} onRetry={() => { void act.reread(); }} />
           </>
         )}
-        {phase === "ready" && entry && version && <Body key={`${entry.source}:${entry.id}:${version.id}`} entry={entry} version={version} install={install} families={families} />}
+        {phase === "ready" && entry && version && <Body key={`${entry.source}:${entry.id}:${version.id}:${adult}`} entry={entry} version={version} install={install} families={families} />}
         {phase === "ready" && entry && !version && <p className="md-quiet md-pad">{t("models.page.noVersions")}</p>}
       </aside>
     </>

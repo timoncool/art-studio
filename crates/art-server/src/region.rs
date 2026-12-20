@@ -1,4 +1,4 @@
-//! Editing a region of a picture: the redraw area, the cut with context, the stitch, and the checks of each step.
+//! Editing a region of a picture: the redraw area, the cut with context, and the masked stitch.
 
 mod area;
 mod checks;
@@ -11,7 +11,7 @@ mod tests;
 
 pub(crate) use self::{
     area::{area, blend_weights, extent, grow, AreaSettings, Mask, Weights},
-    checks::{removed, seamless, untouched_outside, CheckResult},
+    checks::{untouched_outside, CheckResult},
     cut::{crop, plan_cut, uncrop, Context, Cut},
     stitch::{match_colour, stitch},
 };
@@ -76,12 +76,15 @@ pub(crate) struct RegionSettings {
     pub(crate) softness: u32,
     pub(crate) context: RegionContext,
     pub(crate) each_area: bool,
+    /// Long side of each model input, not the dimensions of the saved canvas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) target_long_side: Option<u32>,
 }
 
 impl Default for RegionSettings {
     fn default() -> Self {
         let AreaSettings { expansion, blend, softness } = AreaSettings::default();
-        Self { expansion, blend, softness, context: RegionContext::default(), each_area: false }
+        Self { expansion, blend, softness, context: RegionContext::default(), each_area: false, target_long_side: None }
     }
 }
 
@@ -139,7 +142,6 @@ impl Serialize for CheckResult {
 #[derive(Debug)]
 pub(crate) struct RegionRun {
     pub(crate) image: Pixels,
-    pub(crate) accepted: bool,
     pub(crate) attempts: Vec<RegionAttempt>,
     pub(crate) recipe: Value,
     pub(crate) origin: crate::library::Origin,
@@ -195,7 +197,6 @@ impl Localize for RegionError {
     fn localize(&self) -> String {
         match self.code {
             "region_unsupported" => t!("region-unsupported", detail = self.detail.clone()),
-            "region_detector_unavailable" => t!("region-detector-unavailable", detail = self.detail.clone()),
             "region_invalid" | "region_empty_selection" | "region_size_mismatch" | "region_too_small" | "region_bad_channels" => {
                 t!("region-invalid", detail = self.detail.clone())
             }

@@ -54,11 +54,11 @@ async fn call(router: &Router, name: &str, args: Value) -> Value {
 }
 
 #[tokio::test]
-async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_page() {
+async fn http_and_mcp_accept_first_edit_and_keep_legacy_reviews_readable() {
     const CHILD: &str = "ART_TEST_REGION_ROUTER_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "app::region_api::tests::http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_page", "--nocapture"])
+            .args(["--exact", "app::region_api::tests::http_and_mcp_accept_first_edit_and_keep_legacy_reviews_readable", "--nocapture"])
             .env(CHILD, "1").output().unwrap();
         assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         return;
@@ -80,6 +80,12 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     });
     for (field, value, code) in [
         ("operation", json!("not_a_mode"), "region_invalid"),
+        ("area", json!({"target_long_side": 0}), "region_invalid"),
+        ("area", json!({"target_long_side": 56}), "region_invalid"),
+        ("area", json!({"target_long_side": 129}), "region_invalid"),
+        ("area", json!({"target_long_side": 4097}), "region_invalid"),
+        ("area", json!({"target_long_side": -8}), "region_invalid"),
+        ("area", json!({"target_long_side": 128.5}), "region_invalid"),
         ("mask_input", json!("not-an-input"), "work_not_found"),
         ("options", json!({"model":"mock","strength":1,"unknown":true}), "region_invalid"),
     ] {
@@ -97,10 +103,6 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
 
     let mut remove = body.clone();
     remove["operation"] = json!("remove");
-    remove["point"] = json!([64, 64]);
-    let (status, error) = request(&router, Method::POST, "/region/edit", Some(remove)).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(error["error"], "region_detector_unavailable");
     assert!(state.jobs.list(None).await.is_empty());
 
     use crate::jobs::{JobKind, JobMeta};
@@ -119,7 +121,9 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
         state.jobs.cancel(id).await.unwrap();
     }
     let mut events = crate::app::subscribe_events();
-    let (status, queued) = request(&router, Method::POST, "/region/edit", Some(body)).await;
+    let mut manual = body;
+    manual["area"] = json!({"target_long_side": 256});
+    let (status, queued) = request(&router, Method::POST, "/region/edit", Some(manual)).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
     let job = queued["job_id"].as_str().unwrap();
     assert_eq!(state.jobs.snapshot(&ahead).await.unwrap()["position"], 0);
@@ -138,6 +142,7 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(saved.parent.unwrap().relation, "region_edit");
     assert_eq!(saved.project.as_deref(), Some(project.as_str()));
     assert_eq!(saved.recipe["mask_input"], selection);
+    assert_eq!(saved.recipe["area"]["target_long_side"], 256);
     assert!(saved.recipe.get("source_input").is_none());
     assert!(result.get("overlay").is_none());
     assert!(saved.recipe.get("overlay").is_none());
@@ -193,24 +198,58 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     })).await;
     let completed = state.jobs.wait(queued["job_id"].as_str().unwrap(), 15).await.unwrap();
     assert_eq!(completed["status"], "done", "{completed}");
-    assert_eq!(completed["result"]["status"], "to_check", "{completed}");
-    assert!(completed["result"].get("overlay").is_none());
-    let id = completed["result"]["work"].as_str().unwrap();
-    assert_eq!(rgba(&state, id), edge);
-    let review = state.library.get(id).unwrap().work;
-    assert_eq!(review.recipe["mask_input"], edge_mask);
-    assert_eq!(review.recipe["review"]["check"], "seamless");
-    assert_eq!(review.recipe["review"]["step"], "native_mask");
-    assert_eq!(review.recipe["attempts"], completed["result"]["attempts"]);
+    let result = &completed["result"];
+    assert_eq!(result["status"], "accepted", "{completed}");
+    assert!(result.get("overlay").is_none());
+    let id = result["work"].as_str().unwrap();
+    let pixels = rgba(&state, id);
+    assert_ne!(id, edge_source);
+    assert_eq!(rgba(&state, &edge_source), edge);
+    assert!((0..SIDE).any(|y| (55..=56).any(|x| pixels.pixel(x, y)[..3] != edge.pixel(x, y)[..3])),
+        "the generated candidate was replaced by its source");
+    for y in 0..SIDE {
+        for x in (0..47).chain(65..SIDE) {
+            assert_eq!(pixels.pixel(x, y), edge.pixel(x, y));
+        }
+    }
+    let candidate = state.library.get(id).unwrap().work;
+    assert!(candidate.purpose.is_none());
+    assert_eq!(candidate.recipe["mask_input"], edge_mask);
+    assert!(candidate.recipe.get("review").is_none());
+    assert_eq!(candidate.recipe["attempts"], result["attempts"]);
+    let attempts = result["attempts"].as_array().unwrap();
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0]["step"], "native_mask");
+    let checks = attempts[0]["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["name"], "untouched_outside");
+    assert_eq!(checks[0]["passed"], true);
+
+    // A review created by an older build is still visible, but new edits never enter the page.
+    let legacy = state.library.add(NewWork {
+        image: edge, shared_text: String::new(), prompt: String::new(), operation: "fill".into(),
+        recipe: json!({ "kind": "region_edit", "mask_input": edge_mask, "source_work": edge_source,
+            "review": { "check": "seamless", "step": "native_mask", "limit": 0.1, "value": 0.9 } }),
+        origin: candidate.origin, timings: Timings::default(), parent: candidate.parent,
+        task: None, project: None, purpose: Some(REVIEW_PURPOSE.into()),
+    }).unwrap();
     let page = call(&router, "region_review_list", json!({"source_work": edge_source, "limit": 10})).await;
     assert_eq!(page["works"].as_array().unwrap().len(), 1);
-    assert_eq!(page["works"][0]["id"], id);
+    assert_eq!(page["works"][0]["id"], legacy.id);
     assert_eq!(page["works"][0]["purpose"], REVIEW_PURPOSE);
     let (status, empty) = request(&router, Method::GET, &format!("/region/review?source_work={source}"), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(empty["works"], json!([]));
+    let (status, queued) = request(&router, Method::POST, "/region/edit", Some(remove)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
+    let done = state.jobs.wait(queued["job_id"].as_str().unwrap(), 15).await.unwrap();
+    assert_eq!(done["result"]["status"], "accepted", "{done}");
+    assert_eq!(done["result"]["attempts"].as_array().unwrap().len(), 1);
     let (_, ordinary) = request(&router, Method::GET, "/works", None).await;
-    assert_eq!(ordinary["works"].as_array().unwrap().len(), 4);
+    let works = ordinary["works"].as_array().unwrap();
+    assert_eq!(works.len(), 6);
+    assert!(works.iter().any(|work| work["id"] == id));
+    assert!(!works.iter().any(|work| work["id"] == legacy.id));
 
     let mut replay = saved.recipe;
     replay["source_input"] = json!(rgba_input(&state, &plain));
@@ -307,6 +346,7 @@ async fn composite_input_drives_region_pixels_while_replay_preserves_the_parent(
     assert_eq!(saved.parent.as_ref().map(|record| record.work.as_str()), Some(parent.as_str()));
     assert_eq!(saved.recipe["source_input"], source_input);
     assert_eq!(saved.recipe["mask_input"], selection);
+    assert!(saved.recipe["area"].get("target_long_side").is_none());
     let rendered = rgba(&state, id);
     assert_eq!(rendered.pixel(0, 0), composite.pixel(0, 0));
     assert_ne!(rendered, composite);

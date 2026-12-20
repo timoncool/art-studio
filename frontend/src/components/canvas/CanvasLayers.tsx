@@ -1,4 +1,7 @@
-import { useState, type DragEvent } from "react";
+import { LayerTitle } from "./LayerControls";
+import PromptVoice from "../voice/PromptVoice";
+import { useId, useRef, useState, type DragEvent } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, Redo2, Trash2, Unlock } from "lucide-react";
 import { named } from "../../lib/a11y";
@@ -7,7 +10,7 @@ import { canDeleteLayer, canMoveLayer, layerStack, useCanvas, type CanvasTab, ty
 import type { HistoryStep } from "./canvasTypes";
 import { canCheckoutHistory, checkoutHistory, historyRows, historyTarget } from "./historyRows";
 import CanvasAdjustment from "./adjustments/CanvasAdjustment";
-import TextLayers from "./adjust/TextLayers";
+import TextLayers, { type TextLayerEdit } from "./adjust/TextLayers";
 
 const LAYER_DRAG = "application/x-art-canvas-layer";
 const REASONS = ["open", "import", "edit", "clear", "discard", "recovery"] as const;
@@ -23,8 +26,13 @@ function insertionAt(event: DragEvent<HTMLLIElement>): LayerInsertion {
   return event.clientY < top + height / 2 ? "before" : "after";
 }
 
-export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; properties: (element: HTMLElement | null) => void }) {
+export default function CanvasLayers({ tab, properties, historyHost, historyActions }: {
+  tab: CanvasTab; properties: (element: HTMLElement | null) => void;
+  historyHost?: HTMLElement; historyActions?: HTMLElement;
+}) {
   const { t, i18n } = useTranslation();
+  const promptId = useId();
+  const editText = useRef<TextLayerEdit>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [dragged, setDragged] = useState<{ id: string; incarnation: CanvasTab["incarnation"] } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; insertion: LayerInsertion } | null>(null);
@@ -74,6 +82,18 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
       </li>
     );
   };
+  const redo = (
+    <button type="button" className="cr-chip cr-small" {...named(t("canvas.redo"))} disabled={historyBlocked || !historyTarget(tab, "redo")}
+            onClick={() => checkoutHistory(tab, { direction: "redo" })}><Redo2 size={14} /></button>
+  );
+  const timeline = (
+      <section className="cv-pane cv-timeline" aria-label={t("canvas.history")} data-key-area="canvas">
+        {!historyActions && <div className="cv-pane-heading"><h2>{t("canvas.history")}</h2>{redo}</div>}
+        {history.children.length > 1 && <div className="cv-history-subset"><b>{t("canvas.branches")}</b><ul>{history.children.map((step) => historyItem(step, "undone"))}</ul></div>}
+        {history.points.length > 0 && <div className="cv-history-subset"><b>{t("canvas.recovery")}</b><ul>{history.points.map((step) => historyItem(step))}</ul></div>}
+        <ul>{history.steps.map(({ step, state }) => historyItem(step, state))}</ul>
+      </section>
+  );
   let hiddenDepth: number | null = null;
   const rows: CanvasTab["layers"] = [];
   for (const layer of tab.layers) {
@@ -81,6 +101,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
     hiddenDepth = collapsed.has(layer.id) ? layer.depth : null;
     rows.push(layer);
   }
+  const hasSections = rows.some(row => layerStack(row.kind) !== "raster");
   const siblings = active ? rows.filter((row) =>
     row.siblings === active.siblings && layerStack(row.kind) === layerStack(active.kind)) : [];
   const position = siblings.findIndex((row) => row.id === active?.id);
@@ -107,10 +128,10 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
     }
   }
   return (
-    <aside className="cv-inspector" aria-label={t("canvas.inspector")}>
-      <section className="cv-pane" aria-label={t("canvas.layers")}>
+    <aside className={historyHost ? "cv-inspector cv-compact" : "cv-inspector"} aria-label={t("canvas.inspector")}>
+      <section className="cv-pane cv-stack" aria-label={t("canvas.layers")}>
         <div className="cv-pane-heading">
-          <h2>{t("canvas.layers")}</h2>
+          {!historyHost && <h2>{t("canvas.layers")}</h2>}
           <button type="button" className="cr-chip cr-small" {...named(t("canvas.up"))}
             disabled={editingLocked || !up}
             onClick={() => { if (active && up) move(active.id, up.id, "before"); }}><ArrowUp size={14} /></button>
@@ -118,13 +139,15 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
             disabled={editingLocked || !down}
             onClick={() => { if (active && down) move(active.id, down.id, "after"); }}><ArrowDown size={14} /></button>
         </div>
+        <div className="cv-new-layers">
         <CanvasAdjustment key={tab.incarnation} tab={tab} />
-        <TextLayers key={`text-${tab.incarnation}`} tab={tab} />
+        <TextLayers key={`text-${tab.incarnation}`} tab={tab} editRef={editText} />
+        </div>
         {(Object.keys(STACKS) as (keyof typeof STACKS)[]).map((stack) => {
           const members = rows.filter((layer) => layerStack(layer.kind) === stack);
           if (members.length === 0) return null;
           return (<section key={stack} aria-label={t(STACKS[stack])}>
-          <div className="flex items-center justify-between px-2">
+          <div className={hasSections ? "flex items-center justify-between px-2" : "sr-only"}>
             <h3>{t(STACKS[stack])}</h3>
             {stack === "regionInput" && <button type="button" className="cr-chip cr-small"
               disabled={!selectionToSave}
@@ -136,10 +159,11 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
               const enabled = kind === "regionInput" || kind === "control" ? layer.meta.enabled === true : layer.visible;
               const label = kind === "regionInput" || kind === "control" ? t(STACKS[kind]) : t(`canvas.kind.${kind}`);
               return (
-                <li key={layer.id} className="cv-layer" data-current={tab.activeLayerId === layer.id}
+                <li key={layer.id} className="cv-layer" data-visible={enabled} data-current={tab.activeLayerId === layer.id}
                   style={{ paddingInlineStart: `${layer.depth * 12}px` }}
                   draggable={!layer.locked && !layer.inheritedLock && !layer.compositeParentId && !editingLocked}
                   onDragStart={(event) => {
+                    if (event.currentTarget.querySelector(".cv-layer-rename")) { event.preventDefault(); return; }
                     setDragged({ id: layer.id, incarnation: tab.incarnation });
                     setDropTarget(null);
                     event.dataTransfer.setData(LAYER_DRAG, layer.id);
@@ -175,16 +199,23 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
                     disabled={layer.inheritedLock || !!layer.compositeParentId || editingLocked} onClick={() => patch(layer.id, { visible: !enabled })}>
                     {enabled ? <Eye size={14} /> : <EyeOff size={14} />}
                   </button>
-                  <button type="button" className="cv-icon" {...named(t(layer.locked ? "canvas.unlock" : "canvas.lock", { name: layer.name }))}
+                  <button type="button" className="cv-icon cv-lock" {...named(t(layer.locked ? "canvas.unlock" : "canvas.lock", { name: layer.name }))}
                     disabled={layer.inheritedLock || (layer.kind === "mask" && !!layer.compositeParentId) || editingLocked}
                     onClick={() => patch(layer.id, { locked: !layer.locked })}>
                     {layer.locked ? <Lock size={14} /> : <Unlock size={14} />}
                   </button>
-                  <button type="button" className="cv-layer-name" aria-pressed={tab.activeLayerId === layer.id}
-                    onClick={() => store.changeView(tab.key, { activeLayerId: layer.id })}>
-                    {layer.kind === "filter" && <span aria-hidden="true">↳ </span>}
-                    {/^[0-9a-f]{16,}$/i.test(layer.name) ? label : layer.name || label}
-                  </button>
+                  <LayerTitle layer={layer} key={tab.incarnation} pid={tab.doc.pid} doc={tab.doc.id}
+                    name={/^[0-9a-f]{16,}$/i.test(layer.name) ? label : layer.name || label}
+                    selected={tab.activeLayerId === layer.id}
+                    locked={layer.locked || layer.inheritedLock || editingLocked}
+                    choose={() => store.changeView(tab.key, { activeLayerId: layer.id })}
+                    rename={name => patch(layer.id, { name })}
+                    editText={button => {
+                      if (layer.kind !== "text" || editingLocked) return;
+                      store.changeView(tab.key, { activeLayerId: layer.id });
+                      const live = useCanvas.getState().tabs[tab.key];
+                      if (live?.activeLayerId === layer.id) editText.current?.(live, button);
+                    }} />
                   <button type="button" className="cv-icon cv-layer-delete" {...named(t("canvas.deleteLayer", { name: layer.name }))}
                     disabled={!canDeleteLayer(tab, layer)}
                     onClick={() => run(() => store.deleteLayer(tab.key, layer.id))}><Trash2 size={14} /></button>
@@ -202,26 +233,24 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
         </section>);
         })}
       </section>
-      <section className="cv-pane" aria-label={t("canvas.properties")}>
-        <div className="cv-pane-heading"><h2>{t("canvas.properties")}</h2></div>
-        {active?.kind === "regionInput" && typeof active.meta.prompt === "string" && <label>
-          {t("canvasRegion.prompt")}
-          <input className="cr-input" value={active.meta.prompt}
-            disabled={active.locked || active.inheritedLock || editingLocked || tab.busy}
+      <section className="cv-pane cv-layer-properties" aria-label={t("canvas.properties")}>
+        {!historyHost && <div className="cv-pane-heading"><h2>{t("canvas.properties")}</h2></div>}
+        {active?.kind === "regionInput" && typeof active.meta.prompt === "string" && <div className="grid min-w-0 gap-1">
+          <div className="flex items-center justify-between gap-1">
+            <label htmlFor={promptId}>{t("canvasRegion.prompt")}</label>
+            <PromptVoice value={active.meta.prompt} label={t("canvasRegion.prompt")}
+              fieldKey={JSON.stringify(["layer", tab.incarnation, active.id])}
+              disabled={active.locked || active.inheritedLock || editingLocked}
+              onChange={next => patch(active.id, { meta: { prompt: next } })} />
+          </div>
+          <input id={promptId} className="cr-input" value={active.meta.prompt}
+            disabled={active.locked || active.inheritedLock || editingLocked}
             onChange={(event) => patch(active.id, { meta: { prompt: event.currentTarget.value } })} />
-        </label>}
+        </div>}
         <div ref={properties} data-canvas-slot="properties" />
       </section>
-      <section className="cv-pane" aria-label={t("canvas.history")}>
-        <div className="cv-pane-heading">
-          <h2>{t("canvas.history")}</h2>
-          <button type="button" className="cr-chip cr-small" {...named(t("canvas.redo"))} disabled={historyBlocked || !historyTarget(tab, "redo")}
-            onClick={() => checkoutHistory(tab, { direction: "redo" })}><Redo2 size={14} /></button>
-        </div>
-        {history.children.length > 1 && <div className="cv-history-subset"><b>{t("canvas.branches")}</b><ul>{history.children.map((step) => historyItem(step, "undone"))}</ul></div>}
-        {history.points.length > 0 && <div className="cv-history-subset"><b>{t("canvas.recovery")}</b><ul>{history.points.map((step) => historyItem(step))}</ul></div>}
-        <ul>{history.steps.map(({ step, state }) => historyItem(step, state))}</ul>
-      </section>
+      {historyHost ? createPortal(timeline, historyHost) : timeline}
+      {historyActions && createPortal(redo, historyActions)}
     </aside>
   );
 }

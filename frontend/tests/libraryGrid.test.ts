@@ -1,7 +1,7 @@
 import { act, createElement, Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NO_SELECTION, pruned, type Selection } from "../src/components/create/feedLogic";
+import { NO_SELECTION, WORK_DRAG, pruned, type Selection } from "../src/components/create/feedLogic";
 import { SearchField } from "../src/components/create/search/SearchBar";
 import { createWorksSearch } from "../src/components/create/search/searchStore";
 import LibraryGrid from "../src/components/library/LibraryGrid";
@@ -74,6 +74,21 @@ async function mount(initial: Selection = NO_SELECTION, { words = "", queueOpen 
 }
 
 const tiles = () => [...host.querySelectorAll<HTMLButtonElement>(".lb-tile")];
+it("keeps full grid actions and click-to-open without a floating gallery card", async () => {
+  const { onOpen } = await mount();
+  const tile = tiles()[0];
+  await act(async () => {
+    tile.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    tile.focus();
+  });
+  expect(document.querySelector(".gallery-peek")).toBeNull();
+  expect(tile.getAttribute("aria-describedby")).toBe(tile.querySelector(".lb-tile-size")?.id);
+  expect(tile.closest(".lb-cell")?.querySelector("a.lb-download")).toBeTruthy();
+  expect(tile.closest(".lb-cell")?.querySelectorAll(".lb-review button")).toHaveLength(3);
+  await act(async () => tile.click());
+  expect(onOpen).toHaveBeenCalledWith(works[0].id, tile);
+});
+
 it("does not expose blurred works through hover previews or collapsed stacks", async () => {
   const { render } = await mount(NO_SELECTION, { blurMature: true });
   await render([{ ...works[0], detector_level: 3 }, { ...works[1], prompt: works[0].prompt }, works[2]]);
@@ -83,8 +98,6 @@ it("does not expose blurred works through hover previews or collapsed stacks", a
   });
   await hover(tiles()[0]);
   expect(document.querySelector(".gallery-peek")).toBeNull();
-  await hover(tiles()[2]);
-  expect(document.querySelector(".gallery-peek")).not.toBeNull();
   await act(async () => host.querySelector<HTMLButtonElement>("button.cr-chip[aria-pressed]")!.click());
   expect(host.querySelector<HTMLElement>("[data-stack-representative]")?.dataset.blurred).toBe("true");
 });
@@ -153,6 +166,24 @@ describe("library grid", () => {
     await click(link);
     expect(onSelection).not.toHaveBeenCalled();
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("drags a gallery image by work ID, not the thumbnail URL, without opening or selecting", async () => {
+    const { onOpen, onSelection, render } = await mount(NO_SELECTION, { blurMature: true });
+    await render([{ ...works[0], detector_level: 3 }, works[1]]);
+    const setData = vi.fn();
+    const drag = (tile: HTMLButtonElement) => {
+      const event = new Event("dragstart", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: { setData } });
+      tile.querySelector("img")!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(drag(tiles()[0])).toBe(true);
+    expect(setData).not.toHaveBeenCalled();
+    expect(drag(tiles()[1])).toBe(false);
+    expect(setData).toHaveBeenCalledExactlyOnceWith(WORK_DRAG, works[1].id);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onSelection).not.toHaveBeenCalled();
   });
 
   it("exposes separate native controls and preserves thumbnail metadata and the open action", async () => {

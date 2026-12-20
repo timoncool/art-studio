@@ -185,6 +185,58 @@ fn progress() -> ProgressFn {
     Arc::new(|_| {})
 }
 
+/// Opt-in smoke test. The installed engine and model files are read from the
+/// supplied paths; drafts, library, runs and job records belong to the fixture.
+#[tokio::test]
+#[ignore = "needs a local SDCPP runtime and weights; run alone with an idle GPU"]
+async fn live_inpaint_single_pass_preserves_unselected_pixels() {
+    let root = tempfile::tempdir().unwrap();
+    let base = std::path::PathBuf::from(std::env::var_os("ART_TEST_INPAINT_ROOT").unwrap());
+    assert!(std::env::var_os("ART_STUDIO_MODELS_ROOT").is_some());
+    std::fs::copy(base.join("engines.json"), root.path().join("engines.json")).unwrap();
+    let (mut deps, _) = deps(root.path(), true, false);
+    deps.engines = Arc::new(Engines::new(root.path()).with_fixture_weights(&base));
+    let mut source = Pixels::filled(512, 512, 4, 255);
+    let mut mask = vec![0; 512 * 512];
+    for (i, pixel) in source.data.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % 512, i / 512);
+        let gray = if y < 300 { 190 + (y / 6) as u8 } else { 250 };
+        pixel.copy_from_slice(&[gray, gray, 249, 255]);
+        if (190..322).contains(&x) && (172..318).contains(&y) {
+            pixel.copy_from_slice(&[65, 98, 154, 255]);
+        }
+        if (144..368).contains(&x) && (128..352).contains(&y) {
+            mask[i] = 255;
+        }
+    }
+    let selection = Mask::new(512, 512, mask).unwrap();
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.settings.expansion = 0;
+    fill.settings.blend = 0;
+    fill.settings.target_long_side = Some(512);
+    fill.options.model = std::env::var("ART_TEST_INPAINT_MODEL").unwrap();
+    fill.options.strength = 0.85;
+    fill.options.prompt = "a bright red apple on a white table, studio photograph".into();
+    let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+    assert_eq!(run.attempts.len(), 1);
+    assert_eq!((run.image.width, run.image.height, run.image.channels), (512, 512, 4));
+    let mut inside = 0;
+    let mut outside = 0;
+    for (i, (a, b)) in source.data.chunks_exact(4).zip(run.image.data.chunks_exact(4)).enumerate() {
+        if a != b {
+            if selection.data()[i] == 0 { outside += 1 } else { inside += 1 }
+        }
+    }
+    eprintln!("recipe={} engine={} timings_ms={}/{}/{} inside={} outside={}", run.recipe, run.origin.engine_version,
+        run.timings.load_ms, run.timings.steps_ms, run.timings.decode_ms, inside, outside);
+    assert_eq!(outside, 0);
+    assert!(inside > 0);
+    assert_eq!(run.attempts[0].step, std::env::var("ART_TEST_INPAINT_STEP").unwrap());
+    if fill.options.model.starts_with("fibo2-edit") {
+        assert_eq!(run.origin.settings.get("mask_mode"), Some(&json!("fibo_masked_reference")));
+    }
+}
+
 #[tokio::test]
 async fn region_crop_request_and_stitch_keep_full_canvas_private() {
     let root = tempfile::tempdir().unwrap();
@@ -211,7 +263,6 @@ async fn region_crop_request_and_stitch_keep_full_canvas_private() {
     fill.settings.blend = 0;
 
     let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
-    assert!(run.accepted, "{:?}", run.attempts);
     {
         let requests = engine.requests.lock().unwrap();
         let [request] = requests.as_slice() else { panic!("expected one native request") };
@@ -274,19 +325,22 @@ async fn region_crop_request_and_stitch_keep_full_canvas_private() {
 #[tokio::test]
 async fn an_add_keeps_generated_contrast_on_a_flat_background_and_records_the_loaded_engine() {
     let root = tempfile::tempdir().unwrap();
-    let (deps, _) = deps(root.path(), true, false);
+    let (deps, engine) = deps(root.path(), true, true);
     let (_, selection) = scene();
     let source = Pixels::filled(SIDE, SIDE, 4, 64);
     let mut spec = spec(RegionOperation::Add, 0);
     spec.options.prompt = "two contrasting panes".into();
     assert_eq!(deps.engines.version_named(ENGINE).as_deref(), Some("compiled-pin"));
     let run = super::run_region(&deps, &source, &selection, &spec, &progress()).unwrap();
-    assert!(run.accepted, "{:?}", run.attempts);
     let left = run.image.pixel(POINT.0 - 3, POINT.1)[0];
     let right = run.image.pixel(POINT.0 + 3, POINT.1)[0];
     assert!(right > left + 40 && left > 64, "generated contrast: {left}, {right}");
     assert_eq!(run.image.pixel(0, 0), source.pixel(0, 0));
     assert_eq!(run.origin.engine_version, "installed-build");
+    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill]);
+    assert_eq!(run.attempts.len(), 1);
+    assert_eq!(run.attempts[0].checks.len(), 1);
+    assert_eq!(run.attempts[0].checks[0].name, "untouched_outside");
 }
 
 #[test]
@@ -312,31 +366,22 @@ fn local_feathering_matches_full_canvas_weights_at_internal_and_canvas_edges() {
 }
 
 #[tokio::test]
-async fn native_then_c26_use_the_same_crop_and_really_measure_the_stitch_at_each_softness() {
+async fn native_removal_uses_one_pass_and_only_checks_untouched_pixels() {
     let root = tempfile::tempdir().unwrap();
     let (deps, engine) = deps(root.path(), true, true);
     let (source, selection) = scene();
     for softness in [0, 8, 32] {
-        let spec = spec(RegionOperation::Remove, softness);
-        let detect = |candidate: &Pixels, point: (u32, u32)| {
-            assert_eq!(point, POINT);
-            assert_eq!((candidate.width, candidate.height, candidate.channels), (SIDE, SIDE, 4));
-            if engine.calls.lock().unwrap().last() == Some(&Operation::Fill) {
-                Ok(selection.clone())
-            } else {
-                let mut elsewhere = vec![0; (SIDE * SIDE) as usize];
-                elsewhere[0] = 255;
-                Mask::new(SIDE, SIDE, elsewhere)
-            }
-        };
-        let output = run_with_detector(&deps, &source, &selection, &spec, &progress(), Some(&detect)).unwrap();
-        assert!(output.accepted, "{:?}", output.attempts);
+        let mut spec = spec(RegionOperation::Remove, softness);
+        spec.point = None;
+        let output = run_region(&deps, &source, &selection, &spec, &progress()).unwrap();
+        assert!(!output.attempts.is_empty());
         assert_eq!(output.origin.model, MODEL);
-        assert_eq!(output.timings.steps_ms, 4);
-        let [native, c26] = output.attempts.as_slice() else { panic!("{:?}", output.attempts) };
-        assert_eq!((native.step, c26.step), ("native_mask", "marked_reference"));
-        assert_eq!((native.checks[0].name, native.checks[0].value, native.checks[0].passed), ("removed", 1.0, false));
-        assert_eq!((c26.checks[0].value, c26.checks[0].limit, c26.checks[0].passed), (0.0, 0.20, true));
+        assert_eq!(output.timings.steps_ms, 2);
+        let [native] = output.attempts.as_slice() else { panic!("{:?}", output.attempts) };
+        assert_eq!(native.step, "native_mask");
+        let [outside] = native.checks.as_slice() else { panic!("{:?}", native.checks) };
+        assert_eq!((outside.name, outside.passed), ("untouched_outside", true));
+        assert!(output.recipe.get("review").is_none());
         let redraw = area(&selection, &(&spec.settings).into());
         assert!(untouched_outside(&source, &output.image, &redraw).unwrap().passed);
         assert_eq!(redraw.data()[0], 0);
@@ -345,15 +390,15 @@ async fn native_then_c26_use_the_same_crop_and_really_measure_the_stitch_at_each
         let measured = untouched_outside(&source, &tampered, &redraw).unwrap();
         assert_eq!((measured.name, measured.value, measured.passed), ("untouched_outside", 1.0, false));
     }
-    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill, Operation::Edit].repeat(3));
+    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill; 3]);
     let seeds: Vec<_> = engine.requests.lock().unwrap().iter().map(|request| request.seed).collect();
-    assert_eq!(seeds, [7, 8].repeat(3));
+    assert_eq!(seeds, [7; 3]);
 }
 
 #[tokio::test]
 async fn all_areas_share_the_step_seed_and_replay_from_the_recipe_seed() {
     let root = tempfile::tempdir().unwrap();
-    let (deps, engine) = deps(root.path(), true, true);
+    let (deps, engine) = deps(root.path(), false, true);
     let (mut source, selection) = scene();
     let second = (40, 40);
     let offset = (second.1 * SIDE + second.0) as usize;
@@ -363,19 +408,11 @@ async fn all_areas_share_the_step_seed_and_replay_from_the_recipe_seed() {
     let selection = Mask::new(SIDE, SIDE, coverage).unwrap();
     let mut spec = spec(RegionOperation::Remove, 0);
     spec.settings.each_area = true;
-    let empty = Mask::new(SIDE, SIDE, vec![0; (SIDE * SIDE) as usize]).unwrap();
-    let detect = |_: &Pixels, _| {
-        if engine.calls.lock().unwrap().last() == Some(&Operation::Fill) {
-            Ok(selection.clone())
-        } else {
-            Ok(empty.clone())
-        }
-    };
-
-    let output = run_with_detector(&deps, &source, &selection, &spec, &progress(), Some(&detect)).unwrap();
-    assert!(output.accepted, "{:?}", output.attempts);
+    spec.point = None;
+    let output = run_region(&deps, &source, &selection, &spec, &progress()).unwrap();
+    assert!(!output.attempts.is_empty());
     assert_eq!(output.recipe["options"]["seed"], 7);
-    assert_eq!(output.origin.seed, 108);
+    assert_eq!(output.origin.seed, 107);
     for (x, y) in [POINT, second] {
         assert!(output.image.pixel(x, y)[0] < 100);
     }
@@ -388,35 +425,23 @@ async fn all_areas_share_the_step_seed_and_replay_from_the_recipe_seed() {
     }).unwrap();
     let result = publish(&deps.library, parent.id.clone(), None, spec.clone(), output, Some("task".into()), &progress()).unwrap();
     assert_eq!(result["status"], "accepted");
-    assert_eq!(result["seed"], 108);
+    assert_eq!(result["seed"], 107);
     assert!(result.get("overlay").is_none());
     let work = result["work"].as_str().unwrap();
     let saved = deps.library.get(work).unwrap().work;
     assert!(saved.recipe.get("overlay").is_none());
-    assert_eq!(saved.origin.seed, 108);
+    assert_eq!(saved.origin.seed, 107);
     assert_eq!(saved.recipe["options"]["seed"], 7);
 
     let replay = RegionSpec { options: serde_json::from_value(saved.recipe["options"].clone()).unwrap(), ..spec };
-    let repeated = run_with_detector(&deps, &source, &selection, &replay, &progress(), Some(&detect)).unwrap();
-    assert!(repeated.accepted, "{:?}", repeated.attempts);
+    let repeated = run_region(&deps, &source, &selection, &replay, &progress()).unwrap();
+    assert!(!repeated.attempts.is_empty());
     assert_eq!(repeated.recipe["options"]["seed"], 7);
-    assert_eq!(repeated.origin.seed, 108);
+    assert_eq!(repeated.origin.seed, 107);
     assert_eq!(repeated.image, library::read_pixels(&deps.library.image(work).unwrap(), 4).unwrap());
-    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill, Operation::Fill, Operation::Edit, Operation::Edit].repeat(2));
+    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Edit; 4]);
     let seeds: Vec<_> = engine.requests.lock().unwrap().iter().map(|request| request.seed).collect();
-    assert_eq!(seeds, [7, 7, 8, 8].repeat(2));
-
-    let still_present = |_: &Pixels, point| {
-        if point == second { Ok(selection.clone()) } else { Ok(empty.clone()) }
-    };
-    let rejected = run_with_detector(&deps, &source, &selection, &replay, &progress(), Some(&still_present)).unwrap();
-    assert_eq!(rejected.attempts.len(), 2);
-    assert!(!rejected.accepted);
-    assert_eq!(rejected.image, source);
-    let result = publish(&deps.library, parent.id, None, replay, rejected, None, &progress()).unwrap();
-    assert_eq!(result["status"], "to_check");
-    let work = result["work"].as_str().unwrap();
-    assert_eq!(library::read_pixels(&deps.library.image(work).unwrap(), 4).unwrap(), source);
+    assert_eq!(seeds, [7; 4]);
 }
 
 #[tokio::test]
@@ -434,7 +459,7 @@ async fn whole_context_preserves_a_single_edge_pixel_at_native_resolution() {
     fill.settings.blend = 0;
 
     let output = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
-    assert!(output.accepted, "{:?}", output.attempts);
+    assert!(!output.attempts.is_empty());
     let requests = engine.requests.lock().unwrap();
     let [request] = requests.as_slice() else { panic!("expected one native request") };
     assert_eq!(request.operation, Operation::Fill);
@@ -457,7 +482,7 @@ async fn full_selection_stitches_generated_colour_without_a_ring() {
     fill.options.prompt = "two contrasting panes".into();
 
     let output = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
-    assert!(output.accepted, "{:?}", output.attempts);
+    assert!(!output.attempts.is_empty());
     assert_eq!(output.image.pixel(0, 0), [125, 125, 125, 255]);
     assert_eq!(output.image.pixel(NATIVE_SIDE - 1, NATIVE_SIDE - 1), [210, 210, 210, 255]);
 }
@@ -495,7 +520,6 @@ async fn marked_reference_preserves_pressure_in_expansion_and_stitch() {
         data[row * side + left..=row * side + right].copy_from_slice(&pressures);
         let selection = Mask::new(NATIVE_SIDE, NATIVE_SIDE, data).unwrap();
         let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
-        assert!(run.accepted, "{:?}", run.attempts);
 
         let mut expected_marked = expected_rgb.clone();
         let mut expected_stitched = source.clone();
@@ -555,7 +579,7 @@ async fn marked_reference_keeps_thin_graded_strokes_and_their_expansion_when_red
     fill.settings.blend = 0;
 
     let output = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
-    assert!(output.accepted, "{:?}", output.attempts);
+    assert!(!output.attempts.is_empty());
     let requests = engine.requests.lock().unwrap();
     let [request] = requests.as_slice() else { panic!("expected one marked-reference request") };
     assert_eq!(request.operation, Operation::Edit);
@@ -572,26 +596,27 @@ async fn marked_reference_keeps_thin_graded_strokes_and_their_expansion_when_red
 
 #[tokio::test]
 async fn a_plain_refine_model_inpaints_by_crop_img2img_and_keeps_outside_bit_for_bit() {
-    let root = tempfile::tempdir().unwrap();
-    let (deps, engine) = deps_with(root.path(), false, false, true);
-    let (source, selection) = scene();
-    let mut fill = spec(RegionOperation::Fill, 0);
-    fill.options.strength = 0.65;
-    fill.options.prompt = "a red flower".into();
-    let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
-    assert!(run.accepted, "{:?}", run.attempts);
-    assert_eq!(run.attempts[0].step, "img2img");
-    let requests = engine.requests.lock().unwrap();
-    let [request] = requests.as_slice() else { panic!("expected one img2img request") };
-    assert_eq!(request.operation, Operation::Refine);
-    assert!(request.mask.is_none());
-    assert!(request.references.is_empty());
-    assert_eq!(request.prompt, "a red flower");
-    assert!((request.source.as_ref().unwrap().strength - 0.65).abs() < 1e-6);
-    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Refine]);
-    assert_ne!(run.image.pixel(POINT.0, POINT.1), source.pixel(POINT.0, POINT.1));
-    let redraw = area(&selection, &(&fill.settings).into());
-    assert!(untouched_outside(&source, &run.image, &redraw).unwrap().passed);
+    for reference in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let (deps, engine) = deps_with(root.path(), false, reference, true);
+        let (source, selection) = scene();
+        let mut fill = spec(RegionOperation::Fill, 0);
+        fill.options.strength = 0.65;
+        fill.options.prompt = "a red flower".into();
+        let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+        assert_eq!(run.attempts[0].step, "img2img");
+        let requests = engine.requests.lock().unwrap();
+        let [request] = requests.as_slice() else { panic!("expected one img2img request") };
+        assert_eq!(request.operation, Operation::Refine);
+        assert!(request.mask.is_none());
+        assert!(request.references.is_empty());
+        assert_eq!(request.prompt, "a red flower");
+        assert!((request.source.as_ref().unwrap().strength - 0.65).abs() < 1e-6);
+        assert_eq!(*engine.calls.lock().unwrap(), [Operation::Refine]);
+        assert_ne!(run.image.pixel(POINT.0, POINT.1), source.pixel(POINT.0, POINT.1));
+        let redraw = area(&selection, &(&fill.settings).into());
+        assert!(untouched_outside(&source, &run.image, &redraw).unwrap().passed);
+    }
 }
 
 #[tokio::test]
@@ -612,7 +637,6 @@ async fn software_inpainting_preserves_unselected_pixels_even_for_a_one_pixel_st
         fill.options.strength = 0.5;
         fill.options.prompt = "a green leaf".into();
         let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
-        assert!(run.accepted, "{:?}", run.attempts);
         assert!(untouched_outside(&source, &run.image, &selection).unwrap().passed);
         let value = run.image.pixel(POINT.0, POINT.1)[0];
         if reference_only {
@@ -643,7 +667,9 @@ async fn refuses_invalid_input_and_missing_paths_before_run() {
     assert!(engine.calls.lock().unwrap().is_empty());
 
     let (deps, engine) = deps(root.path(), true, true);
-    assert_eq!(error(&deps, &source, &selection, &spec(RegionOperation::Remove, 0)), "region_detector_unavailable");
+    let mut bad_strength = fill.clone();
+    bad_strength.options.strength = 0.;
+    assert_eq!(error(&deps, &source, &selection, &bad_strength), "region_invalid");
     let empty = Mask::new(SIDE, SIDE, vec![0; (SIDE * SIDE) as usize]).unwrap();
     let small = Mask::new(1, 1, vec![255]).unwrap();
     assert_eq!(error(&deps, &source, &empty, &fill), "region_empty_selection");
@@ -659,24 +685,22 @@ async fn refuses_invalid_input_and_missing_paths_before_run() {
 }
 
 #[tokio::test]
-async fn remove_runs_the_shared_point_backend_and_checks_the_merged_pixels() {
+async fn old_removal_point_does_not_require_an_available_detector() {
     let root = tempfile::tempdir().unwrap();
-    let (mut deps, _) = deps(root.path(), true, true);
-    deps.vision = Arc::new(crate::vision::Vision::fixture());
+    let (deps, engine) = deps(root.path(), true, true);
     let (source, selection) = scene();
     let spec = spec(RegionOperation::Remove, 0);
+    assert_eq!(spec.point, Some(POINT));
     let result = run_region(&deps, &source, &selection, &spec, &progress()).unwrap();
     assert!(!result.attempts.is_empty());
-    for attempt in result.attempts {
-        assert!(attempt.checks.iter().any(|check| check.name == "removed"));
-    }
-    let _all = deps.vision.admission.try_acquire_many(deps.vision.admission.available_permits() as u32).unwrap();
-    let error = run_region(&deps, &source, &selection, &spec, &progress()).unwrap_err();
-    assert_eq!(error.code, "region_detector_unavailable");
+    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill]);
+    assert_eq!(result.attempts.len(), 1);
+    assert_eq!(result.attempts[0].checks.len(), 1);
+    assert_eq!(result.attempts[0].checks[0].name, "untouched_outside");
 }
 
 #[tokio::test]
-async fn disconnected_areas_run_on_the_original_and_failed_checks_reject_the_whole_canvas() {
+async fn disconnected_areas_use_one_marked_reference_pass_per_area_without_retries() {
     let root = tempfile::tempdir().unwrap();
     let (deps, engine) = deps(root.path(), false, true);
     let (mut source, selection) = scene();
@@ -688,22 +712,15 @@ async fn disconnected_areas_run_on_the_original_and_failed_checks_reject_the_who
     let selection = Mask::new(SIDE, SIDE, coverage).unwrap();
     let mut spec = spec(RegionOperation::Remove, 0);
     spec.settings.each_area = true;
-    let detect = |candidate: &Pixels, point: (u32, u32)| {
-        assert!([POINT, second].contains(&point));
-        assert!(candidate.pixel(point.0, point.1)[0] < 100);
-        Mask::new(SIDE, SIDE, vec![0; (SIDE * SIDE) as usize])
-    };
-    let result = run_with_detector(&deps, &source, &selection, &spec, &progress(), Some(&detect)).unwrap();
-    assert!(result.accepted, "{:?}", result.attempts);
+    let result = run_region(&deps, &source, &selection, &spec, &progress()).unwrap();
+    assert!(!result.attempts.is_empty());
+    assert_eq!(result.attempts.len(), 1);
+    assert_eq!(result.attempts[0].step, "marked_reference");
     assert_eq!(*engine.calls.lock().unwrap(), [Operation::Edit, Operation::Edit]);
-    let still_present = |_: &Pixels, point| {
-        if point == second { Ok(selection.clone()) } else { Mask::new(SIDE, SIDE, vec![0; (SIDE * SIDE) as usize]) }
-    };
-    let result = run_with_detector(&deps, &source, &selection, &spec, &progress(), Some(&still_present)).unwrap();
-    assert!(!result.accepted);
-    assert_eq!(result.image, source);
-    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Edit; 4]);
-    assert_eq!(result.recipe["review"], json!({"step":"marked_reference","check":"removed","value":1.0,"limit":0.20}));
+    for (x, y) in [POINT, second] {
+        assert!(result.image.pixel(x, y)[0] < 100);
+    }
+    assert!(result.recipe.get("review").is_none());
 }
 
 #[tokio::test]
@@ -754,4 +771,38 @@ async fn queued_impossible_grid_reports_no_alternative() {
     assert_eq!(done["status"], "error", "{done}");
     assert_eq!(done["error_details"], json!({ "code": "region_invalid" }));
     assert!(engine.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn target_long_side_resizes_only_the_model_input_and_replays_on_the_model_grid() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, engine) = deps(root.path(), true, false);
+    let source = Pixels::filled(384, 192, 4, 64);
+    let mut coverage = vec![0; 384 * 192];
+    for y in 60..132 {
+        coverage[y * 384 + 120..y * 384 + 264].fill(255);
+    }
+    let selection = Mask::new(384, 192, coverage).unwrap();
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.settings.context = RegionContext::Whole;
+    fill.settings.expansion = 0;
+    fill.settings.blend = 0;
+    fill.settings.target_long_side = Some(320);
+    let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+    assert_eq!(run.recipe["area"]["target_long_side"], 320);
+    assert_eq!((run.image.width, run.image.height), (384, 192));
+    assert!(untouched_outside(&source, &run.image, &selection).unwrap().passed);
+    let mut replay = RegionSpec {
+        settings: serde_json::from_value(run.recipe["area"].clone()).unwrap(),
+        options: serde_json::from_value(run.recipe["options"].clone()).unwrap(),
+        ..fill
+    };
+    super::run_region(&deps, &source, &selection, &replay, &progress()).unwrap();
+    engine.max_pixels.store(256 * 128, Ordering::SeqCst);
+    super::run_region(&deps, &source, &selection, &replay, &progress()).unwrap();
+    replay.settings.target_long_side = Some(520);
+    assert!(super::run_region(&deps, &source, &selection, &replay, &progress()).is_err());
+    let requests = engine.requests.lock().unwrap();
+    let sizes: Vec<_> = requests.iter().map(|r| (r.width, r.height)).collect();
+    assert_eq!(sizes, [(320, 160), (320, 160), (256, 128)]);
 }

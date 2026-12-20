@@ -122,6 +122,7 @@ export async function textSnapshot(mask: Blob, recipe: TextRecipe, spec: TextMas
     signal.throwIfAborted();
     const stored: StoredText = {
       text: recipe.text, boxWidth: recipe.boxWidth, style: { ...recipe.style },
+      ...(recipe.boxHeight ? { boxHeight: recipe.boxHeight } : {}),
       anchorOffset: { x: spec.x - ink.x, y: spec.y - ink.y },
     };
     return { png, x: ink.x, y: ink.y, meta: { text: stored } };
@@ -142,9 +143,12 @@ export async function stageText(session: TextSession, draft: TextDraft): Promise
 
 export function applyText(session: TextSession, snapshot: TextSnapshot): Promise<number> {
   const name = snapshot.meta.text.text.trim().replace(/\s+/g, " ").slice(0, 64);
-  return session.commit((state, tab) => session.layerId === null
-    ? state.addLayer(tab.key, { ...snapshot, name, kind: "text" }).generation
-    : state.patchLayer(tab.key, session.layerId, { ...snapshot, name }));
+  return session.commit((state, tab) => {
+    if (session.layerId === null) return state.addLayer(tab.key, { ...snapshot, name, kind: "text" }).generation;
+    const original = tab.layers.find(layer => layer.id === session.layerId)?.meta.text as StoredText | undefined;
+    const text = { ...original, ...snapshot.meta.text };
+    return state.patchLayer(tab.key, session.layerId, { ...snapshot, name, meta: { text } });
+  });
 }
 
 export async function verifyTextSource(doc: TextSession["tab"]["doc"], signal: AbortSignal): Promise<string> {

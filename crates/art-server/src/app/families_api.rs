@@ -161,11 +161,9 @@ fn wanted_install_files(doc: &Doc, target: Target<'_>, quant: Option<&str>, root
     // A single optional download is consented to separately, never added to an ordinary set install.
     if let (Target::Family(id), Some(only)) = (target, only) {
         let disk = Folder::new(root);
-        for extra in doc.family(id).into_iter().flat_map(|family| &family.extras) {
-            if !extra.default && only.contains(&extra.file) && !files.iter().any(|file| file.id == extra.file) {
-                if let Some(file) = doc.file(&extra.file) {
-                    files.push(families::part_file(file, None, false, &disk));
-                }
+        for extra in doc.family(id).into_iter().flat_map(|family| families::optional_files(doc, family, &disk)) {
+            if only.contains(&extra.id) && !files.iter().any(|file| file.id == extra.id) {
+                files.push(extra);
             }
         }
     }

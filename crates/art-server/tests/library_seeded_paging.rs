@@ -535,3 +535,32 @@ async fn color_retries_rotate_and_overlapping_scopes_reconcile_repairs_and_filte
     assert_eq!(refusal["indexing"]["failed"], 1);
     assert_eq!(refusal["indexing"]["errors"][0]["id"], "broken00");
 }
+
+#[tokio::test]
+async fn combined_colors_match_one_work_before_paging_with_shared_tolerance() {
+    let (root, router, db) = fixture().await;
+    let dir = root.path().join("data/works");
+    std::fs::create_dir_all(dir.join("2026-12-01")).unwrap();
+    let both = [255, 0, 0, 255, 0, 0, 255, 255];
+    legacy_color_work(&db, &dir, "pair-old", "local", &both);
+    legacy_color_work(&db, &dir, "pair-new", "local", &both);
+    legacy_color_work(&db, &dir, "red-only", "local", &both[..4]);
+    legacy_color_work(&db, &dir, "blue-only", "local", &both[4..]);
+    legacy_color_work(&db, &dir, "pair-elsewhere", "other", &both);
+    let filter = "/works?project=local&color=%23FE0000,%230000FE&facets=1&limit=1";
+    let first = get(&router, &format!("{filter}&color_distance=1"), StatusCode::OK).await;
+    assert_eq!(ids(&first).collect::<Vec<_>>(), ["pair-new"]);
+    assert_eq!(first["facets"]["total"], 2);
+    assert_eq!(first["facets"]["model"], json!([{ "value": "mock", "count": 2 }]));
+    assert_eq!(first["facets"]["project"], json!([{ "value": "local", "count": 2 }]));
+    let second = get(&router, &format!("{filter}&color_distance=1&before={}", first["next"]), StatusCode::OK).await;
+    assert_eq!(ids(&second).collect::<Vec<_>>(), ["pair-old"]);
+    let strict = get(&router, &format!("{filter}&color_distance=0"), StatusCode::OK).await;
+    assert_eq!(strict["facets"]["total"], 0);
+    assert_eq!(first["facets"]["palette"], strict["facets"]["palette"]);
+    let args = json!({ "project": "local", "color": "#0000fe,#FE0000", "color_distance": 1, "facets": true, "limit": 1 });
+    assert_eq!(mcp(&router, args).await["structuredContent"], first);
+    for invalid in ["%23FF0000,", "%23FF0000,%23BA", &["%23FF0000"; 17].join(",")] {
+        get(&router, &format!("/works?color={invalid}"), StatusCode::BAD_REQUEST).await;
+    }
+}

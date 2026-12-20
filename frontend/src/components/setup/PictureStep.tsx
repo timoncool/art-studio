@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import PromptVoice from "../voice/PromptVoice";
 import { ImagePlus, Loader2 } from "lucide-react";
 import { art, followJob } from "../../lib/art";
 import { startExample } from "../../lib/example";
@@ -34,8 +35,11 @@ export default function PictureStep({ family, onOpen, onSkip }: { family: string
     <div className="mt-6 space-y-4">
       <h2 className="text-lg font-bold">{t("firstRun.pictureTitle")}</h2>
       <p className="text-[14px] text-[var(--color-muted)]">{t("firstRun.pictureLead")}</p>
-      <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} disabled={making} aria-label={t("firstRun.pictureTitle")}
-        className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px] leading-relaxed" />
+      <div className="flex min-w-0 items-start gap-2">
+        <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} disabled={making} aria-label={t("firstRun.pictureTitle")}
+          className="min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[14px] leading-relaxed" />
+        <PromptVoice fieldKey={family} label={t("firstRun.pictureTitle")} disabled={making} value={prompt} onChange={setPrompt} />
+      </div>
       {error && <div role="alert" className="rounded-lg border border-[var(--color-warn)]/40 px-3 py-2 text-[13px] text-[var(--color-warn)] break-words">{t("firstRun.pictureFailed", { error })}</div>}
       {work && (
         <figure>
