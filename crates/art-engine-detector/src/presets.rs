@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Limits {
     #[serde(default = "default_tags")]
     pub max_tags: usize,
@@ -15,7 +15,7 @@ pub struct Limits {
 fn default_tags() -> usize { 24 }
 fn default_boxes() -> usize { 32 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Checks {
     #[serde(default = "yes")]
     pub levels: bool,
@@ -42,7 +42,7 @@ impl Default for Checks {
 }
 
 /// One user-defined label scored against the image by the MobileCLIP2 text encoder.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CustomLabel {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,7 +58,7 @@ pub struct CustomLabel {
 }
 
 /// A facet of custom labels, e.g. "animals" with sheep/dog/cat or "colors" with white/black/red.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LabelSet {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,7 +74,7 @@ pub struct LabelSet {
 
 fn default_custom_threshold() -> f32 { 0.1 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Preset {
     pub id: String,
     pub title: String,

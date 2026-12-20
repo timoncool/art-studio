@@ -641,6 +641,14 @@ pub(crate) unsafe fn picture_of(library: &Library, tensor: *const Tensor) -> Opt
     art_engine_api::Pixels::new(width, height, channels, std::slice::from_raw_parts(data, bytes).to_vec())
 }
 
+// Progress and LoRA tests share the process-wide SDCPP log buffers.
+#[cfg(test)]
+static NATIVE_LOG_TEST: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+#[path = "native_runtime_fixture.rs"]
+mod native_runtime_fixture;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -676,6 +684,7 @@ mod tests {
         assert_eq!(lora_count_in(&format!("(516 / 516) LoRA tensors have been applied, lora_file_path = {path} --- lora.hpp:1054")), Some((path.to_string(), 516, 516)), "the engine's origin suffix is cut off");
         assert_eq!(lora_count_in(&format!("(3 / 304) incompatible LoRA tensors have been skipped, lora_file_path = {path}")), None);
         assert_eq!(lora_count_in("sampling 3/16"), None);
+        let _guard = NATIVE_LOG_TEST.lock().unwrap_or_else(|e| e.into_inner());
         forget_lora_counts();
         note_lora_count(&format!("(0 / 12) LoRA tensors have been applied, lora_file_path = {path}"));
         note_lora_count(&format!("(304 / 304) LoRA tensors have been applied, lora_file_path = {path}"));

@@ -520,6 +520,27 @@ impl Engine for Isolated {
 mod tests {
     use super::*;
     #[test]
+    fn device_lost_is_not_eaten_by_abort_during_ipc_drain() {
+        let mut pipe = Vec::new();
+        send(&mut pipe, &Reply::Frame(0, Pixels::filled(1, 1, 3, 123))).unwrap();
+        send(&mut pipe, &Reply::Failed(EngineError::Backend {
+            code: "device_lost".into(), detail: "vk::Device::waitForFences: ErrorDeviceLost".into(),
+        })).unwrap();
+        let cancel = CancelFlag::new();
+        cancel.request(CancelKind::Abandon);
+        let mut sink = Captured::default();
+        let mut bytes = pipe.as_slice();
+        let Reply::Failed(error) = receive(&mut bytes, Some(&mut sink), 1, Some(&cancel)).unwrap() else {
+            panic!("missing terminal error")
+        };
+        assert!(bytes.is_empty() && sink.0.is_empty());
+        let mut slot = Some(1);
+        let state = Mutex::new(Some("loaded"));
+        retire_lost_device(&error, &mut slot, &state);
+        assert!(slot.is_none() && state.lock().unwrap().is_none());
+    }
+
+    #[test]
     fn device_loss_discards_both_worker_and_loaded_model() {
         let mut worker = Some(42);
         let state = Mutex::new(Some("model"));

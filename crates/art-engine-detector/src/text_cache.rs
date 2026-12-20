@@ -3,16 +3,15 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
 use crate::{DetectorError, TextEncoder};
 
-const FILES: [&str; 3] = ["mobileclip2_s2_text.onnx", "vocab.json", "merges.txt"];
+pub const FILES: [&str; 3] = ["mobileclip2_s2_text.onnx", "vocab.json", "merges.txt"];
 const FOLDERS: usize = 2;
 const PROMPTS: usize = 4096;
-type Stamp = [(u64, SystemTime); FILES.len()];
+type Stamp = [crate::ModelStamp; FILES.len()];
 type Key = [u8; 32];
 type Registry = Mutex<VecDeque<Arc<Snapshot>>>;
 
@@ -57,7 +56,12 @@ impl Snapshot {
         let mut state = self.state.lock().map_err(|_| DetectorError::Failed("text cache lock".into()))?;
         state.get_or_encode(text, |slot| {
             if slot.is_none() {
-                *slot = Some(TextEncoder::open(&self.dir)?);
+                let encoder = TextEncoder::open(&self.dir)?;
+                // A replacing installer must not put a new tokenizer or model into an old generation.
+                if stamp(&self.dir)? != self.stamp {
+                    return Err(DetectorError::Unavailable("text components changed while loading".into()));
+                }
+                *slot = Some(encoder);
             }
             slot.as_ref().ok_or_else(|| DetectorError::Failed("text encoder".into()))?.embed(text)
         })
@@ -65,13 +69,10 @@ impl Snapshot {
 }
 
 fn stamp(dir: &Path) -> Result<Stamp, DetectorError> {
-    let mut stamp = [(0, SystemTime::UNIX_EPOCH); FILES.len()];
-    for (slot, name) in stamp.iter_mut().zip(FILES) {
-        let meta = std::fs::metadata(dir.join(name))
-            .map_err(|_| DetectorError::Unavailable(name.into()))?;
-        *slot = (meta.len(), meta.modified().map_err(|_| DetectorError::Unavailable(name.into()))?);
-    }
-    Ok(stamp)
+    let read = |name: &str| crate::input_stamp(&dir.join(name))
+        .map_err(|_| DetectorError::Unavailable(name.into()));
+    let [graph, vocab, merges] = FILES;
+    Ok([read(graph)?, read(vocab)?, read(merges)?])
 }
 
 pub(super) fn snapshot(dir: &Path) -> Result<Arc<Snapshot>, DetectorError> {
@@ -116,7 +117,14 @@ mod tests {
         let mut generation = resolve(&cache, &root).unwrap();
         for name in FILES {
             assert!(Arc::ptr_eq(&generation, &resolve(&cache, &root).unwrap()));
-            std::fs::write(root.join(name), b"replacement").unwrap();
+            let path = root.join(name);
+            let modified = path.metadata().unwrap().modified().unwrap();
+            let replacement = root.join("replacement");
+            std::fs::write(&replacement, b"edit").unwrap();
+            std::fs::File::options().write(true).open(&replacement).unwrap().set_modified(modified).unwrap();
+            std::fs::rename(&replacement, &path).unwrap();
+            assert_eq!(path.metadata().unwrap().modified().unwrap(), modified);
+            assert_eq!(path.metadata().unwrap().len(), 4);
             let new = resolve(&cache, &root).unwrap();
             assert!(!Arc::ptr_eq(&generation, &new));
             generation.state.lock().unwrap().get_or_encode("late", |_| Ok(vec![1.0])).unwrap();

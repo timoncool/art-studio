@@ -805,8 +805,31 @@ fn preset_rescan_preserves_other_reports_and_rebuilds_quality_from_sidecars() {
     const B: &str = "user-fixture";
     let root = tempfile::tempdir().unwrap();
     let lib = Library::new(root.path().join("original/data"));
+    // Library::add reads the machine's active.json (format and image_metrics).
+    // Seed only this temp library with PNGs and both report layouts instead.
     let ids = [1_u64, 2, 3].map(|seed| {
-        lib.add(super::tests::new_work("fixture", seed)).unwrap().id
+        let draft = super::tests::new_work("fixture", seed);
+        let work = Work {
+            id: format!("{seed:032x}"),
+            created_at: seed,
+            file: format!("1970-01-01/{seed:04}-fixture.png"),
+            metrics: (seed == 2).then(|| measure(&draft.image, &draft.prompt).unwrap()),
+            detector: None,
+            detectors: None,
+            width: draft.image.width,
+            height: draft.image.height,
+            prompt: draft.prompt,
+            recipe: draft.recipe,
+            operation: draft.operation,
+            origin: draft.origin,
+            timings: draft.timings,
+            task: draft.task,
+            parent: draft.parent,
+            project: draft.project,
+            purpose: draft.purpose,
+        };
+        let _ = files::write_work(&lib.works(), &work, &draft.image, &draft.shared_text).unwrap();
+        work.id
     });
     let a = serde_json::json!({
         "preset": A, "embedding": [1.0, 0.0],
@@ -845,11 +868,16 @@ fn preset_rescan_preserves_other_reports_and_rebuilds_quality_from_sidecars() {
         assert_eq!(db.all_ids().unwrap().len(), 3);
         for id in &ids {
             let work = db.get(id).unwrap().work;
-            let reports = work.detectors.as_ref().unwrap().as_object().unwrap();
+            assert_eq!(work.metrics.is_some(), id == &ids[1]);
+            let (primary, map) = match &work.metrics {
+                Some(metrics) => (&metrics.detector, &metrics.detectors),
+                None => (&work.detector, &work.detectors),
+            };
+            let reports = map.as_ref().unwrap().as_object().unwrap();
             assert_eq!(reports.len(), 2);
             assert_eq!(reports[A], a);
             assert_eq!(reports[B]["tags"][0]["tag"], "beta_fixture");
-            assert_eq!(work.detector.as_ref().unwrap()["preset"], B);
+            assert_eq!(primary.as_ref().unwrap()["preset"], B);
         }
         assert!(matches(db, "stale_fixture", None, None).is_empty());
         assert_eq!(matches(db, "alpha_fixture", Some(92), None), vec![ids[0].clone()]);

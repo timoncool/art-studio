@@ -11,11 +11,14 @@ use serde::Serialize;
 
 mod builtins;
 mod labels;
+mod model_stamp;
 mod presets;
 mod text;
 mod text_cache;
 
+pub use model_stamp::{model_stamp as input_stamp, ModelStamp};
 pub use text::TextEncoder;
+pub use text_cache::FILES as TEXT_FILES;
 pub use labels::{CategoryScore, Labels, LevelSignals, Signals, TagHit};
 pub use builtins::{builtin, builtins};
 pub use presets::{Checks, CustomLabel, LabelSet, Limits, Preset, PresetStore};

@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import LibraryFolders from "../src/components/library/LibraryFolders";
+import en from "../src/locales/en.json";
 import { buildFolders } from "../src/components/library/foldersLogic";
 import type { WorkSummary } from "../src/lib/art";
 
@@ -79,4 +85,35 @@ describe("buildFolders", () => {
     expect(folders).toHaveLength(1);
     expect(folders[0].name).toBe("No description");
   });
+});
+
+it("returns focus to the regrouped folder when a newer cover replaces the opener", async () => {
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const day = new Date(2026, 11, 19, 12).getTime() / 1000;
+  const first = work("original", day, "lighthouse");
+  const replacement = work("replacement", day + 1, first.prompt);
+  const unrelated = work("other", day + 2, "sunflower");
+  const render = async (works: WorkSummary[]) => act(async () => {
+    root.render(createElement(I18nextProvider, { i18n }, createElement(LibraryFolders, {
+      works, thumbWidth: 96, blurMature: true, onOpenWork: vi.fn(),
+    })));
+  });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await render([first]);
+    act(() => host.querySelector<HTMLButtonElement>(".lb-folder-card")!.click());
+    await render([unrelated, replacement, first]);
+    expect(host.querySelectorAll(".lb-folder-works button")).toHaveLength(2);
+    act(() => host.querySelector<HTMLButtonElement>(".lb-folders-head button")!.click());
+    const destination = host.querySelector('[data-folder$="#replacement"]');
+    expect(destination).not.toBeNull();
+    expect(document.activeElement).toBe(destination);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });

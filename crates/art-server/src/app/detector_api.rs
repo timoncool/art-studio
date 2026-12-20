@@ -235,7 +235,7 @@ fn apply_preset_patch(base: &art_engine_detector::Preset, body: &Value) -> Resul
 /// copies a preset into a user preset (`user-...json`) and answers `{preset}`; with update=true and an
 /// existing user id it saves the patched fields in place, keeping the previous file for rollback.
 pub(super) async fn presets_create(State(st): State<crate::AppState>, Json(body): Json<Value>) -> Response {
-    let _write = st.detector_pool.writes.lock().unwrap_or_else(|error| error.into_inner());
+    let _write = st.detector_pool.writes.write().unwrap_or_else(|error| error.into_inner());
     let dir = presets_dir(&st);
     let update = body.get("update").and_then(Value::as_bool).unwrap_or(false);
     let explicit = match body.get("id") {
@@ -285,7 +285,7 @@ pub(super) async fn presets_create(State(st): State<crate::AppState>, Json(body)
 
 /// POST /detector/presets/rollback — restores the previous signed presets and previous user preset versions.
 pub(super) async fn presets_rollback(State(st): State<crate::AppState>) -> Response {
-    let _write = st.detector_pool.writes.lock().unwrap_or_else(|error| error.into_inner());
+    let _write = st.detector_pool.writes.write().unwrap_or_else(|error| error.into_inner());
     let store = art_engine_detector::PresetStore::new(presets_dir(&st));
     match store.rollback_pack() {
         Ok(restored) => Json(json!({"restored": restored, "rollback_available": store.has_previous()})).into_response(),
@@ -301,7 +301,7 @@ pub(super) async fn settings_get(State(st): State<crate::AppState>) -> Response 
 }
 
 pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch): Json<Value>) -> Response {
-    let _write = st.detector_pool.writes.lock().unwrap_or_else(|error| error.into_inner());
+    let _write = st.detector_pool.writes.write().unwrap_or_else(|error| error.into_inner());
     let path = st.models_root.join("detector.json");
     let invalid = |detail: &str| {
         (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_settings_invalid", "detail":detail}))).into_response()
@@ -479,7 +479,7 @@ type PoolShared = Arc<(Mutex<PoolState>, Condvar)>;
 /// detector sessions, so independent works are inferred concurrently on the CPU.
 pub(super) struct DetectorPool {
     shared: PoolShared,
-    writes: Mutex<()>,
+    writes: Arc<std::sync::RwLock<()>>,
     workers: usize,
 }
 
@@ -501,7 +501,7 @@ impl DetectorPool {
     }
 
     fn new(workers: usize) -> Self {
-        Self { writes: Mutex::new(()), shared: Arc::new((Mutex::new(PoolState::default()), Condvar::new())), workers }
+        Self { writes: Arc::default(), shared: Arc::new((Mutex::new(PoolState::default()), Condvar::new())), workers }
     }
 
     fn workers(&self) -> usize { self.workers }
@@ -583,55 +583,31 @@ fn annotate_label_hits(report: &mut Value, preset: &art_engine_detector::Preset)
     }
 }
 
-/// Runs one work through its worker's own detector. Returns whether the work ended with a saved report.
+/// Each worker owns its ONNX sessions. Never hold a settings or queue lock during inference.
 fn detect_one(
     library: &Library,
     models: &Path,
     presets: &[art_engine_detector::Preset],
     detector: &mut Option<art_engine_detector::Detector>,
     id: &str,
-) -> bool {
+) -> Result<Vec<(String, Value)>, String> {
     if detector.is_none() {
-        match art_engine_detector::Detector::open(models) {
-            Ok(opened) => *detector = Some(opened),
-            Err(error) => {
-                tracing::warn!(work = id, ?error, "[detector] engine unavailable");
-                return false;
-            }
-        }
+        *detector = Some(art_engine_detector::Detector::open(models).map_err(|error| format!("{error:?}"))?);
     }
-    let Some(engine) = detector.as_ref() else { return false; };
-    let result = (|| -> Result<Vec<(String, serde_json::Value)>, String> {
-        let png = library.preview_bytes(id, 512).map_err(|error| error.detail().to_owned())?;
-        let img = image::load_from_memory(&png).map_err(|error| error.to_string())?.to_rgb8();
-        let detections = engine.detect_with_presets(img.as_raw(), img.width(), img.height(), presets).map_err(|error| format!("{error:?}"))?;
-        let mut reports = Vec::with_capacity(detections.len());
-        for (preset, detection) in presets.iter().zip(detections) {
-            let mut report = serde_json::to_value(&detection).map_err(|error| error.to_string())?;
-            report["preset"] = json!(preset.id);
-            report["preset_title"] = json!(preset.title);
-            annotate_label_hits(&mut report, preset);
-            report["box_space"] = json!({"width": img.width(), "height": img.height()});
-            reports.push((preset.id.clone(), report));
-        }
-        Ok(reports)
-    })();
-    match result {
-        Ok(reports) => match library.save_detector_reports(id, reports) {
-            Ok(()) => {
-                tracing::info!(work = id, "[detector] library work detected");
-                true
-            }
-            Err(error) => {
-                tracing::warn!(work = id, ?error, "[detector] report not saved");
-                false
-            }
-        },
-        Err(error) => {
-            tracing::warn!(work = id, %error, "[detector] detection failed");
-            false
-        }
+    let engine = detector.as_ref().expect("opened above");
+    let png = library.preview_bytes(id, 512).map_err(|error| error.detail().to_owned())?;
+    let img = image::load_from_memory(&png).map_err(|error| error.to_string())?.to_rgb8();
+    let detections = engine.detect_with_presets(img.as_raw(), img.width(), img.height(), presets).map_err(|error| format!("{error:?}"))?;
+    let mut reports = Vec::with_capacity(detections.len());
+    for (preset, detection) in presets.iter().zip(detections) {
+        let mut report = serde_json::to_value(&detection).map_err(|error| error.to_string())?;
+        report["preset"] = json!(preset.id);
+        report["preset_title"] = json!(preset.title);
+        annotate_label_hits(&mut report, preset);
+        report["box_space"] = json!({"width": img.width(), "height": img.height()});
+        reports.push((preset.id.clone(), report));
     }
+    Ok(reports)
 }
 
 // Only files retained by Detector::open. Metadata avoids reading hundreds of MB per work.
@@ -639,18 +615,35 @@ const SESSION_FILES: [&str; 5] = [
     "labels.json", "mobileclip2_s2_vision.onnx", "freepik_nsfw_int8.onnx",
     "nudenet_640m.onnx", "lumina_v2.int8.onnx",
 ];
-type ModelFiles = [Option<(u64, std::time::SystemTime)>; SESSION_FILES.len()];
+type FileStamps<const N: usize> = [Option<art_engine_detector::ModelStamp>; N];
+type ModelFiles = FileStamps<{ SESSION_FILES.len() }>;
 
-fn model_files(models: &Path) -> std::io::Result<ModelFiles> {
-    let mut files = [None; SESSION_FILES.len()];
-    for (slot, file) in files.iter_mut().zip(SESSION_FILES) {
-        match std::fs::metadata(models.join(file)) {
-            Ok(meta) => *slot = Some((meta.len(), meta.modified()?)),
+fn file_stamps<const N: usize>(models: &Path, names: [&str; N]) -> std::io::Result<FileStamps<N>> {
+    let mut files = [None; N];
+    for (slot, file) in files.iter_mut().zip(names) {
+        match art_engine_detector::input_stamp(&models.join(file)) {
+            Ok(stamp) => *slot = Some(stamp),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
     }
     Ok(files)
+}
+
+#[derive(PartialEq)]
+struct ScanInputs {
+    active: Vec<art_engine_detector::Preset>,
+    models: ModelFiles,
+    text: Option<FileStamps<{ art_engine_detector::TEXT_FILES.len() }>>,
+}
+
+fn scan_inputs(models: &Path, config: &Path, presets: &Path) -> Result<Option<ScanInputs>, String> {
+    let Some(active) = enabled_presets(config, presets)? else { return Ok(None); };
+    let files = file_stamps(models, SESSION_FILES).map_err(|error| format!("model metadata: {error}"))?;
+    let text = active.iter().any(|preset| !preset.label_sets.is_empty())
+        .then(|| file_stamps(models, art_engine_detector::TEXT_FILES))
+        .transpose().map_err(|error| format!("text metadata: {error}"))?;
+    Ok(Some(ScanInputs { active, models: files, text }))
 }
 
 // A late filesystem read must not undo a settings invalidation or a newer worker's snapshot.
@@ -686,21 +679,36 @@ fn next_work<T>(shared: &PoolShared, epoch: &mut u64, detector: &mut Option<T>) 
     }
 }
 
-fn detector_worker(library: Arc<Library>, models: PathBuf, config: PathBuf, presets: PathBuf, shared: PoolShared) {
+// Keep preset edits and rollback outside the final read + save, never outside
+// the whole inference. Never hold the queue lock across filesystem work.
+fn commit_if_current<T>(
+    shared: &PoolShared, epoch: u64, writes: &std::sync::RwLock<()>, inputs: &ScanInputs,
+    read: impl FnOnce() -> Result<Option<ScanInputs>, String>,
+    save: impl FnOnce() -> T,
+) -> Option<T> {
+    let _read = writes.read().unwrap_or_else(|error| error.into_inner());
+    if !matches!(read(), Ok(Some(current)) if &current == inputs)
+        || shared.0.lock().unwrap_or_else(|error| error.into_inner()).session_epoch != epoch
+    {
+        return None;
+    }
+    Some(save())
+}
+
+fn detector_worker(
+    library: Arc<Library>, models: PathBuf, config: PathBuf, presets: PathBuf,
+    shared: PoolShared, writes: Arc<std::sync::RwLock<()>>,
+) {
     let mut detector: Option<art_engine_detector::Detector> = None;
     let mut epoch = 0;
     while let Some(id) = next_work(&shared, &mut epoch, &mut detector) {
+        let mut retries = 0;
         let outcome = loop {
-            let mut active = enabled_presets(&config, &presets);
-            let files = if matches!(&active, Ok(Some(_))) {
-                match model_files(&models) {
-                    Ok(files) => Some(files),
-                    Err(error) => {
-                        active = Err(format!("model metadata: {error}"));
-                        None
-                    }
-                }
-            } else { None };
+            let snapshot = {
+                let _read = writes.read().unwrap_or_else(|error| error.into_inner());
+                scan_inputs(&models, &config, &presets)
+            };
+            let files = snapshot.as_ref().ok().and_then(|s| s.as_ref()).map(|s| s.models);
             let Some(updated) = publish_files(&shared, epoch, files) else {
                 epoch = shared.0.lock().unwrap_or_else(|error| error.into_inner()).session_epoch;
                 drop(detector.take());
@@ -710,14 +718,39 @@ fn detector_worker(library: Arc<Library>, models: PathBuf, config: PathBuf, pres
                 epoch = updated;
                 drop(detector.take());
             }
-            break match active {
-                Ok(Some(active)) => Some(detect_one(&library, &models, &active, &mut detector, &id)),
-                Ok(None) => None,
+            let inputs = match snapshot {
+                Ok(Some(inputs)) => inputs,
+                Ok(None) => break None,
                 Err(error) => {
                     tracing::warn!(work = id, %error, "[detector] invalid configuration");
-                    Some(false)
+                    break Some(false);
                 }
             };
+            let result = detect_one(&library, &models, &inputs.active, &mut detector, &id);
+            let Some(saved) = commit_if_current(
+                &shared, epoch, &writes, &inputs,
+                || scan_inputs(&models, &config, &presets),
+                || result.and_then(|reports| library.save_detector_reports(&id, reports)
+                    .map_err(|error| format!("{error:?}"))),
+            ) else {
+                drop(detector.take());
+                retries += 1;
+                if retries > 2 {
+                    tracing::warn!(work = id, "[detector] inputs changed repeatedly during detection");
+                    break Some(false);
+                }
+                continue;
+            };
+            break Some(match saved {
+                Ok(()) => {
+                    tracing::info!(work = id, "[detector] library work detected");
+                    true
+                }
+                Err(error) => {
+                    tracing::warn!(work = id, %error, "[detector] detection or save failed");
+                    false
+                }
+            });
         };
         let mut state = shared.0.lock().unwrap_or_else(|error| error.into_inner());
         state.active = state.active.saturating_sub(1);
@@ -760,8 +793,9 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) -> Arc<
             let config = config.clone();
             let presets = presets.clone();
             let shared = pool_for_start.shared.clone();
+            let writes = pool_for_start.writes.clone();
             let spawned = std::thread::Builder::new().name(format!("library-detector-{}", index + 1))
-                .spawn(move || detector_worker(library, models, config, presets, shared));
+                .spawn(move || detector_worker(library, models, config, presets, shared, writes));
             if let Err(error) = spawned { tracing::warn!(%error, "[detector] worker did not start"); }
         }
         tracing::info!(workers, "[detector] worker pool started");
@@ -989,7 +1023,7 @@ mod tests {
     fn model_changes_invalidate_all_sessions_without_reopening_unchanged_graphs() {
         let dir = tempfile::tempdir().unwrap();
         let pool = DetectorPool::new(2);
-        let read = || Some(model_files(dir.path()).unwrap());
+        let read = || Some(file_stamps(dir.path(), SESSION_FILES).unwrap());
         let baseline = read();
         let first = publish_files(&pool.shared, 0, baseline).unwrap();
         assert_eq!(publish_files(&pool.shared, first, read()), Some(first));
@@ -1006,6 +1040,98 @@ mod tests {
         assert_ne!(replaced, removed);
         pool.invalidate_sessions();
         assert_eq!(publish_files(&pool.shared, removed, baseline), None);
+    }
+
+    #[test]
+    fn signed_pack_install_and_rollback_change_the_live_snapshot_without_reloading_onnx() {
+        use sha2::{Digest, Sha256};
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let store = art_engine_detector::PresetStore::new(dir);
+        let config = dir.join("detector.json");
+        std::fs::write(&config, br#"{"enabled":true,"preset":"fixture-pack"}"#).unwrap();
+        let hash = |data: &[u8]| Sha256::digest(data).iter().map(|v| format!("{v:02x}")).collect::<String>();
+        let install = |title: &str| {
+            let preset = serde_json::to_vec(&json!({"id":"fixture-pack", "title":title})).unwrap();
+            let digest = hash(&preset);
+            store.install("fixture.json", &preset, &digest).unwrap();
+            let index = serde_json::to_vec(&json!({"presets":[
+                {"id":"fixture-pack", "file":"fixture.json", "sha256":digest}
+            ]})).unwrap();
+            store.install("index.json", &index, &hash(&index)).unwrap();
+        };
+        let read = || scan_inputs(dir, &config, dir);
+        let pool = DetectorPool::new(1);
+        install("One");
+        let old = read().unwrap().unwrap();
+        let epoch = publish_files(&pool.shared, 0, Some(old.models)).unwrap();
+        let commit = |inputs: &ScanInputs| commit_if_current(&pool.shared, epoch, &pool.writes, inputs, read, || ());
+        install("Two");
+        let new = read().unwrap().unwrap();
+        assert!(commit(&old).is_none());
+        assert_eq!(commit(&new), Some(()));
+        assert_eq!(store.rollback_pack().unwrap(), 2);
+        assert!(commit(&new).is_none());
+        assert_eq!(commit(&old), Some(()));
+        assert_eq!(publish_files(&pool.shared, epoch, Some(new.models)), Some(epoch));
+    }
+
+    #[test]
+    fn late_worker_cannot_publish_across_preset_rollback_or_same_stamp_replacement() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let config = dir.join("detector.json");
+        let presets = dir.join("presets");
+        let store = art_engine_detector::PresetStore::new(&presets);
+        let pool = DetectorPool::new(2);
+        let mut preset = art_engine_detector::Preset::builtin_library();
+        preset.id = "user-fit".into();
+        preset.label_sets = serde_json::from_value(json!([
+            {"id":"pets","labels":[{"id":"pet","prompt":"cat"}]}
+        ])).unwrap();
+        store.save_custom(&preset.id, &preset).unwrap();
+        std::fs::write(&config, br#"{"enabled":true,"preset":"user-fit"}"#).unwrap();
+        let read = || scan_inputs(dir, &config, &presets);
+        let snapshot = || read().unwrap().unwrap();
+        let original = snapshot();
+        let epoch = publish_files(&pool.shared, 0, Some(original.models)).unwrap();
+        let commit = |inputs: &ScanInputs, epoch| commit_if_current(
+            &pool.shared, epoch, &pool.writes, inputs, read, || {
+                assert!(pool.writes.try_write().is_err());
+                assert!(pool.shared.0.try_lock().is_ok());
+            },
+        );
+        assert_eq!(commit(&original, epoch), Some(()));
+        // Simulate a worker doing inference while the user edits the same label.
+        preset.label_sets[0].labels[0].prompt = "dog".into();
+        store.save_custom(&preset.id, &preset).unwrap();
+        let edited = snapshot();
+        assert_eq!(commit(&original, epoch), None);
+        assert_eq!(commit(&edited, epoch), Some(()));
+        assert_eq!(store.rollback_pack().unwrap(), 1);
+        assert_eq!(commit(&edited, epoch), None);
+        assert_eq!(commit(&original, epoch), Some(()));
+        for file in SESSION_FILES.into_iter().chain(art_engine_detector::TEXT_FILES) {
+            let target = dir.join(file);
+            std::fs::write(&target, b"orig").unwrap();
+            let before = snapshot();
+            let current = pool.shared.0.lock().unwrap().session_epoch;
+            let token = publish_files(&pool.shared, current, Some(before.models)).unwrap();
+            let time = target.metadata().unwrap().modified().unwrap();
+            let next = dir.join("new.part");
+            std::fs::write(&next, b"edit").unwrap();
+            std::fs::File::options().write(true).open(&next).unwrap().set_modified(time).unwrap();
+            std::fs::rename(next, &target).unwrap();
+            assert_eq!(target.metadata().unwrap().modified().unwrap(), time);
+            assert_eq!(commit(&before, token), None, "{file}");
+            let after = snapshot();
+            let token2 = publish_files(&pool.shared, token, Some(after.models)).unwrap();
+            // Text snapshots are independent; only vision/quality changes retire ONNX workers.
+            assert_eq!(token != token2, SESSION_FILES.contains(&file), "{file}");
+            assert_eq!(commit(&after, token2), Some(()));
+            pool.invalidate_sessions();
+            assert_eq!(commit(&after, token2), None);
+        }
     }
 
     #[test]
