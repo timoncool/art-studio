@@ -82,7 +82,7 @@ jobs:
             if [ -L "$lib" ]; then continue; fi
             echo "=== otool -L $lib ==="
             otool -L "$lib"
-            lipo -verify_arch arm64 "$lib"
+            lipo "$lib" -verify_arch arm64
             rpaths="$(otool -l "$lib" | awk '/cmd LC_RPATH/ {getline; getline; print $2}')"
             if grep -q '^/' <<<"$rpaths"; then
               echo "[ERROR] Absolute LC_RPATH in $lib: $rpaths"

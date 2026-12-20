@@ -164,7 +164,7 @@ jobs:
           test -f "${dmgs[0]}"
           test -s "${dmgs[0]}"
           hdiutil verify "${dmgs[0]}"
-          lipo -verify_arch arm64 "${apps[0]}/Contents/MacOS/Art-Studio"
+          lipo "${apps[0]}/Contents/MacOS/Art-Studio" -verify_arch arm64
           codesign --verify --deep --strict "${apps[0]}"
           signature="$(codesign --display --verbose=2 "${apps[0]}" 2>&1)"
           grep -Fx 'Signature=adhoc' <<< "$signature"

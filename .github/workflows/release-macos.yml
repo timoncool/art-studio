@@ -91,7 +91,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           binary="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
           executable="$app/Contents/MacOS/$binary"
-          lipo -verify_arch arm64 "$executable"
+          lipo "$executable" -verify_arch arm64
           version="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
           if lsof -nP -iTCP:8798 -sTCP:LISTEN; then exit 1; fi
           STUDIO_TELEMETRY=0 "$executable" > "$RUNNER_TEMP/art-launch.log" 2>&1 &
