@@ -164,7 +164,7 @@ Je ne veux pas de versions premium, ni de séparation entre utilisateurs payants
 
 Ce ne sont que quelques-unes de mes dépenses, et elles sont loin d'être les seules.
 
-- **Claude Code, forfait Max 20×** — $200 par mois. Mon outil principal. Presque toutes ses limites d'utilisation partent dans la correction de bugs, et il ne reste quasiment rien pour de nouvelles applications. Des studios pour la vidéo et l'image sont prévus, mais pour l'instant je n'ai littéralement pas l'argent pour les faire. Votre soutien permettrait de payer un second compte et de créer davantage.
+- ~~Claude Code~~ **Codex** — $500 par mois. Mon principal outil de développement. Je l’utilise pour corriger les bugs, tester les modifications et ajouter des fonctionnalités aux studios.
 - **OpenRouter** — ~$50 par mois. Des modèles dans le cloud pour les tests : je vérifie le fonctionnement sur d'autres modèles, je traite les questions de sécurité et les tâches que Claude refuse de prendre en charge, et je compare les modèles pour choisir les meilleurs.
 - **La nourriture et tout le reste**. Je n'ai pas d'autre travail : tout mon temps passe là-dedans. Alors chaque dollar compte vraiment. Si vous le pouvez, donnez un coup de pouce.
 - **Cloudflare** — ~$50 par mois. Beaucoup des services sur lesquels reposent les applications y tournent, et la facture grimpe avec la charge.
