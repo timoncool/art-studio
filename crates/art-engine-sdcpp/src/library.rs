@@ -375,10 +375,17 @@ impl Library {
         if !file.is_file() {
             return Err(unavailable("engine_library_missing", file.display().to_string()));
         }
-        // The VC++ runtime the program carries beside its executable (VCOMP140.DLL among it): a library loaded
+        // The app ships VC++ in models/engine, older layouts next to the executable. A library loaded
         // by a full path looks in its own folder, the system folders and PATH, not in the program's.
         if let Some(program) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
             on_search_path(&program);
+            #[cfg(windows)]
+            {
+                let runtime = program.join("models/engine");
+                if runtime.is_dir() {
+                    on_search_path(&runtime);
+                }
+            }
         }
         on_search_path(dir);
         for extra in beside {

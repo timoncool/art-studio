@@ -2948,7 +2948,7 @@ mod tests {
         // the engine loaded into the process: its folders must ask for ggml by a name of their own (rule 15)
         let engine_folders: Vec<&str> = crate::engines::builds::builds().iter().map(|build| build.dir).collect();
         let how = dub_core::compat::Tree {
-            path_folders: &["tools/ffmpeg", "models/cuda12-runtime", "models/engine-runtime"],
+            path_folders: &["tools/ffmpeg", "models/engine", "models/cuda12-runtime", "models/cuda13-runtime", "models/engine-runtime"],
             provided: &provided,
             maps,
             vendor_dispatched: VENDOR_DISPATCHED,
@@ -3008,7 +3008,7 @@ mod tests {
     fn the_engine_builds_are_assets_of_their_own_releases_and_their_runtime_comes_with_the_program() {
         assert_engine_builds_match_releases(crate::families::current(), &manifest());
         let release = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/build-release.ps1")).expect("the release script");
-        assert!(release.contains("'VCOMP140.DLL'"), "the CUDA build imports VCOMP140.DLL; the release brings it beside the executable");
+        assert!(release.contains("'VCOMP140.DLL'"), "the CUDA build imports VCOMP140.DLL; the release brings it in models/engine");
     }
 
     #[test]

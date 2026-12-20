@@ -1090,7 +1090,10 @@ fn each_kind_of_computing_comes_from_the_newest_release_that_has_it_and_a_docume
     let engine = next.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap();
     // the newest release of the shipped catalogue, whichever it is now
     let shipped = engine.releases[0].version.clone();
-    let source_platform = engine.releases[0].builds[0].platform.clone();
+    // Only the two synthetic releases participate: an older native Metal release
+    // would otherwise correctly supply an extra fallback on Apple Silicon.
+    engine.releases.truncate(1);
+    let source_platform = engine.releases[0].builds.iter().find(|b| b.accelerator == "cuda12").unwrap().platform.clone();
     engine.releases[0].builds.retain(|build| build.platform == source_platform);
     let mut newer = engine.releases[0].clone();
     newer.version = "c0ffee1".into();
