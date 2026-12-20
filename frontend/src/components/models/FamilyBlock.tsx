@@ -20,8 +20,8 @@ import { downloadBase, restrictedAccess, useFamilies } from "./familiesStore";
 import { PartsList } from "./FamilyBits";
 import Failure from "./Failure";
 import StatusLine, { StatusIcon, StatusReason } from "./StatusLine";
-import ModelEditions, { ModelFacts } from "./ModelEditions";
-import { editionOf, newestFirst, publicationDate } from "./editionIndex";
+import ModelEditions, { Community, ModelFacts } from "./ModelEditions";
+import { groupEdition, newestFirst, publicationDate } from "./editionIndex";
 import "./families.css";
 
 function stepQuant(event: KeyboardEvent<HTMLDivElement>, family: FamilyView) {
@@ -419,6 +419,7 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
   const [picked, setPicked] = useState<string | null>(null);
   const [category, setCategory] = useState<SetCategory>("all");
   const [fitsOnly, setFitsOnly] = useState(false);
+  const [communityId, setCommunityId] = useState<string | null>(null);
   const [versionId, setVersionId] = useState<string | null>(null);
   const [onlyLocal, setOnlyLocal] = useState(false);
   useEffect(() => { void useFamilies.getState().load(); }, []);
@@ -454,8 +455,11 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
     }),
   })).filter(group => group.versions.length);
   const active = visible.find(group => group.id === picked) ?? visible.find(recommended) ?? visible[0];
-  const version = active && (active.versions.find(item => item.id === versionId)
-    ?? active.versions.find(local) ?? active.versions[0]);
+  const bases = active?.versions.filter(v => !v.edition?.community) ?? [];
+  const community = active?.versions.filter(v => v.edition?.community) ?? [];
+  const version = bases.find(v => v.id === versionId) ?? bases.find(local) ?? bases[0];
+  const chosen = community.find(v => v.id === communityId) ?? (!version ? community[0] : undefined);
+  const parent = groups.find(g => g.id === active?.id)?.versions.find(v => !v.edition?.community);
   const { lead, tail, warn } = catalogueLine(catalogueBeforeRefresh ?? overview, refreshed, new Date(), i18n.language);
   return (
     <section className="fm-block" aria-label={t("models.baseCatalog.title")}>
@@ -497,7 +501,7 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
         </button>
         {overview.vram_bytes > 0 && <span className="md-quiet mono">{t("models.baseCatalog.vram", { vram: fmtBytes(overview.vram_bytes) })}</span>}
       </div>
-      {!active || !version ? <p className="md-quiet">{t("models.sets.emptyFilter")}</p> :
+      {!active || (!version && !chosen) ? <p className="md-quiet">{t("models.sets.emptyFilter")}</p> :
         <div className="fm-browser">
           <div className="fm-families" role="group" aria-label={t("models.baseCatalog.family")}>
             {visible.map(group => {
@@ -505,10 +509,10 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
               const installed = group.versions.some(one => requiredCount(one).complete);
               const partial = !installed && group.versions.some(local);
               const recommendedForCard = recommended(group);
-              const info = editionOf(group.id);
+              const info = groupEdition(group);
               const vram = group.sets.find(set => set.recommended)?.for_gb.from ?? group.sets[0]?.for_gb.from;
               return <button type="button" key={group.id} className="fm-family" data-set-card={group.id}
-                aria-pressed={active.id === group.id} onClick={() => { setPicked(group.id); setVersionId(null); }}>
+                aria-pressed={active.id === group.id} onClick={() => { setPicked(group.id); setVersionId(null); setCommunityId(null); }}>
                 {cover && <img src={cover} alt="" loading="lazy" />}
                 <span className="fm-family-name">
                   <b>{group.name}</b>
@@ -522,17 +526,26 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
             })}
           </div>
           <div className="fm-selected" key={active.id}>
-            <ModelFacts id={version.id} category={categories.find(item => item.id !== "all" && active.sets.some(set => matchesCategory(set, item.id)))?.label} />
-            {active.versions.length > 1 && <div className="fm-row fm-versions" role="group" aria-label={t("models.baseCatalog.version")}>
-              {active.versions.map(one => <button type="button" key={one.id} data-version={one.id}
+            {version && <>
+            <ModelFacts info={version.edition} category={categories.find(item => item.id !== "all" && active.sets.some(set => matchesCategory(set, item.id)))?.label} />
+            {bases.length > 1 && <div className="fm-row fm-versions" role="group" aria-label={t("models.baseCatalog.version")}>
+              {bases.map(one => <button type="button" key={one.id} data-version={one.id}
                 aria-pressed={one.id === version.id} className={one.id === version.id ? "md-pick on" : "md-pick"}
-                onClick={() => setVersionId(one.id)}>
+                onClick={() => { setVersionId(one.id); setCommunityId(null); }}>
                 {one.name}
                 {requiredCount(one).complete ? <Check size={14} {...named(t("setup.installed"))} /> : local(one) && <small>{t("models.baseCatalog.partial")}</small>}
               </button>)}
             </div>}
             <FamilyCard key={version.id} family={version} overview={overview} tools={tools} />
-            <ModelEditions id={version.id} group={active.id} />
+            <ModelEditions info={version.edition} />
+            </>}
+            <Community key={version?.id ?? active.id} base={version ?? parent} alternatives={community}
+              selected={chosen?.id} choose={id => setCommunityId(id === chosen?.id ? null : id)}
+              offline={overview.offline} installed={local} />
+            {chosen && <>
+              <FamilyCard key={chosen.id} family={chosen} overview={overview} tools={tools} />
+              <ModelEditions info={chosen.edition} />
+            </>}
             {active.sets.filter(set => set.families.length > 1 && !query.trim() && !onlyLocal && !fitsOnly).map(set => (
               <details key={set.id}>
                 <summary>{t("models.families.sets")} · {set.name}</summary>

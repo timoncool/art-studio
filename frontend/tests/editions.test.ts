@@ -1,9 +1,14 @@
 import { expect, it } from "vitest";
-import { editionOf, editionKeywords, newestFirst } from "../src/components/models/editionIndex";
-import editions from "../src/components/models/modelEditions.json";
+import { editionKeywords, newestFirst } from "../src/components/models/editionIndex";
+import models from "../../distribution/components-src/models.json";
+import type { BaseGroup } from "../src/components/models/baseCatalog";
+import type { Edition } from "../src/lib/families";
+
+const editions: Record<string, Edition> = Object.fromEntries(models.families.map(f => [f.id, f.edition]));
+const editionOf = (id: string) => editions[id];
 
 it("orders published families, separates Ideograms and keeps unknown future entries", () => {
-  const groups = ["unknown", "ideogram4", "ideogram4-6", "qwen-image-21"].map(id => ({ id }));
+  const groups = ["unknown", "ideogram4", "ideogram4-6", "qwen-image-21"].map(id => ({ id, versions: [{ id, edition: editionOf(id) }] } as BaseGroup));
   expect(groups.sort(newestFirst).map(g => g.id)).toEqual(["ideogram4-6", "qwen-image-21", "ideogram4", "unknown"]);
   expect(editionOf("unknown")).toBeUndefined();
   expect(editionOf("ideogram4-6")!.weights[0].files).toEqual(["diffusion_models/ideogram_4.6_bf16.safetensors"]);
@@ -11,10 +16,10 @@ it("orders published families, separates Ideograms and keeps unknown future entr
 });
 
 it("keeps precision variants and popular checkpoints searchable and separate from install plans", () => {
-  const tokens = editionKeywords({ id: "qwen-image-21-turbo" });
+  const tokens = editionKeywords({ edition: editionOf("qwen-image-21-turbo") });
   expect(tokens).toContain("BF16");
   expect(tokens).toContain("INT8");
-  expect(editionKeywords({ id: "krea2-turbo" })).toContain("Muse");
+  expect(editionKeywords({ edition: editionOf("krea2-turbo") })).toContain("Muse");
   for (const id of Object.keys(editions)) {
     const item = editionOf(id)!;
     expect(Number.isFinite(Date.parse(item.published))).toBe(true);

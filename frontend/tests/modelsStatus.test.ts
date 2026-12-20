@@ -351,3 +351,38 @@ it("offers re-download, import and removal of installed or partial weights only 
     host.remove();
   }
 });
+
+it("refreshes community picks in place, separately from the base and without remote previews offline", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  useFamilies.setState({ overview, phase: "ready", load: vi.fn().mockResolvedValue(undefined) });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const click = async (selector: string) => act(async () => host.querySelector<HTMLButtonElement>(selector)!.click());
+  try {
+    await act(async () => root.render(createElement(FamilyBlock)));
+    expect(host.querySelector(".fm-community")).toBeNull();
+    const featured = Array.from({ length: 8 }, (_, i) => ({
+      id: String(i), version: "1", name: "Pick " + i, downloads: 100, likes: 10,
+      thumbnail: "https://image.civitai.com/test.jpeg",
+    }));
+    const edition = { repo: "studio/base", weights: [], billions: 3, published: "2026-10-01", featured };
+    const mod = { ...family, id: "mod", name: "Custom", edition: { ...edition, community: true } };
+    const next = { ...overview, revision: 2, families: [{ ...family, edition }, mod],
+      sets: [{ ...recommended, families: [family.id, mod.id] }] };
+    await act(async () => useFamilies.setState({ overview: next }));
+    expect(host.querySelector('[data-version="mod"]')).toBeNull();
+    expect(host.querySelectorAll(".fm-community button")).toHaveLength(6);
+    expect(host.querySelectorAll(".fm-community img")).toHaveLength(5);
+    await click(".fm-more");
+    expect(host.querySelectorAll(".fm-community button")).toHaveLength(9);
+    await click('[data-community="mod"]');
+    expect(host.querySelector('[data-family="mod"]')).not.toBeNull();
+    expect(host.querySelector('[data-family="family"]')).not.toBeNull();
+    await act(async () => useFamilies.setState({ overview: { ...next, offline: true } }));
+    expect(host.querySelectorAll(".fm-community img")).toHaveLength(0);
+    expect(host.querySelectorAll(".fm-community button")).toHaveLength(9);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

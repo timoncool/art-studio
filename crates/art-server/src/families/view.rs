@@ -198,6 +198,8 @@ pub(super) fn parse_selection_evidence(doc: &Doc, json: &str) -> Result<Vec<Sele
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct FamilyView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) edition: Option<super::doc::Edition>,
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) engine: String,
@@ -501,6 +503,7 @@ pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: 
             None => family.defaults.clone(),
         },
         presets: family.presets.clone(),
+        edition: family.edition.clone(),
         search_names: family.base.aliases.iter().chain(&family.base.civitai).chain(std::iter::once(&family.base.hf)).cloned().collect(),
         optional_files,
         lora_weight: family.defaults.lora_weight.unwrap_or(1.0),

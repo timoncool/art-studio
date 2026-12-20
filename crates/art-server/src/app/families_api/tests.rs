@@ -41,7 +41,7 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     // what works is what the engines of this build offer, not what the document lists
     assert_eq!(family("flux3-klein")["compat"]["state"], "works");
     assert_eq!(family("ideogram4")["compat"]["state"], "works");
-    assert_eq!(family("krea2-raw")["compat"]["reason"], "no_set");
+    assert_eq!(family("krea2-raw")["variants"].as_array().unwrap().len(), 4);
     let klein = family("flux3-klein");
     assert_eq!((klein["files_on_disk"].as_u64(), klein["files_total"].as_u64(), klein["complete"].as_bool()), (Some(0), Some(4), Some(false)));
     assert_eq!(klein["blocking"].as_array().unwrap().len(), 3, "the model, its encoder and a decoder: {}", klein["blocking"]);
@@ -110,8 +110,16 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     let (status, nothing) = call(&app, install(json!({ "family": "flux3-klein", "only": ["image-tae-flux2"] }))).await;
     assert_eq!((status, nothing["installed"].as_bool(), &nothing["wont_run"]), (StatusCode::OK, Some(true), &json!([])), "{nothing}");
     assert!(downloads.active().is_none(), "nothing started");
-    let (status, refused) = call(&app, install(json!({ "family": "krea2-raw" }))).await;
-    assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_listed")), "{refused}");
+    // Exercise the actual selection without starting a remote download in the test suite.
+    let mut doc = crate::families::doc().clone();
+    let raw = super::Target::Family("krea2-raw");
+    let files = super::wanted(&doc, raw, Some("Q8_0"), root.path(), 24 << 30, &|_| None).ok().unwrap();
+    assert!(files.iter().any(|f| f.id == "image-krea2-raw-q8_0"));
+    assert!(files.iter().any(|f| f.id == "image-vae-wan21"));
+    assert!(files.iter().any(|f| f.id.starts_with("image-encoder-qwen3-vl-4b")));
+    doc.families.iter_mut().find(|f| f.id == "krea2-raw").unwrap().variants.clear();
+    assert!(matches!(super::wanted(&doc, raw, None, root.path(), 24 << 30, &|_| None),
+        Err(super::Failure::Refused(StatusCode::CONFLICT, "nothing_listed", _))));
     let (status, refused) = call(&app, install(json!({ "set": "qwen-image-21", "quant": "Q8_0" }))).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_quant")), "a set has no quantization of its own: {refused}");
 

@@ -48,7 +48,14 @@ export type SelectionRow = {
 };
 
 export type CataloguePreset = { name: string; steps?: number | null; guidance?: number | null; sampler?: string | null; scheduler?: string | null };
+export type Edition = {
+  community?: boolean; published: string; billions: number; repo: string;
+  weights: { label: string; files: string[]; bytes: number; repo?: string; gated?: boolean }[];
+  featured: { thumbnail?: string; name: string; downloads: number; likes: number; id: string; version?: string }[];
+};
+
 export type FamilyView = {
+  edition?: Edition;
   presets?: CataloguePreset[];
   optional_files?: PartFile[];
   search_names?: string[];

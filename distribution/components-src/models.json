@@ -1496,6 +1496,46 @@
       "bytes": 524657,
       "sha256": "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
       "dest": "models/detector/merges.txt"
+    },
+    {
+      "id": "image-krea2-raw-q4_k_m",
+      "name": "Krea 2 Raw Q4_K_M",
+      "role": "diffusion",
+      "quant": "Q4_K_M",
+      "url": "https://huggingface.co/vantagewithai/Krea-2-Raw-GGUF/resolve/c20e61051625c7ff0a16425f3a87e702486ea3a8/krea2_raw-Q4_K_M.gguf",
+      "bytes": 7486289184,
+      "sha256": "f6ad9fcdfb45423612b1464ed9a324e94f47027c63ce0b8d73b02a92deb40833",
+      "dest": "models/image/krea2-raw-Q4_K_M.gguf"
+    },
+    {
+      "id": "image-krea2-raw-q5_k_m",
+      "name": "Krea 2 Raw Q5_K_M",
+      "role": "diffusion",
+      "quant": "Q5_K_M",
+      "url": "https://huggingface.co/vantagewithai/Krea-2-Raw-GGUF/resolve/c20e61051625c7ff0a16425f3a87e702486ea3a8/krea2_raw-Q5_K_M.gguf",
+      "bytes": 8871195936,
+      "sha256": "0234dfb5220193dff31a98ae151ad09c812da5b390bea346b2a0b5c7cae1b8e2",
+      "dest": "models/image/krea2-raw-Q5_K_M.gguf"
+    },
+    {
+      "id": "image-krea2-raw-q6_k",
+      "name": "Krea 2 Raw Q6_K",
+      "role": "diffusion",
+      "quant": "Q6_K",
+      "url": "https://huggingface.co/vantagewithai/Krea-2-Raw-GGUF/resolve/c20e61051625c7ff0a16425f3a87e702486ea3a8/krea2_raw-Q6_K.gguf",
+      "bytes": 10583638304,
+      "sha256": "af376b6a9e1a82b88f58eae26211001caa5e9468b84e958f2c6264690a406037",
+      "dest": "models/image/krea2-raw-Q6_K.gguf"
+    },
+    {
+      "id": "image-krea2-raw-q8_0",
+      "name": "Krea 2 Raw Q8_0",
+      "role": "diffusion",
+      "quant": "Q8_0",
+      "url": "https://huggingface.co/vantagewithai/Krea-2-Raw-GGUF/resolve/c20e61051625c7ff0a16425f3a87e702486ea3a8/krea2_raw-Q8_0.gguf",
+      "bytes": 13705958688,
+      "sha256": "4540af78d6dfe7bb5a468f4ba4f5c8422bf7191055c093161d6d03677e98c7de",
+      "dest": "models/image/krea2-raw-Q8_0.gguf"
     }
   ],
   "sets": [
@@ -1666,6 +1706,61 @@
   "families": [
     {
       "id": "qwen-image-21-turbo",
+      "edition": {
+        "published": "2026-10-09",
+        "billions": 7.1,
+        "repo": "Qwen/Qwen-Image-2.1-Turbo",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00002.safetensors"
+            ],
+            "bytes": 14230284408
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/qwen_image_2.1_turbo_bf16.safetensors"
+            ],
+            "bytes": 14230280616,
+            "repo": "Comfy-Org/Qwen-Image-2.1"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors"
+            ],
+            "bytes": 7256787829,
+            "repo": "Comfy-Org/Qwen-Image-2.1"
+          },
+          {
+            "label": "INT8",
+            "files": [
+              "Qwen-Image-2.1-Turbo-INT8.safetensors"
+            ],
+            "bytes": 7258383616,
+            "repo": "unsloth/Qwen-Image-2.1-Turbo-FP8"
+          },
+          {
+            "label": "FP8",
+            "files": [
+              "Qwen-Image-2.1-Turbo-FP8.safetensors"
+            ],
+            "bytes": 7122899992,
+            "repo": "unsloth/Qwen-Image-2.1-Turbo-FP8"
+          }
+        ],
+        "featured": [
+          {
+            "id": "AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF",
+            "name": "Qwen 2.1 Turbo · AtomicChat Uncensored",
+            "downloads": 520980,
+            "likes": 966
+          }
+        ]
+      },
       "name": "Qwen-Image 2.1 Turbo",
       "engine": "sdcpp",
       "base": {
@@ -1877,6 +1972,55 @@
     },
     {
       "id": "qwen-image-21",
+      "edition": {
+        "published": "2026-09-14",
+        "billions": 7.1,
+        "repo": "Qwen/Qwen-Image-2.1",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00002.safetensors"
+            ],
+            "bytes": 14230284408
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/qwen_image_2.1_bf16.safetensors"
+            ],
+            "bytes": 14230280616,
+            "repo": "Comfy-Org/Qwen-Image-2.1"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/qwen_image_2.1_int8_convrot.safetensors"
+            ],
+            "bytes": 7256783064,
+            "repo": "Comfy-Org/Qwen-Image-2.1"
+          }
+        ],
+        "featured": [
+          {
+            "name": "Ray Qwen 2.1",
+            "id": "2972899",
+            "version": "3395380",
+            "downloads": 8120,
+            "likes": 369,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/5855e82f-822c-4846-a5a7-d0442d3aa43d/width=160/145188131.jpeg"
+          },
+          {
+            "name": "Qwen 2.1 FinalCut",
+            "id": "2990276",
+            "version": "3390745",
+            "downloads": 3893,
+            "likes": 136,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/33c45377-05b1-4e8b-aba2-662842a6422b/width=160/144985563.jpeg"
+          }
+        ]
+      },
       "name": "Qwen-Image 2.1",
       "engine": "sdcpp",
       "base": {
@@ -2087,6 +2231,40 @@
     },
     {
       "id": "flux3-klein",
+      "edition": {
+        "published": "2026-10-13",
+        "billions": 5.5,
+        "repo": "black-forest-labs/flux-3-image-klein",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "model.safetensors"
+            ],
+            "bytes": 11097404512,
+            "gated": true
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/flux3-image-klein-int8-convrot.safetensors"
+            ],
+            "bytes": 5827874779,
+            "repo": "black-forest-labs/flux-3-image-klein-comfy",
+            "gated": true
+          },
+          {
+            "label": "NVFP4",
+            "files": [
+              "diffusion_models/flux3-image-klein-nvfp4.safetensors"
+            ],
+            "bytes": 5277685632,
+            "repo": "black-forest-labs/flux-3-image-klein-comfy",
+            "gated": true
+          }
+        ],
+        "featured": []
+      },
       "name": "FLUX.3 Image Klein",
       "engine": "sdcpp",
       "base": {
@@ -2218,6 +2396,40 @@
     },
     {
       "id": "flux3-klein-base",
+      "edition": {
+        "published": "2026-10-13",
+        "billions": 5.5,
+        "repo": "black-forest-labs/flux-3-image-klein-base",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "model.safetensors"
+            ],
+            "bytes": 11076957072,
+            "gated": true
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/flux3-image-klein-base-int8-convrot.safetensors"
+            ],
+            "bytes": 5807427339,
+            "repo": "black-forest-labs/flux-3-image-klein-comfy",
+            "gated": true
+          },
+          {
+            "label": "NVFP4",
+            "files": [
+              "diffusion_models/flux3-image-klein-base-nvfp4.safetensors"
+            ],
+            "bytes": 5257238192,
+            "repo": "black-forest-labs/flux-3-image-klein-comfy",
+            "gated": true
+          }
+        ],
+        "featured": []
+      },
       "name": "FLUX.3 Image Klein Base",
       "engine": "sdcpp",
       "base": {
@@ -2394,6 +2606,86 @@
     },
     {
       "id": "minimax-h3-image",
+      "edition": {
+        "published": "2026-11-03",
+        "billions": 33.1,
+        "repo": "MiniMaxAI/MiniMax-H3-Image",
+        "weights": [
+          {
+            "label": "Original",
+            "files": [
+              "transformer/model-00001-of-00012.safetensors",
+              "transformer/model-00002-of-00012.safetensors",
+              "transformer/model-00003-of-00012.safetensors",
+              "transformer/model-00004-of-00012.safetensors",
+              "transformer/model-00005-of-00012.safetensors",
+              "transformer/model-00006-of-00012.safetensors",
+              "transformer/model-00007-of-00012.safetensors",
+              "transformer/model-00008-of-00012.safetensors",
+              "transformer/model-00009-of-00012.safetensors",
+              "transformer/model-00010-of-00012.safetensors",
+              "transformer/model-00011-of-00012.safetensors",
+              "transformer/model-00012-of-00012.safetensors"
+            ],
+            "bytes": 66279087736
+          },
+          {
+            "label": "BF16 · Pruned",
+            "files": [
+              "diffusion_models/minimax_h3_image_pruned_bf16.safetensors"
+            ],
+            "bytes": 40234657162,
+            "repo": "Comfy-Org/MiniMax-H3-Image"
+          },
+          {
+            "label": "INT8 ConvRot · Pruned",
+            "files": [
+              "diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors"
+            ],
+            "bytes": 20979314802,
+            "repo": "Comfy-Org/MiniMax-H3-Image"
+          },
+          {
+            "label": "NVFP4 · Pruned",
+            "files": [
+              "diffusion_models/minimax_h3_image_pruned_nvfp4.safetensors"
+            ],
+            "bytes": 12537595250,
+            "repo": "Comfy-Org/MiniMax-H3-Image"
+          },
+          {
+            "label": "W4A8 · Pruned",
+            "files": [
+              "diffusion_models/minimax_h3_image_pruned_w4a8.safetensors"
+            ],
+            "bytes": 12549794530,
+            "repo": "Comfy-Org/MiniMax-H3-Image"
+          }
+        ],
+        "featured": [
+          {
+            "name": "DaSiWa MiniMax H3",
+            "id": "2877206",
+            "version": "3457966",
+            "downloads": 95805,
+            "likes": 2472
+          },
+          {
+            "name": "FL2VA Refusion",
+            "id": "2900456",
+            "version": "3489233",
+            "downloads": 14599,
+            "likes": 493
+          },
+          {
+            "name": "MiniMax H3 Remix",
+            "id": "2879272",
+            "version": "3423265",
+            "downloads": 11914,
+            "likes": 384
+          }
+        ]
+      },
       "name": "MiniMax H3-Image",
       "engine": "sdcpp",
       "base": {
@@ -2581,6 +2873,41 @@
     },
     {
       "id": "ideogram4",
+      "edition": {
+        "published": "2026-05-30",
+        "billions": 9.3,
+        "repo": "ideogram-ai/ideogram-4-fp8",
+        "weights": [
+          {
+            "label": "FP8",
+            "files": [
+              "transformer/diffusion_pytorch_model.safetensors",
+              "unconditional_transformer/diffusion_pytorch_model.safetensors"
+            ],
+            "bytes": 18579585776,
+            "gated": true
+          },
+          {
+            "label": "INT8 CONVROT",
+            "files": [
+              "diffusion_models/ideogram4_int8_convrot.safetensors",
+              "diffusion_models/ideogram4_unconditional_int8_convrot.safetensors"
+            ],
+            "bytes": 19166931424,
+            "repo": "Comfy-Org/Ideogram-4"
+          },
+          {
+            "label": "NVFP4 MIXED",
+            "files": [
+              "diffusion_models/ideogram4_nvfp4_mixed.safetensors",
+              "diffusion_models/ideogram4_unconditional_nvfp4_mixed.safetensors"
+            ],
+            "bytes": 10981100074,
+            "repo": "Comfy-Org/Ideogram-4"
+          }
+        ],
+        "featured": []
+      },
       "name": "Ideogram 4.0",
       "engine": "sdcpp",
       "base": {
@@ -2747,6 +3074,39 @@
     },
     {
       "id": "fibo2-dev",
+      "edition": {
+        "published": "2026-10-18",
+        "billions": 8.1,
+        "repo": "briaai/Fibo-2.0-dev",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00002.safetensors"
+            ],
+            "bytes": 16254769418,
+            "gated": true
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/fibo2_dev_bf16.safetensors"
+            ],
+            "bytes": 16452934194,
+            "repo": "Comfy-Org/Fibo-2.0"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/fibo2_dev_int8_convrot.safetensors"
+            ],
+            "bytes": 8408562474,
+            "repo": "Comfy-Org/Fibo-2.0"
+          }
+        ],
+        "featured": []
+      },
       "name": "Fibo 2.0",
       "engine": "sdcpp",
       "base": {
@@ -2903,6 +3263,151 @@
     },
     {
       "id": "krea2-turbo",
+      "edition": {
+        "published": "2026-06-18",
+        "billions": 12.5,
+        "repo": "krea/Krea-2-Turbo",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "turbo.safetensors"
+            ],
+            "bytes": 26283332608,
+            "gated": true
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/krea2_turbo_bf16.safetensors"
+            ],
+            "bytes": 26283332608,
+            "repo": "Comfy-Org/Krea-2"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/krea2_turbo_int8_convrot.safetensors"
+            ],
+            "bytes": 13492686496,
+            "repo": "Comfy-Org/Krea-2"
+          },
+          {
+            "label": "FP8 SCALED",
+            "files": [
+              "diffusion_models/krea2_turbo_fp8_scaled.safetensors"
+            ],
+            "bytes": 13141730784,
+            "repo": "Comfy-Org/Krea-2"
+          },
+          {
+            "label": "MXFP8",
+            "files": [
+              "diffusion_models/krea2_turbo_mxfp8.safetensors"
+            ],
+            "bytes": 13532318080,
+            "repo": "Comfy-Org/Krea-2"
+          },
+          {
+            "label": "NVFP4",
+            "files": [
+              "diffusion_models/krea2_turbo_nvfp4.safetensors"
+            ],
+            "bytes": 7673668448,
+            "repo": "Comfy-Org/Krea-2"
+          }
+        ],
+        "featured": [
+          {
+            "name": "Moody Krea 2 Mix",
+            "id": "2731187",
+            "version": "3327244",
+            "downloads": 135365,
+            "likes": 4499,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e786a0ac-b346-46cb-b9b5-042930248f1f/width=160/142804114.jpeg"
+          },
+          {
+            "name": "Muse · Stable Yogi",
+            "id": "2741166",
+            "version": "3519047",
+            "downloads": 109547,
+            "likes": 3214,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/db603ed4-c475-4c0d-9dc3-42267e276245/width=160/152549475.jpeg"
+          },
+          {
+            "name": "Realism · Stable Yogi",
+            "id": "2786499",
+            "version": "3498682",
+            "downloads": 62208,
+            "likes": 1870,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/97507c89-7e69-4cc5-9742-2adc629f4230/width=160/150910030.jpeg"
+          },
+          {
+            "name": "Ultra Realistic",
+            "id": "3031081",
+            "version": "3479325",
+            "downloads": 23123,
+            "likes": 704,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c26fde0c-dbbb-43cd-a288-7774a33c791e/width=160/c26fde0c-dbbb-43cd-a288-7774a33c791e.jpeg"
+          },
+          {
+            "name": "DaSiWa Krea 2",
+            "id": "2760803",
+            "version": "3362930",
+            "downloads": 18626,
+            "likes": 1149,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/87bae3b7-3b5c-43de-b305-d7e15563f180/width=160/143986190.jpeg"
+          },
+          {
+            "name": "Moody Amateur Mix",
+            "id": "2859971",
+            "version": "3404343",
+            "downloads": 21427,
+            "likes": 995,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6f5d1bd4-fc2c-451c-9751-b08f2efced36/width=160/145665849.jpeg"
+          },
+          {
+            "name": "CyberRealistic Krea 2",
+            "id": "2831028",
+            "version": "3357068",
+            "downloads": 19814,
+            "likes": 1078,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/330c921d-f95a-4f5e-8da5-8a6994e37102/width=160/143892322.jpeg"
+          },
+          {
+            "name": "Krealism",
+            "id": "2786809",
+            "version": "3347802",
+            "downloads": 12686,
+            "likes": 709,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b2b47f53-41a8-45f0-9e9b-19470e51b302/width=160/143630633.jpeg"
+          },
+          {
+            "name": "1125 · Krea2 Asian",
+            "id": "2782456",
+            "version": "3476161",
+            "downloads": 8963,
+            "likes": 508,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/96b708f1-8d22-4d36-ad3e-f2b05ad9db43/width=160/149293807.jpeg"
+          },
+          {
+            "name": "Krea2 FinalCut",
+            "id": "2811049",
+            "version": "3320158",
+            "downloads": 8852,
+            "likes": 417,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7c25a9e1-cee7-4ff1-9dfd-1b0fda2d8b8f/width=160/142575539.jpeg"
+          },
+          {
+            "name": "Krea2 Realism Fusion",
+            "id": "3016926",
+            "version": "3458084",
+            "downloads": 6401,
+            "likes": 246,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fa9d2150-e8bd-462e-bd04-faa9b987813f/width=160/148345325.jpeg"
+          }
+        ]
+      },
       "name": "Krea 2 Turbo",
       "engine": "sdcpp",
       "base": {
@@ -3026,6 +3531,111 @@
     },
     {
       "id": "krea2-raw",
+      "edition": {
+        "published": "2026-06-18",
+        "billions": 12.5,
+        "repo": "krea/Krea-2-Raw",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "raw.safetensors"
+            ],
+            "bytes": 26283332608,
+            "gated": true
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/krea2_raw_bf16.safetensors"
+            ],
+            "bytes": 26283332608,
+            "repo": "Comfy-Org/Krea-2"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/krea2_raw_int8_convrot.safetensors"
+            ],
+            "bytes": 13492686496,
+            "repo": "Comfy-Org/Krea-2"
+          },
+          {
+            "label": "FP8 SCALED",
+            "files": [
+              "diffusion_models/krea2_raw_fp8_scaled.safetensors"
+            ],
+            "bytes": 13141730784,
+            "repo": "Comfy-Org/Krea-2"
+          }
+        ],
+        "featured": [
+          {
+            "name": "Moody Krea 2 Mix",
+            "id": "2731187",
+            "version": "3327244",
+            "downloads": 135365,
+            "likes": 4499,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/e786a0ac-b346-46cb-b9b5-042930248f1f/width=160/142804114.jpeg"
+          },
+          {
+            "name": "Muse · Stable Yogi",
+            "id": "2741166",
+            "version": "3519047",
+            "downloads": 109547,
+            "likes": 3214,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/db603ed4-c475-4c0d-9dc3-42267e276245/width=160/152549475.jpeg"
+          },
+          {
+            "name": "Realism · Stable Yogi",
+            "id": "2786499",
+            "version": "3498735",
+            "downloads": 62208,
+            "likes": 1870,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/abdb37e9-530c-410e-bed7-cccac540e577/width=160/150917068.jpeg"
+          },
+          {
+            "name": "Ultra Realistic",
+            "id": "3031081",
+            "version": "3479325",
+            "downloads": 23123,
+            "likes": 704,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c26fde0c-dbbb-43cd-a288-7774a33c791e/width=160/c26fde0c-dbbb-43cd-a288-7774a33c791e.jpeg"
+          },
+          {
+            "name": "DaSiWa Krea 2",
+            "id": "2760803",
+            "version": "3362930",
+            "downloads": 18626,
+            "likes": 1149,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/87bae3b7-3b5c-43de-b305-d7e15563f180/width=160/143986190.jpeg"
+          },
+          {
+            "name": "Moody Amateur Mix",
+            "id": "2859971",
+            "version": "3404343",
+            "downloads": 21427,
+            "likes": 995,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6f5d1bd4-fc2c-451c-9751-b08f2efced36/width=160/145665849.jpeg"
+          },
+          {
+            "name": "CyberRealistic Krea 2",
+            "id": "2831028",
+            "version": "3357068",
+            "downloads": 19814,
+            "likes": 1078,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/330c921d-f95a-4f5e-8da5-8a6994e37102/width=160/143892322.jpeg"
+          },
+          {
+            "name": "Krealism",
+            "id": "2786809",
+            "version": "3347802",
+            "downloads": 12686,
+            "likes": 709,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/b2b47f53-41a8-45f0-9e9b-19470e51b302/width=160/143630633.jpeg"
+          }
+        ]
+      },
       "name": "Krea 2 Raw",
       "engine": "sdcpp",
       "base": {
@@ -3049,6 +3659,7 @@
       "access": "open",
       "original_access": "on_request",
       "can": [
+        "create",
         "training_base"
       ],
       "defaults": {
@@ -3059,14 +3670,163 @@
         "height": 1024
       },
       "memory": {
-        "work_bytes": 1500000000
+        "work_bytes": 2000000000
       },
       "lora_markers": [],
-      "variants": [],
-      "slots": []
+      "variants": [
+        {
+          "quant": "Q4_K_M",
+          "files": {
+            "diffusion_model": "image-krea2-raw-q4_k_m"
+          }
+        },
+        {
+          "quant": "Q5_K_M",
+          "files": {
+            "diffusion_model": "image-krea2-raw-q5_k_m"
+          }
+        },
+        {
+          "quant": "Q6_K",
+          "files": {
+            "diffusion_model": "image-krea2-raw-q6_k"
+          }
+        },
+        {
+          "quant": "Q8_0",
+          "files": {
+            "diffusion_model": "image-krea2-raw-q8_0"
+          }
+        }
+      ],
+      "slots": [
+        {
+          "slot": "diffusion_model",
+          "role": "diffusion",
+          "required": true
+        },
+        {
+          "slot": "llm",
+          "role": "text_encoder",
+          "required": true,
+          "encoder": {
+            "kind": "qwen3vl",
+            "width": 2560
+          },
+          "files": [
+            "image-encoder-qwen3-vl-4b",
+            "image-encoder-qwen3-vl-4b-q5_k_s",
+            "image-encoder-qwen3-vl-4b-q5_k_m",
+            "image-encoder-qwen3-vl-4b-q6_k",
+            "image-encoder-qwen3-vl-4b-q8_0"
+          ]
+        },
+        {
+          "slot": "vae",
+          "role": "vae",
+          "required": false,
+          "one_of": "decoder",
+          "default": true,
+          "files": [
+            "image-vae-wan21"
+          ]
+        }
+      ],
+      "recipe": {
+        "schema": 1,
+        "spec": {
+          "schema_version": 1,
+          "id": "krea2-raw",
+          "name": "Krea 2 Raw",
+          "description": "For reference-image editing with a community LoRA, use the corresponding Krea 2 Edit recipe.",
+          "model_url": "https://huggingface.co/krea/Krea-2-Raw",
+          "slots": [
+            {
+              "id": "diffusion_model",
+              "required": true
+            },
+            {
+              "id": "llm",
+              "required": true,
+              "label": "Qwen 3 VL 4B Text Encoder"
+            },
+            {
+              "id": "vae",
+              "required": false
+            },
+            {
+              "id": "tae",
+              "required": false
+            }
+          ],
+          "required_any": [
+            [
+              "vae",
+              "tae"
+            ]
+          ],
+          "defaults": {
+            "cfg_scale": 3.5,
+            "steps": 20,
+            "width": 1024,
+            "height": 1024,
+            "sampling_method": "euler"
+          },
+          "features": [
+            "flow_shift"
+          ]
+        },
+        "verified": {
+          "refine": true,
+          "mask": false,
+          "lora": true,
+          "size_multiple": 16,
+          "references": 0,
+          "edit_by_words": false,
+          "hires": true,
+          "cache": true
+        }
+      }
     },
     {
       "id": "qwen-image-21-uncensored",
+      "edition": {
+        "published": "2026-11-03",
+        "billions": 7.1,
+        "repo": "chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "qwen-image-2.1-step90000-BF16/diffusion_pytorch_model.safetensors"
+            ],
+            "bytes": 14230284680
+          },
+          {
+            "label": "INT8-ConvRot",
+            "files": [
+              "qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors"
+            ],
+            "bytes": 7256791144
+          },
+          {
+            "label": "FP8",
+            "files": [
+              "qwen-image-2.1-step90000-FP8-comfy.safetensors"
+            ],
+            "bytes": 7116789419
+          },
+          {
+            "label": "NVFP4",
+            "files": [
+              "qwen-image-2.1-step90000-NVFP4-comfy.safetensors"
+            ],
+            "bytes": 4197574792
+          }
+        ],
+        "featured": [],
+        "community": true
+      },
       "name": "Qwen-Image 2.1 Uncensored Omni",
       "engine": "sdcpp",
       "base": {
@@ -3268,6 +4028,96 @@
     },
     {
       "id": "moss-image-sft",
+      "edition": {
+        "published": "2026-10-11",
+        "billions": 5.1,
+        "repo": "OpenMOSS-Team/MOSS-Image-SFT",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00003.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00003.safetensors",
+              "transformer/diffusion_pytorch_model-00003-of-00003.safetensors"
+            ],
+            "bytes": 10164664216
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/moss_image_sft_bf16.safetensors"
+            ],
+            "bytes": 10164655808,
+            "repo": "Comfy-Org/MOSS-Image"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/moss_image_sft_int8_convrot.safetensors"
+            ],
+            "bytes": 5413698958,
+            "repo": "Comfy-Org/MOSS-Image"
+          }
+        ],
+        "featured": [
+          {
+            "name": "Dirty-Moss",
+            "id": "3015644",
+            "version": "3511181",
+            "downloads": 52458,
+            "likes": 1869,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/474c3bba-cc01-4090-ad10-590b3b91da6f/width=160/151772095.jpeg"
+          },
+          {
+            "name": "Realism · Stable Yogi",
+            "id": "3014108",
+            "version": "3505844",
+            "downloads": 37057,
+            "likes": 998,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/8576d9f2-6dae-47d3-be2d-f9ec682d682c/width=160/151535953.jpeg"
+          },
+          {
+            "name": "Moody Moss Mix",
+            "id": "3007871",
+            "version": "3512901",
+            "downloads": 35237,
+            "likes": 1496,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9e2296e0-f51c-427f-afb3-95b8a533d07c/width=160/151961443.jpeg"
+          },
+          {
+            "name": "Juggernaut Moss",
+            "id": "3042282",
+            "version": "3473809",
+            "downloads": 11106,
+            "likes": 485,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/7ccf4e0a-d996-458c-8247-03c572880161/width=160/149337922.jpeg"
+          },
+          {
+            "name": "One Obsession",
+            "id": "3039453",
+            "version": "3515058",
+            "downloads": 10136,
+            "likes": 687,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9c85d6cb-8e91-4080-83d7-6dc82810b0a6/width=160/152051049.jpeg"
+          },
+          {
+            "name": "Ray Moss Artshoot",
+            "id": "3018302",
+            "version": "3495038",
+            "downloads": 7551,
+            "likes": 444,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/1ead055d-8784-4032-951a-30fd3a3d930a/width=160/150616028.jpeg"
+          },
+          {
+            "name": "Moody Vivid Mix",
+            "id": "3014653",
+            "version": "3519024",
+            "downloads": 7076,
+            "likes": 424,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/246812ea-de12-46ef-863e-f9a8bde5f4d1/width=160/152408869.jpeg"
+          }
+        ]
+      },
       "name": "MOSS Image SFT",
       "engine": "sdcpp",
       "base": {
@@ -3469,6 +4319,88 @@
     },
     {
       "id": "z-image-turbo",
+      "edition": {
+        "published": "2025-11-25",
+        "billions": 6.2,
+        "repo": "Tongyi-MAI/Z-Image-Turbo",
+        "weights": [
+          {
+            "label": "FP32",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00003.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00003.safetensors",
+              "transformer/diffusion_pytorch_model-00003-of-00003.safetensors"
+            ],
+            "bytes": 24619690888
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "split_files/diffusion_models/z_image_turbo_bf16.safetensors"
+            ],
+            "bytes": 12309866400,
+            "repo": "Comfy-Org/Z-Image-Turbo"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors"
+            ],
+            "bytes": 6201001296,
+            "repo": "Comfy-Org/Z-Image-Turbo"
+          },
+          {
+            "label": "NVFP4",
+            "files": [
+              "split_files/diffusion_models/z_image_turbo_nvfp4.safetensors"
+            ],
+            "bytes": 4509509600,
+            "repo": "Comfy-Org/Z-Image-Turbo"
+          }
+        ],
+        "featured": [
+          {
+            "name": "Z-Image Turbo · Stable Yogi",
+            "id": "2221503",
+            "version": "3096324",
+            "downloads": 66569,
+            "likes": 2183,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ce9e22e4-c17c-4983-8cf2-22c386a800fb/width=160/135673404.jpeg"
+          },
+          {
+            "name": "CyberRealistic Z-Image Turbo",
+            "id": "2218365",
+            "version": "3411348",
+            "downloads": 49106,
+            "likes": 1954,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/fd713473-4fff-4a6f-b6c2-5607711ae147/width=160/145965577.jpeg"
+          },
+          {
+            "name": "Moody Pro Mix",
+            "id": "620406",
+            "version": "3161628",
+            "downloads": 209624,
+            "likes": 7016,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/34d7d87c-23c2-4e3e-8a9f-54b96752a7fb/width=160/137713410.jpeg"
+          },
+          {
+            "name": "Moody Real Mix",
+            "id": "621441",
+            "version": "3092393",
+            "downloads": 63077,
+            "likes": 2321,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ef1c2ea8-810a-4def-9412-27fb654b72ec/width=160/ef1c2ea8-810a-4def-9412-27fb654b72ec.jpeg"
+          },
+          {
+            "name": "GonzaLomo ZPop",
+            "id": "2192562",
+            "version": "2845943",
+            "downloads": 29571,
+            "likes": 1396,
+            "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/9e34955d-453b-4cb5-8a54-d674141cf242/width=160/9e34955d-453b-4cb5-8a54-d674141cf242.jpeg"
+          }
+        ]
+      },
       "name": "Z-Image Turbo",
       "engine": "sdcpp",
       "base": {
@@ -3628,6 +4560,14 @@
     },
     {
       "id": "z-image-turbo-nsfw",
+      "edition": {
+        "published": "2026-08-16",
+        "billions": 6.2,
+        "repo": "lesliemore/z-image-turbo-nsfw-v2-GGUF",
+        "weights": [],
+        "featured": [],
+        "community": true
+      },
       "name": "Z-Image Turbo NSFW v2",
       "engine": "sdcpp",
       "base": {
@@ -3754,6 +4694,51 @@
     },
     {
       "id": "p-h3-image",
+      "edition": {
+        "published": "2026-10-27",
+        "billions": 33.1,
+        "repo": "PrunaAI/P-Image-OSS",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00003-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00004-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00005-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00006-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00007-of-00007.safetensors"
+            ],
+            "bytes": 66280504088
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/p-h3-image_bf16.safetensors"
+            ],
+            "bytes": 40468411160,
+            "repo": "yachiyo8080/P-H3-Image-Comfy"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/p-h3-image_int8_convrot.safetensors"
+            ],
+            "bytes": 21213068840,
+            "repo": "yachiyo8080/P-H3-Image-Comfy"
+          },
+          {
+            "label": "W4A8",
+            "files": [
+              "diffusion_models/p-h3-image_w4a8.safetensors"
+            ],
+            "bytes": 13362068864,
+            "repo": "yachiyo8080/P-H3-Image-Comfy"
+          }
+        ],
+        "featured": []
+      },
       "name": "P-H3-Image",
       "engine": "sdcpp",
       "base": {
@@ -3941,6 +4926,41 @@
     },
     {
       "id": "ming-image",
+      "edition": {
+        "published": "2026-11-25",
+        "billions": 6,
+        "repo": "inclusionAI/Ming-Image-0.2-Design",
+        "weights": [
+          {
+            "label": "Original",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00005.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00005.safetensors",
+              "transformer/diffusion_pytorch_model-00003-of-00005.safetensors",
+              "transformer/diffusion_pytorch_model-00004-of-00005.safetensors",
+              "transformer/diffusion_pytorch_model-00005-of-00005.safetensors"
+            ],
+            "bytes": 12309858144
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/ming_image_0.2_design_bf16.safetensors"
+            ],
+            "bytes": 12309858664,
+            "repo": "Comfy-Org/Ming-Image"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/ming_image_0.2_design_int8_convrot.safetensors"
+            ],
+            "bytes": 6175239953,
+            "repo": "Comfy-Org/Ming-Image"
+          }
+        ],
+        "featured": []
+      },
       "name": "Ming-Image 0.2 Design",
       "engine": "sdcpp",
       "base": {
@@ -4113,6 +5133,39 @@
     },
     {
       "id": "fibo2-edit-turbo",
+      "edition": {
+        "published": "2026-10-19",
+        "billions": 8.1,
+        "repo": "briaai/Fibo-2.0-edit-turbo",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00002.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00002.safetensors"
+            ],
+            "bytes": 16254769418,
+            "gated": true
+          },
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/fibo2_edit_turbo_bf16.safetensors"
+            ],
+            "bytes": 16452934194,
+            "repo": "Comfy-Org/Fibo-2.0"
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/fibo2_edit_turbo_int8_convrot.safetensors"
+            ],
+            "bytes": 8408562474,
+            "repo": "Comfy-Org/Fibo-2.0"
+          }
+        ],
+        "featured": []
+      },
       "name": "Fibo 2.0 Edit Turbo",
       "engine": "sdcpp",
       "base": {
@@ -4278,6 +5331,28 @@
     },
     {
       "id": "iris-3b",
+      "edition": {
+        "published": "2026-10-05",
+        "billions": 3,
+        "repo": "speridlabs/iris-3b",
+        "weights": [
+          {
+            "label": "FP32",
+            "files": [
+              "model.safetensors"
+            ],
+            "bytes": 11950112680
+          },
+          {
+            "label": "Turbo · BF16",
+            "files": [
+              "turbo/model.safetensors"
+            ],
+            "bytes": 5975089200
+          }
+        ],
+        "featured": []
+      },
       "name": "Iris 3B",
       "engine": "sdcpp",
       "base": {
@@ -4401,6 +5476,14 @@
     },
     {
       "id": "sakura-iris-3b-uncensored",
+      "edition": {
+        "published": "2026-10-11",
+        "billions": 3,
+        "repo": "webmp3/Sakura-Iris-3B-Uncensored-GGUF",
+        "weights": [],
+        "featured": [],
+        "community": true
+      },
       "name": "Sakura Iris 3B Uncensored",
       "engine": "sdcpp",
       "base": {
@@ -4530,6 +5613,35 @@
     },
     {
       "id": "nucleus-image",
+      "edition": {
+        "published": "2026-03-17",
+        "billions": 17,
+        "repo": "NucleusAI/Nucleus-Image",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "transformer/diffusion_pytorch_model-00001-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00002-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00003-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00004-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00005-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00006-of-00007.safetensors",
+              "transformer/diffusion_pytorch_model-00007-of-00007.safetensors"
+            ],
+            "bytes": 33845431384
+          },
+          {
+            "label": "single",
+            "files": [
+              "Nucleus-Image-singlefile.safetensors"
+            ],
+            "bytes": 33845432336,
+            "repo": "stduhpf/Nucleus-Image-sdcpp"
+          }
+        ],
+        "featured": []
+      },
       "name": "Nucleus-Image (Sparse MoE)",
       "engine": "sdcpp",
       "base": {
@@ -4659,6 +5771,30 @@
     },
     {
       "id": "ideogram4-6",
+      "edition": {
+        "published": "2026-12-07",
+        "billions": 9.3,
+        "repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "weights": [
+          {
+            "label": "BF16",
+            "files": [
+              "diffusion_models/ideogram_4.6_bf16.safetensors"
+            ],
+            "bytes": 18563372656,
+            "gated": true
+          },
+          {
+            "label": "INT8 ConvRot",
+            "files": [
+              "diffusion_models/ideogram_4.6_int8_convrot.safetensors"
+            ],
+            "bytes": 9588217306,
+            "gated": true
+          }
+        ],
+        "featured": []
+      },
       "name": "Ideogram 4.6 dev",
       "engine": "sdcpp",
       "base": {

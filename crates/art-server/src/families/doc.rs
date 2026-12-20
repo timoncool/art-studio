@@ -189,7 +189,43 @@ pub(crate) struct CataloguePreset {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Edition {
+    #[serde(default)]
+    pub(crate) community: bool,
+    pub(crate) published: String,
+    pub(crate) billions: f64,
+    pub(crate) repo: String,
+    pub(crate) weights: Vec<EditionWeights>,
+    pub(crate) featured: Vec<Featured>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct EditionWeights {
+    pub(crate) label: String,
+    pub(crate) files: Vec<String>,
+    pub(crate) bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) repo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) gated: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Featured {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) thumbnail: Option<String>,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) downloads: u64,
+    pub(crate) likes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Family {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) edition: Option<Edition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) presets: Vec<CataloguePreset>,
     /// The id of the engine's recipe.
@@ -485,6 +521,29 @@ fn check_program(program: &Program) -> Result<(), Refused> {
 fn check_family(family: &Family, files: &HashSet<&str>) -> Result<(), Refused> {
     if !is_id(&family.id) || family.engine.is_empty() {
         return Err(Refused::new("bad_id", family.id.clone()));
+    }
+    if let Some(info) = &family.edition {
+        let repo = |name: &str| {
+            let mut parts = name.split('/');
+            let valid = |s: &str| !s.is_empty() && !s.starts_with('.') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+            parts.next().is_some_and(valid) && parts.next().is_some_and(valid) && parts.next().is_none()
+        };
+        let number = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+        let mut ids = HashSet::new();
+        if info.published.len() != 10 || chrono::NaiveDate::parse_from_str(&info.published, "%Y-%m-%d").is_err()
+            || !repo(&info.repo) || info.billions <= 0.0 || !info.billions.is_finite()
+            || info.weights.iter().any(|w| w.label.trim().is_empty() || w.bytes == 0 || w.repo.as_deref().is_some_and(|s| !repo(s))
+                || w.files.is_empty() || w.files.iter().any(|s| !s.ends_with(".safetensors") || s.contains('\\')
+                    || s.split('/').any(|part| matches!(part, "" | "." | ".."))))
+            || info.featured.iter().any(|item| item.name.trim().is_empty() || !ids.insert(&item.id)
+                || !match item.version.as_deref() {
+                    Some(v) => number(v) && number(&item.id),
+                    None => repo(&item.id),
+                }
+                || item.thumbnail.as_ref().is_some_and(|url| !url.starts_with("https://image.civitai.com/")))
+        {
+            return Err(Refused::new("bad_document", format!("{}: invalid edition", family.id)));
+        }
     }
     let mut presets = HashSet::new();
     for preset in &family.presets {

@@ -417,7 +417,7 @@ fn the_quantization_for_a_card_is_the_largest_that_fits_and_never_replaces_one_o
     assert_eq!(picked(&doc, "flux3-klein", 24, &small), ("Q4_K_M".into(), "Q4_K_M".into(), "installed", Fit::Fits));
     assert_eq!(sets::pick(&doc, family, 24 * GIB, &small, Some("Q8_0")).unwrap().chosen.variant.quant, "Q8_0", "a person names another one");
     assert!(sets::pick(&doc, family, 24 * GIB, &small, Some("Q2_K")).is_none());
-    assert!(sets::pick(&doc, doc.family("krea2-raw").unwrap(), 24 * GIB, &empty, None).is_none());
+    assert_eq!(picked(&doc, "krea2-raw", 24, &empty).0, "Q8_0");
 }
 
 #[test]
@@ -687,7 +687,7 @@ fn the_least_card_of_a_model_is_the_card_its_smallest_files_fit() {
     assert!(minimax.memory_min_bytes.is_some_and(|least| least <= 24564 * MIB) && minimax.pick.as_ref().is_some_and(|pick| pick.fit != Fit::TooLarge));
     // a family of no set keeps the estimate: its files and the reserve
     assert!(least("flux3-klein-base").is_some_and(|least| least > 6 * GIB));
-    assert_eq!(least("krea2-raw"), None);
+    assert!(least("krea2-raw").is_some_and(|n| n > 7 * GIB));
 }
 
 
@@ -803,7 +803,10 @@ fn compatibility_has_three_honest_states() {
     };
     assert_eq!(family("flux3-klein"), (State::Works, "works"));
     assert_eq!(of_family(unenabled_doc.family("ideogram4").unwrap(), &runs).reason, "family_not_enabled");
-    assert_eq!(family("krea2-raw"), (State::InstallsWontRun, "no_set"));
+    let mut empty = doc.family("krea2-raw").unwrap().clone();
+    assert_eq!(of_family(&empty, &Engines(&["krea2-raw"], &[])).state, State::Works);
+    empty.variants.clear();
+    assert_eq!(of_family(&empty, &runs).reason, "no_set");
     // a family the catalogue brings with its recipe: one this program cannot read says the program needs an update,
     // one the engine does not run yet says the engine does
     let mut brought = doc.family("ideogram4").unwrap().clone();
@@ -924,6 +927,28 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
 #[test]
 fn signed_engine_only_then_model_only_survives_reopening_the_same_profile() {
     refresh_signed_components(true);
+}
+
+#[test]
+fn signed_featured_changes_reach_the_window_and_invalid_dates_do_not_replace_the_cache() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path());
+    let first = store.current().doc;
+    let update = newer(first, |doc| {
+        let krea = doc.families.iter_mut().find(|f| f.id == "krea2-turbo").unwrap();
+        krea.edition.as_mut().unwrap().featured[0].name = "Fresh pick".into();
+    });
+    assert_eq!(store.take(&update, crate::families::test_signature(update.as_bytes()).as_bytes()), Ok(Taken::Newer));
+    let invalid = newer(store.current().doc, |doc| {
+        doc.families[0].edition.as_mut().unwrap().published = "2026-02-31".into();
+    });
+    assert!(store.take(&invalid, crate::families::test_signature(invalid.as_bytes()).as_bytes()).is_err());
+    for doc in [store.current().doc, Store::open(root.path()).current().doc] {
+        assert_eq!(doc.revision, first.revision + 1);
+        let family = doc.family("krea2-turbo").unwrap();
+        let view = super::view::family(doc, family, 24 * GIB, &Lengths::default(), &Engines(&[], &[]), None);
+        assert_eq!(view.edition.unwrap().featured[0].name, "Fresh pick");
+    }
 }
 
 fn refresh_signed_components(separate: bool) {
