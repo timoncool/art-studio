@@ -3,17 +3,12 @@
 What a user can see, newest first. The format is the studios' own (`../CONTRACT.md`, "Release notes"): a section
 per version with `### Added`, `### Changed`, `### Fixed`, each item starting with a bold phrase.
 
-## Unreleased
+## 2026-12-20 — 1.0.0
 
 ### Changed
 
 - **Community models.** The signed catalogue now delivers featured fine-tunes and previews without an app update. Use the installed base automatically or choose a different one in My models when the author specifies it. The engine checks compatibility at load time instead of requiring identical tensor names and shapes.
 - **Readable descriptions.** Model pages, installed files, LoRA details and assistant replies now display Markdown headings, emphasis, lists, links and tables.
-
-## 2026-12-20 — 1.0.0
-
-### Changed
-
 - **OpenRouter generation and editing.** Choose local or cloud separately for each stage. The model picker uses the provider’s input schema to show supported controls. For masked edits the studio composites the patch onto your source, keeping pixels outside the mask and blend area intact.
 - **Library and export.** Expand a prompt stack in place, compare two pictures from thumbnails and copy a prompt from the preview. Export by date, folder or search in the original format, PNG, WebP or JPEG. Follow progress in the floating downloads panel.
 - **Finding components.** Search within grouped downloads, change the Hugging Face mirror under Network and manage engine updates under Engines.

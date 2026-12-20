@@ -4121,7 +4121,7 @@
       "noLoras": "Sans les LoRA de l’exemple"
     },
     "checkpointFamily": "Modèle de base",
-    "checkpointAuto": "Auto",
+    "checkpointAuto": "Automatique",
     "checkpointWarning": "Ne changez la base que si vous savez pour quel modèle le fichier a été conçu. Une base incorrecte peut empêcher le chargement, bloquer l’application ou dégrader le résultat.",
     "checkpointCheck": "Sélectionnez une base installée. Le moteur vérifie la compatibilité au chargement du fichier.",
     "checkpointOffline": "Fichier enregistré, mais indisponible pour la génération. Utilisez le mode local, le modèle de base installé et un fichier GGUF ou SafeTensors compatible et vérifié.",
