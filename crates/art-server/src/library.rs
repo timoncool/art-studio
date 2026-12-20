@@ -1,6 +1,7 @@
 //! The library: every picture the program made is a work - an image file with its recipe inside, a sidecar
 //! beside it and a row of the index. Nothing here is overwritten: a new result is a new work.
 
+mod display;
 mod exact_duplicate_fingerprint;
 mod exact_duplicates;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-r26-work-format-extensions"))]

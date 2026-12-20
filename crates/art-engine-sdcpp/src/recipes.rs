@@ -217,9 +217,15 @@ pub(crate) struct Known {
 fn family_of(recipe: &Recipe, checked: &Verified) -> Family {
     let multiple = checked.size_multiple.or(recipe.size_multiple).unwrap_or(8);
     let steps = recipe.defaults.steps.unwrap_or(20);
+    // Catalogue 6 predates validation of 4.6 with SDCPP's native init_image
+    // pipeline. Its FLUX.2 VAE can encode as well as decode. Do not equate
+    // this with the instruction-only ref_images path or enable masks.
+    let ideogram46 = recipe.id == "ideogram4-6"
+        && recipe.slots.iter().any(|slot| slot.id == "vae" && slot.required)
+        && recipe.features.iter().any(|feature| feature == "ref_images");
     let mut caps = Capabilities {
         create: true,
-        refine: checked.refine && !recipe.disabled("img2img"),
+        refine: (checked.refine || ideogram46) && !recipe.disabled("img2img"),
         max_refine_strength: Some(crate::MAX_REFINE_STRENGTH),
         mask: if checked.mask && !recipe.disabled("mask_image") { MaskSupport::Native } else { MaskSupport::None },
         // sdcpp-c-1 maps only one prompt and one inpaint mask.
@@ -307,10 +313,15 @@ mod tests {
         assert_eq!(recipe.id, "ideogram4-6");
         let mut spec = recipe.clone();
         assert_eq!(family_of(&spec, &Verified::default()).caps.references, 1);
+        assert!(family_of(&spec, &Verified::default()).caps.refine);
+        spec.disabled_features.push("img2img".into());
+        assert!(!family_of(&spec, &Verified::default()).caps.refine);
+        spec.disabled_features.clear();
         spec.disabled_features.push("ref_images".into());
         assert_eq!(family_of(&spec, &Verified::default()).caps.references, 0);
         spec.disabled_features.clear();
         spec.id = "ideogram4".into();
+        assert!(!family_of(&spec, &Verified::default()).caps.refine);
         assert_eq!(family_of(&spec, &Verified::default()).caps.references, 0);
         spec.id = recipe.id.clone();
         spec.features.clear();

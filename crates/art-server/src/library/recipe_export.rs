@@ -138,7 +138,7 @@ fn scalar_fields(source: &Map<String, Value>, keys: &[&str]) -> Map<String, Valu
 
 fn project_settings(source: &Map<String, Value>) -> Map<String, Value> {
     let mut settings = scalar_fields(source, &[
-        "engine_commit", "steps", "scheduled_steps", "sampler", "scheduler", "cfg_scale",
+        "engine_commit", "steps", "requested_steps", "scheduled_steps", "sampler", "scheduler", "cfg_scale",
         "distilled_guidance", "flow_shift", "strength", "engine_strength", "references", "detail",
         "factor", "provider", "model",
     ]);

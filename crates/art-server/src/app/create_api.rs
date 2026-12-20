@@ -842,7 +842,7 @@ pub(super) async fn work_display(State(state): State<AppState>, AxPath(id): AxPa
     match joined(tokio::task::spawn_blocking(move||{
         let path=library.image(&id)?;
         if matches!(path.extension().and_then(|v|v.to_str()),Some("jph"|"jxl")){
-            crate::library::Library::png_for_archive(&path,&id).map(View::Png)
+            crate::library::Library::png_for_display(&path,&id).map(View::Png)
         }else{Ok(View::File(path))}
     }).await){
         Ok(Ok(View::File(path)))=>serve_file_range(&path,request,None).await,

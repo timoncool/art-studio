@@ -323,8 +323,15 @@ impl Schedule {
         Schedule { scheduled, strength: (steps as f32 - 0.5) / scheduled as f32, asked }
     }
 
-    /// The steps the engine runs for this schedule: its rule, written out (`pipeline/image.cpp`, img2img).
-    #[cfg(test)]
+    /// A distilled checkpoint has a finite set of trained noise levels. Run the
+    /// requested share of that trajectory, not the tail of a longer generic
+    /// schedule. The first level (pure noise) cannot be a refinement.
+    fn fixed(steps: u32, asked: f32) -> Self {
+        let retained = ((steps as f32 * asked).round() as u32).clamp(1, steps - 1);
+        Self { scheduled: steps, strength: (retained as f32 - 0.5) / steps as f32, asked }
+    }
+
+    /// SDCPP image_helpers.dgl::slice_sigmas_by_strength.
     fn engine_runs(&self) -> u32 {
         if self.strength >= 1.0 {
             return self.scheduled;
@@ -1109,11 +1116,24 @@ impl Engine for SdcppEngine {
         batch::configure(request, seeds, sampler, |key, value| options.int(key, value), |key, value| options.string(key, value))?;
         // A picture changed by words is a reference of the engine, not the start of the denoising.
         let redrawn = request.source.as_ref().filter(|_| request.operation != Operation::Edit);
-        let from_source = redrawn.map(|source| Schedule::from_source(request.steps, source.strength));
+        // Keep explicit custom schedules and non-native step counts under user control.
+        let native_grid = defaults.custom_sigmas.len() == request.steps as usize + 1 && request.steps > 1;
+        let fixed_refine = native_grid && request.operation == Operation::Refine
+            && request.scheduler.is_none()
+            && sampler == defaults.sampling_method.as_deref();
+        let from_source = redrawn.map(|source| if fixed_refine {
+            Schedule::fixed(request.steps, source.strength)
+        } else {
+            Schedule::from_source(request.steps, source.strength)
+        });
+        let effective_steps = from_source.as_ref().map_or(request.steps, Schedule::engine_runs);
         let scheduled = from_source.as_ref().map_or(request.steps, |schedule| schedule.scheduled);
         options.int("sample.steps", scheduled as i64)?;
-        settings.insert("steps".into(), json!(request.steps));
-        if scheduled != request.steps {
+        settings.insert("steps".into(), json!(effective_steps));
+        if effective_steps != request.steps {
+            settings.insert("requested_steps".into(), json!(request.steps));
+        }
+        if scheduled != effective_steps {
             settings.insert("scheduled_steps".into(), json!(scheduled));
         }
         if let Some(sampler) = request.sampler.as_ref().or(defaults.sampling_method.as_ref()) {
@@ -1141,9 +1161,8 @@ impl Engine for SdcppEngine {
             options.float("sample.flow_shift", shift as f64)?;
             settings.insert("flow_shift".into(), json!(shift));
         }
-        // A family's fixed list of noise levels is for a picture from words at its own number of steps: it
-        // cannot be cut by a source's strength or stretched to another count.
-        if request.operation == Operation::Create && defaults.custom_sigmas.len() as u32 == request.steps + 1 {
+        // Pass the full table once. SDCPP itself slices it for init_image.
+        if (native_grid && request.operation == Operation::Create) || fixed_refine {
             options.floats("sample.sigmas", &defaults.custom_sigmas)?;
             settings.insert("sigmas".into(), json!(defaults.custom_sigmas));
         }
@@ -1214,7 +1233,7 @@ impl Engine for SdcppEngine {
 
         let started = Instant::now();
         let preview_settings = self.preview_settings.as_ref().map(|read| read()).unwrap_or_default();
-        let (preview_mode, interval, noisy_preview) = preview_settings.for_run(request.preview_every, active.preview_mode, active.has_vae, request.steps);
+        let (preview_mode, interval, noisy_preview) = preview_settings.for_run(request.preview_every, active.preview_mode, active.has_vae, effective_steps);
         let preview_enabled = preview_mode != "none";
         // Persist the effective decoder, not the preference: TAE can fall back to projection.
         settings.insert("preview".into(), json!({
@@ -1227,7 +1246,7 @@ impl Engine for SdcppEngine {
             preview_missing: 0,
             library: &library,
             sink,
-            steps: request.steps,
+            steps: effective_steps,
             fraction: 0.0,
             stage: Stage::Loading,
             decoding_tiles: false,
@@ -1239,7 +1258,7 @@ impl Engine for SdcppEngine {
         let load_ms = active.load_ms.take();
         // Weights are read from the disk when a run first needs them: the first run after a load is loading.
         let first = if load_ms.is_some() { Stage::Loading } else { Stage::Encoding };
-        telling.tell(first, 0, request.steps, 0.0);
+        telling.tell(first, 0, effective_steps, 0.0);
 
         let data = &mut telling as *mut Telling as *mut c_void;
         unsafe { (library.api.sd_cancel_generation)(context, library::CANCEL_RESET) };
@@ -1375,7 +1394,7 @@ impl Engine for SdcppEngine {
         };
         for output in &mut outputs { output.timings = timings; }
         if cancel.abandoned() { return Err(EngineError::Cancelled); }
-        telling.tell(Stage::Decoding, request.steps, request.steps, 1.0);
+        telling.tell(Stage::Decoding, effective_steps, effective_steps, 1.0);
         Ok(outputs)
     }
 }
@@ -1800,6 +1819,67 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         let mut other = Pixels::new(1, 1, 3, vec![7, 8, 9]).unwrap();
         keep_unmasked(&mut other, &source, &mask);
         assert_eq!(other.data, [7, 8, 9]);
+    }
+
+    #[test]
+    fn fixed_refinements_keep_trained_levels_and_never_start_from_pure_noise() {
+        // known() contains the two bundled fallback models, not the Studio catalogue.
+        let catalog: Value = serde_json::from_str(include_str!("../../../distribution/components-src/models.json")).unwrap();
+        let mut fixed = Vec::new();
+        let mut models = recipes::known();
+        for family in catalog["families"].as_array().unwrap() {
+            let raw = &family["recipe"];
+            if raw.is_null() {
+                // Klein and Krea Turbo are embedded, Krea Raw is training-only.
+                let id = family["id"].as_str().unwrap();
+                assert!(id == "krea2-raw" || models.iter().any(|known| known.family.id == id), "{id}");
+                continue;
+            }
+            let known = recipes::known_of(&CatalogueRecipe {
+                spec: raw["spec"].clone(),
+                verified: serde_json::from_value(raw["verified"].clone()).unwrap(),
+            }).unwrap();
+            assert_eq!(known.family.id, family["id"].as_str().unwrap());
+            models.push(known);
+        }
+        let mut supported = 0;
+        for known in models {
+            assert!(known.family.caps.refine, "{}", known.family.id);
+            let family = &known.family;
+            let mut request = Request::new(family.id.clone(), Operation::Refine, "a field", 1024, 1024, family.defaults.steps, 42);
+            request.source = Some(art_engine_api::Source { image: Pixels::filled(1024, 1024, 3, 128), strength: 0.55 });
+            validate(family, &request).unwrap_or_else(|error| panic!("{}: {error:?}", family.id));
+            supported += 1;
+            let defaults = &known.recipe.defaults;
+            let native = defaults.steps.unwrap();
+            let sigmas = &defaults.custom_sigmas;
+            if sigmas.is_empty() {
+                for strength in [0.05, 0.25, 0.6, 0.95] {
+                    let plan = Schedule::from_source(native, strength);
+                    assert_eq!(plan.engine_runs(), native, "{}", known.family.id);
+                    assert!(plan.engine_runs() < plan.scheduled, "{}", known.family.id);
+                }
+                continue;
+            }
+            fixed.push(known.family.id.clone());
+            assert_eq!(native as usize + 1, sigmas.len());
+            assert_eq!(sigmas.last(), Some(&0.0));
+            let mut last = 0;
+            for strength in 5..=95 {
+                let plan = Schedule::fixed(native, strength as f32 / 100.0);
+                assert_eq!(plan.scheduled, native);
+                let kept = plan.engine_runs();
+                assert!(kept >= last && (1..native).contains(&kept));
+                assert!(sigmas[(native - kept) as usize] < 1.0);
+                last = kept;
+            }
+        }
+        assert!(supported >= 19, "{supported}");
+        for id in ["qwen-image-21-turbo", "minimax-h3-image", "p-h3-image"] {
+            assert!(fixed.iter().any(|name| name == id), "{fixed:?}");
+        }
+        assert_eq!(Schedule::fixed(8, 0.25).engine_runs(), 2);
+        assert_eq!(Schedule::fixed(8, 0.6).engine_runs(), 5);
     }
 
     #[test]
