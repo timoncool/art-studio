@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "product": "art-studio",
-  "sequence": 14,
-  "published": "2026-12-20",
+  "sequence": 15,
+  "published": "2026-12-21",
   "files": [
     {
       "id": "image-qwen-image-21-turbo-q4_k_s",
@@ -5957,6 +5957,279 @@
   "engines": {
     "sdcpp": {
       "releases": [
+        {
+          "version": "afa86a6",
+          "protocol": "sdcpp-c-3",
+          "builds": [
+            {
+              "id": "sd-engine-cuda13",
+              "platform": "windows-x86_64",
+              "accelerator": "cuda13",
+              "needs": [
+                "cuda13-runtime"
+              ],
+              "label": {
+                "en": "Picture engine, CUDA 13",
+                "ru": "Движок картинок, CUDA 13",
+                "zh": "图片引擎，CUDA 13",
+                "es": "Motor de imágenes, CUDA 13",
+                "fr": "Moteur d'images, CUDA 13",
+                "pt": "Motor de imagens, CUDA 13"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for newer NVIDIA cards and drivers (CUDA 13)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для свежих видеокарт и драйверов NVIDIA (CUDA 13)",
+                "zh": "生成图片：适用于较新 NVIDIA 显卡和驱动的 stable-diffusion.cpp（CUDA 13）",
+                "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas y controladores NVIDIA recientes (CUDA 13)",
+                "fr": "Crée les images : stable-diffusion.cpp pour les cartes et pilotes NVIDIA récents (CUDA 13)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para placas e drivers NVIDIA recentes (CUDA 13)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-win-cuda13-x64.zip",
+              "bytes": 158959225,
+              "sha256": "dbe6dcb8fb4683bc5d79731d4b71e55cbd3fd6832fb6f20c3ab11a7c05158ad6",
+              "dest": "models/engine/sd-cuda13/_engine.zip",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cuda13/stable-diffusion.dll",
+              "marker_bytes": 117307392
+            },
+            {
+              "id": "sd-engine-cuda12",
+              "platform": "windows-x86_64",
+              "accelerator": "cuda12",
+              "needs": [
+                "cuda12-runtime",
+                "cuda12-cudart-win"
+              ],
+              "label": {
+                "en": "Picture engine, CUDA 12",
+                "ru": "Движок картинок, CUDA 12",
+                "zh": "图片引擎，CUDA 12",
+                "es": "Motor de imágenes, CUDA 12",
+                "fr": "Moteur d'images, CUDA 12",
+                "pt": "Motor de imagens, CUDA 12"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for NVIDIA cards including older GPUs and drivers (CUDA 12)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для видеокарт NVIDIA, включая старые карты и драйверы (CUDA 12)",
+                "zh": "生成图片：适用于 NVIDIA 显卡（含旧卡和旧驱动）的 stable-diffusion.cpp（CUDA 12）",
+                "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas NVIDIA, incluidas GPU y controladores antiguos (CUDA 12)",
+                "fr": "Crée les images : stable-diffusion.cpp pour cartes NVIDIA, y compris anciens GPU et pilotes (CUDA 12)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para placas NVIDIA, incluindo GPUs e drivers antigos (CUDA 12)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-win-cuda12-x64.zip",
+              "bytes": 220063600,
+              "sha256": "97e8f0148ccabf0d1dae1dcb29271d0a6ccf3bc437127b0403e1d4472538dd04",
+              "dest": "models/engine/sd-cuda12/_engine.zip",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cuda12/stable-diffusion.dll",
+              "marker_bytes": 158263296
+            },
+            {
+              "id": "sd-engine-vulkan",
+              "platform": "windows-x86_64",
+              "accelerator": "vulkan",
+              "label": {
+                "en": "Picture engine, Vulkan",
+                "ru": "Движок картинок, Vulkan",
+                "zh": "图片引擎，Vulkan",
+                "es": "Motor de imágenes, Vulkan",
+                "fr": "Moteur d'images, Vulkan",
+                "pt": "Motor de imagens, Vulkan"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for any graphics card with a Vulkan driver",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для любой видеокарты с драйвером Vulkan",
+                "zh": "生成图片：适用于任何带 Vulkan 驱动的显卡的 stable-diffusion.cpp",
+                "es": "Crea las imágenes: stable-diffusion.cpp para cualquier tarjeta gráfica con controlador Vulkan",
+                "fr": "Crée les images : stable-diffusion.cpp pour toute carte graphique avec un pilote Vulkan",
+                "pt": "Cria as imagens: stable-diffusion.cpp para qualquer placa de vídeo com driver Vulkan"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-win-vulkan-x64.zip",
+              "bytes": 33009087,
+              "sha256": "60f1634b50efe878251192de247acc49abaebdb471f55884f89596b8af48abaa",
+              "dest": "models/engine/sd-vulkan/_engine.zip",
+              "unpack": "flat",
+              "marker": "models/engine/sd-vulkan/stable-diffusion.dll",
+              "marker_bytes": 40044032
+            },
+            {
+              "id": "sd-engine-cpu",
+              "platform": "windows-x86_64",
+              "accelerator": "cpu",
+              "label": {
+                "en": "Picture engine, CPU",
+                "ru": "Движок картинок, CPU",
+                "zh": "图片引擎，CPU",
+                "es": "Motor de imágenes, CPU",
+                "fr": "Moteur d'images, CPU",
+                "pt": "Motor de imagens, CPU"
+              },
+              "purpose": {
+                "en": "Makes the pictures on the processor when no compatible graphics card is available",
+                "ru": "Создаёт картинки на процессоре, если подходящей видеокарты нет",
+                "zh": "在没有兼容显卡时使用处理器生成图片",
+                "es": "Crea las imágenes en el procesador cuando no hay una tarjeta gráfica compatible",
+                "fr": "Crée les images sur le processeur lorsqu'aucune carte graphique compatible n'est disponible",
+                "pt": "Cria as imagens no processador quando não há placa de vídeo compatível"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-win-cpu-x64.zip",
+              "bytes": 19719939,
+              "sha256": "cd41d504901acc9ddfad83f6a8da1642b9c2347ee481b2be67db378e10731669",
+              "dest": "models/engine/sd-cpu/_engine.zip",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cpu/stable-diffusion.dll",
+              "marker_bytes": 39281152
+            },
+            {
+              "id": "sd-engine-cuda13",
+              "platform": "linux-x86_64",
+              "accelerator": "cuda13",
+              "needs": [
+                "cuda13-cudart-linux",
+                "cuda13-cublas-linux"
+              ],
+              "label": {
+                "en": "Picture engine, CUDA 13",
+                "ru": "Движок картинок, CUDA 13",
+                "zh": "图片引擎，CUDA 13",
+                "es": "Motor de imágenes, CUDA 13",
+                "fr": "Moteur d'images, CUDA 13",
+                "pt": "Motor de imagens, CUDA 13"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for newer NVIDIA cards and drivers (CUDA 13)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для свежих видеокарт и драйверов NVIDIA (CUDA 13)",
+                "zh": "生成图片：适用于较新 NVIDIA 显卡和驱动的 stable-diffusion.cpp（CUDA 13）",
+                "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas y controladores NVIDIA recientes (CUDA 13)",
+                "fr": "Crée les images : stable-diffusion.cpp pour les cartes et pilotes NVIDIA récents (CUDA 13)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para placas e drivers NVIDIA recentes (CUDA 13)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-linux-cuda13-x64.tar.gz",
+              "bytes": 168639583,
+              "sha256": "2b0dc2aa9177d3a2e87bd25e166875c1a81977128c7836a2a1547339a70ef0e6",
+              "dest": "models/engine/sd-cuda13/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cuda13/libstable-diffusion.so",
+              "marker_bytes": 131824624
+            },
+            {
+              "id": "sd-engine-cuda12",
+              "platform": "linux-x86_64",
+              "accelerator": "cuda12",
+              "needs": [
+                "cuda12-cudart-linux",
+                "cuda12-cublas-linux"
+              ],
+              "label": {
+                "en": "Picture engine, CUDA 12",
+                "ru": "Движок картинок, CUDA 12",
+                "zh": "图片引擎，CUDA 12",
+                "es": "Motor de imágenes, CUDA 12",
+                "fr": "Moteur d'images, CUDA 12",
+                "pt": "Motor de imagens, CUDA 12"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for NVIDIA cards including older GPUs and drivers (CUDA 12)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для видеокарт NVIDIA, включая старые карты и драйверы (CUDA 12)",
+                "zh": "生成图片：适用于 NVIDIA 显卡（含旧卡和旧驱动）的 stable-diffusion.cpp（CUDA 12）",
+                "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas NVIDIA, incluidas GPU y controladores antiguos (CUDA 12)",
+                "fr": "Crée les images : stable-diffusion.cpp pour cartes NVIDIA, y compris anciens GPU et pilotes (CUDA 12)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para placas NVIDIA, incluindo GPUs e drivers antigos (CUDA 12)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-linux-cuda12-x64.tar.gz",
+              "bytes": 229208946,
+              "sha256": "ae0dfa41fba2436a1d9bdb94f366dea91a092acd0b6a5f2f94a8a26bd2c94efe",
+              "dest": "models/engine/sd-cuda12/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cuda12/libstable-diffusion.so",
+              "marker_bytes": 171660080
+            },
+            {
+              "id": "sd-engine-vulkan",
+              "platform": "linux-x86_64",
+              "accelerator": "vulkan",
+              "label": {
+                "en": "Picture engine, Vulkan",
+                "ru": "Движок картинок, Vulkan",
+                "zh": "图片引擎，Vulkan",
+                "es": "Motor de imágenes, Vulkan",
+                "fr": "Moteur d'images, Vulkan",
+                "pt": "Motor de imagens, Vulkan"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for any graphics card with a Vulkan driver",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для любой видеокарты с драйвером Vulkan",
+                "zh": "生成图片：适用于任何带 Vulkan 驱动的显卡的 stable-diffusion.cpp",
+                "es": "Crea las imágenes: stable-diffusion.cpp para cualquier tarjeta gráfica con controlador Vulkan",
+                "fr": "Crée les images : stable-diffusion.cpp pour toute carte graphique avec un pilote Vulkan",
+                "pt": "Cria as imagens: stable-diffusion.cpp para qualquer placa de vídeo com driver Vulkan"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-linux-vulkan-x64.tar.gz",
+              "bytes": 40940740,
+              "sha256": "cb5dd3c779759e8c8021218d588727fea5abe16e81a613877b7264c9803e6117",
+              "dest": "models/engine/sd-vulkan/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-vulkan/libstable-diffusion.so",
+              "marker_bytes": 53383648
+            },
+            {
+              "id": "sd-engine-cpu",
+              "platform": "linux-x86_64",
+              "accelerator": "cpu",
+              "label": {
+                "en": "Picture engine, CPU",
+                "ru": "Движок картинок, CPU",
+                "zh": "图片引擎，CPU",
+                "es": "Motor de imágenes, CPU",
+                "fr": "Moteur d'images, CPU",
+                "pt": "Motor de imagens, CPU"
+              },
+              "purpose": {
+                "en": "Makes the pictures on the processor when no compatible graphics card is available",
+                "ru": "Создаёт картинки на процессоре, если подходящей видеокарты нет",
+                "zh": "在没有兼容显卡时使用处理器生成图片",
+                "es": "Crea las imágenes en el procesador cuando no hay una tarjeta gráfica compatible",
+                "fr": "Crée les images sur le processeur lorsqu'aucune carte graphique compatible n'est disponible",
+                "pt": "Cria as imagens no processador quando não há placa de vídeo compatível"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-linux-cpu-x64.tar.gz",
+              "bytes": 27301347,
+              "sha256": "9837466b9368be9e373578c3661eba25b375c2aa5f15d29f56d6333a3723a295",
+              "dest": "models/engine/sd-cpu/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cpu/libstable-diffusion.so",
+              "marker_bytes": 52408720
+            },
+            {
+              "id": "sd-engine-metal",
+              "platform": "macos-aarch64",
+              "accelerator": "metal",
+              "label": {
+                "en": "Picture engine, Metal",
+                "ru": "Движок картинок, Metal",
+                "zh": "图片引擎，Metal",
+                "es": "Motor de imágenes, Metal",
+                "fr": "Moteur d'images, Metal",
+                "pt": "Motor de imagens, Metal"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for Apple Silicon (Metal)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для Apple Silicon (Metal)",
+                "zh": "生成图片：适用于 Apple Silicon（Metal）的 stable-diffusion.cpp",
+                "es": "Crea las imágenes: stable-diffusion.cpp para Apple Silicon (Metal)",
+                "fr": "Crée les images : stable-diffusion.cpp pour Apple Silicon (Metal)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para Apple Silicon (Metal)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-afa86a6/sd-afa86a6-macos-metal-arm64.tar.gz",
+              "bytes": 20227409,
+              "sha256": "f7e6fc3d35d9724f0951b4336b70196ff1abd9f5c49a17d239580318598d1203",
+              "dest": "models/engine/sd-metal/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-metal/libstable-diffusion.dylib",
+              "marker_bytes": 53354984
+            }
+          ]
+        },
         {
           "version": "a5bbabb",
           "protocol": "sdcpp-c-3",

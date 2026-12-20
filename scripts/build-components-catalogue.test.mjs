@@ -22,6 +22,16 @@ function windowsTarget(releases, accelerator) {
     assert.fail(`Missing Windows ${accelerator} fixture template`);
 }
 
+test('SDCPP afa86a6 Windows CUDA 12 installs both imported NVIDIA runtimes', () => {
+    const { releases, runtimes } = JSON.parse(readFileSync(actualEngines)).engines.sdcpp;
+    const release = releases.find(row => row.version === 'afa86a6');
+    assert.ok(release);
+    const { build } = windowsTarget([release], 'cuda12');
+    const markers = build.needs.map(id => runtimes.find(row => row.id === id).marker);
+    assert.ok(markers.includes('models/cuda12-runtime/cublas64_12.dll'));
+    assert.ok(markers.includes('models/cuda12-runtime/cudart64_12.dll'));
+});
+
 function fixtureRelease(builds, protocol = 'sdcpp-c-1') {
     return { version: randomBytes(20).toString('hex'), protocol, builds };
 }

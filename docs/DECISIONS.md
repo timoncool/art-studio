@@ -317,6 +317,9 @@ task is made whole again, a picture that was already made included. A task the s
     already brings beside the executable (`build-release.ps1`), so no manifest component is added; because a
     library loaded by a full path does not look in the program's folder, the adapter puts that folder on the
     search path. A test keeps the release script naming `VCOMP140.DLL`.
+    For `afa86a6`, Windows `ggml-cuda.dll` imports `cudart64_12.dll` even with CMake's CUDA runtime set to Static.
+    Install CUDA 12.9.79 and cuBLAS 12.9.2.10 together from their pinned NVIDIA wheels. Test the module without
+    a CUDA Toolkit on PATH and require a computation on CUDA0, not just a successful CPU fallback.
 48. **A time is known or it is unknown.** `plan().seconds` is the median step time of the latest runs of the same
     family, size, build and number of reference pictures (an edit's source counted; on the card four steps at
     1024 took 3.0 s with one picture, 10 s with four, 12.3 s with five) times the steps, plus the median decode,
