@@ -1,8 +1,9 @@
-import { lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, ChevronDown, HelpCircle, Keyboard, Mic, MoreVertical, ScrollText, Search, Settings, Sparkles, X, type LucideIcon } from "lucide-react";
 import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
 import { useFrame } from "../../lib/frame";
+import { THEME_EVENT } from "../../lib/theme";
 import { COMPACT_BELOW, headerLevel, inMenu, placeOf, type HeaderItem } from "../../lib/headerLevels";
 import { useEscapeLayer } from "../../lib/escape";
 import { onOpenNews, openNews } from "../../lib/studioHub";
@@ -383,7 +384,24 @@ function MoreMenu({ items, onHelp, onSettings, trigger }: {
   );
 }
 
+function watchLogoTheme(notify: () => void) {
+  const system = window.matchMedia?.("(prefers-color-scheme: light)");
+  window.addEventListener(THEME_EVENT, notify);
+  system?.addEventListener?.("change", notify);
+  return () => {
+    window.removeEventListener(THEME_EVENT, notify);
+    system?.removeEventListener?.("change", notify);
+  };
+}
+
+function logoSource() {
+  const theme = document.documentElement.dataset.theme;
+  const light = theme === "light" || (theme === "system" && window.matchMedia?.("(prefers-color-scheme: light)").matches);
+  return light ? "/art-logo-light.png" : "/art-logo-dark.png";
+}
+
 export default function TopBar() {
+  const logo = useSyncExternalStore(watchLogoTheme, logoSource, () => "/art-logo-dark.png");
   const { t } = useTranslation();
   const ready = useStore((s) => s.stage === "ready");
   useKeymap();
@@ -528,10 +546,14 @@ export default function TopBar() {
   return (
     <header ref={bar} data-header-level={level}
       className={`relative flex shrink-0 items-center gap-2 px-3 md:gap-3 md:px-5 border-b border-[var(--color-border)] bg-[var(--color-surface)] ${wrapping ? "min-h-14 flex-wrap py-1" : "h-14"}`}>
-      <span className="flex items-center gap-2 font-bold tracking-tight shrink-0">
-        <img src="/favicon.png" alt={t("app.name")} width={40} height={40} />
-        {!wrapping && <span aria-hidden="true">Studio</span>}
-        {placeOf(level, "version") && <span className="mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>}
+      <span className="flex shrink-0 items-center gap-1">
+        <img className="relative -top-px" src={logo} alt={t("app.name")} width={40} height={40} />
+        {!wrapping && (
+          <span className="inline-flex items-baseline gap-1.5">
+            <span className="font-bold tracking-tight" aria-hidden="true">Studio</span>
+            {placeOf(level, "version") && <span className="tabnum text-xs text-[var(--color-muted)]" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>}
+          </span>
+        )}
       </span>
       {ready && <div className="min-w-0 max-w-full [&_.pj-chip]:min-w-0 [&_.pj-chip>svg]:shrink-0"><ProjectChip quiet /></div>}
       {ready && section === "create" && <div className={narrow ? "[&>div]:static [&_[role=menu]]:inset-x-2 [&_[role=menu]]:w-auto [&_[role=menu]]:max-w-72" : undefined}>

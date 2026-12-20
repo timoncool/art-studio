@@ -30,20 +30,27 @@ export default function Rail() {
   const item = (name: Section) => {
     const Icon = ICONS[name];
     const on = name === section;
-    const tip = actionOf(`section-${name}`) ? withKey(t(`rail.${name}`), `section-${name}`) : t(`rail.${name}`);
+    const label = t(`rail.${name}`);
+    const shortcut = actionOf(`section-${name}`) ? withKey(label, `section-${name}`) : label;
+    const counts = name === "queue" && badge ? [
+      queued.active > 0 && t("queue.status.busy", { running: queued.running, waiting: queued.waiting }),
+      queued.interrupted > 0 && t("queue.status.interrupted", { n: queued.interrupted }),
+    ].filter(Boolean).join(" · ") : "";
+    const tip = [(!words || shortcut !== label) && shortcut, counts].filter(Boolean).join(" · ");
     const button = (
       <button
         key={name}
         type="button"
         aria-current={on ? "page" : undefined}
-        aria-label={words ? undefined : t(`rail.${name}`)}
+        aria-label={words ? undefined : label}
+        aria-description={counts || undefined}
         onClick={() => setSection(name)}
         className={`relative rounded-lg flex flex-col items-center gap-1 text-[10.5px] leading-tight transition-colors ${words ? "w-[76px] pt-2 pb-1.5" : "w-10 h-10 justify-center"} ${on ? "bg-[var(--color-surface-2)] text-[var(--color-text)] shadow-[inset_0_1px_0_var(--color-hairline)]" : "text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface)]"}`}
       >
         {on && <span className="absolute -left-1 top-2.5 bottom-2.5 w-[3px] rounded-sm bg-[var(--color-accent)]" />}
         <Icon size={18} strokeWidth={1.75} />
         {words && <span className="whitespace-nowrap">{t(`rail.${name}`)}</span>}
-        {name === "queue" && badge > 0 && <span className={`rail-count mono${queued.interrupted > 0 ? " attention" : ""}`} role="img" aria-label={t("queue.rail", { n: badge })}>{badge}</span>}
+        {counts && <span className={`rail-count tabnum${queued.active ? "" : " interrupted"}`} aria-hidden="true">{badge > 99 ? "99+" : badge}</span>}
       </button>
     );
     return <Tip key={name} text={tip}>{button}</Tip>;

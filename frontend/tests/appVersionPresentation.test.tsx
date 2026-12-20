@@ -85,6 +85,35 @@ it("keeps the live phase, counter slots and ETA column mounted through batch cha
   }
 });
 
+it("keeps the transparent header mark in place across app and live system theme changes", async () => {
+  const { applyTheme, THEME_EVENT } = await import("../src/lib/theme");
+  const previous = document.documentElement.dataset.theme;
+  const system = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal("matchMedia", () => system);
+  const theme = (value: "dark" | "light" | "system") => act(() => {
+    applyTheme(value);
+    window.dispatchEvent(new Event(THEME_EVENT));
+  });
+  try {
+    applyTheme("dark");
+    const { frame } = await renderVersion("1.0.0");
+    const logo = frame.querySelector("img")!;
+    expect([logo.width, logo.height, logo.alt]).toEqual([40, 40, en.app.name]);
+    expect(logo.getAttribute("src")).toBe("/art-logo-dark.png");
+    theme("system");
+    expect(logo.getAttribute("src")).toBe("/art-logo-light.png");
+    system.matches = false;
+    act(() => { system.dispatchEvent(new Event("change")); });
+    expect(logo.getAttribute("src")).toBe("/art-logo-dark.png");
+    theme("light");
+    expect(logo.getAttribute("src")).toBe("/art-logo-light.png");
+    expect(frame.querySelector("img")).toBe(logo);
+  } finally {
+    if (previous === undefined) delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = previous;
+  }
+});
+
 it("shows the same release version from app metadata in the Frame and About", async () => {
   const { frame, about } = await renderVersion("1.0.0");
   const frameVersion = frame.querySelector(`[title="${en.app.name} v1.0.0"]`)?.textContent;
