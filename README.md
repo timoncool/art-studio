@@ -14,7 +14,7 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
-![Art Studio generates three images from English prompts: Imagine, Any World, Any Style](docs/screenshots/en-generation.gif)
+![Art Studio — full English trailer showing image generation and editing](docs/screenshots/en-generation.gif)
 
 </div>
 
