@@ -30,7 +30,14 @@ const FAMILY = [
   ['art', 'Art Studio', 'https://timoncool.github.io/art-studio/'],
   ['speech', 'Speech Studio', 'https://timoncool.github.io/speech-studio/'],
   ['dub', 'Dub Studio', 'https://timoncool.github.io/dub-studio/'],
+  ['yue2', 'Ultimate Music Studio', 'https://timoncool.github.io/YuE2-Studio/'],
 ];
+function studioPath(id, lang) {
+  const common = ['en', 'ru', 'zh', 'es', 'pt', 'fr'];
+  if (id === 'dub') return '?lang=' + (common.includes(lang) ? lang : 'en');
+  const supported = id === 'yue2' ? ['en', 'ru', 'zh', 'ja', 'ko', 'pt', 'hu'] : common;
+  return lang !== 'en' && supported.includes(lang) ? file(lang) : '';
+}
 
 const escape = (text) =>
   String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -73,9 +80,8 @@ function page(lang) {
     `<link rel="alternate" hreflang="x-default" href="${pageUrl('en')}" />`,
   ].join('\n');
   // Dub selects a language on one page; Art and Speech publish one file per locale.
-  const familyPath = (id) => id === 'dub' ? '?lang=' + lang : lang === 'en' ? '' : file(lang);
   const family = FAMILY.map(
-    ([id, label, url]) => `    <a href="${url}${familyPath(id)}"${id === STUDIO.id ? ' aria-current="page"' : ''}>${label}</a>`,
+    ([id, label, url]) => `    <a href="${url}${studioPath(id, lang)}"${id === STUDIO.id ? ' aria-current="page"' : ''}>${label}</a>`,
   ).join('\n');
   const nav = ORDER.map(
     (code) => `      <a href="${file(code)}" hreflang="${code}"${code === lang ? ' aria-current="page"' : ''}>${escape(STRINGS[code].label)}</a>`,
