@@ -14,7 +14,7 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
-![Art Studio — full English trailer showing image generation and editing](docs/screenshots/en-generation.gif)
+![Art Studio generating the ANY STYLE illustration](docs/screenshots/en-any-style.jpg)
 
 </div>
 
@@ -34,6 +34,8 @@ models shared between the studios instead of downloaded twice.
 > **WIP (Work in Progress) / Beta**
 >
 > The project is still a work in progress. A lot of things aren’t done yet, and a lot of things are still in weird or inconvenient places. Give it time, it’s going to be great. It just takes time to make an app this big and complicated easy to use.
+
+https://github.com/user-attachments/assets/b6b9a52c-a63a-4757-8959-4665a1e3eb60
 
 ## For AI agents
 
