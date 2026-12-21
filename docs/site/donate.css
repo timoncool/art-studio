@@ -122,6 +122,7 @@
 .donate .cost p{margin:4px 0 0;font-size:var(--fs-m);color:var(--body)}
 .donate .chead{display:flex;justify-content:space-between;gap:4px 10px;align-items:baseline;flex-wrap:wrap}
 .donate .cname{font-weight:700;color:var(--ink)}
+.donate .cname s{color:var(--mut);font-weight:500;margin-inline-end:6px}
 .donate .camt{font-weight:800;color:var(--accent-ink);white-space:nowrap}
 .donate .camt span{font-weight:600;font-size:var(--fs-s);color:var(--mut)}
 .donate .dfoot{padding:56px 0 64px}
