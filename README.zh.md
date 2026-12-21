@@ -73,6 +73,12 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 ![画布：图层、蒙版、局部重绘与放大](docs/screenshots/zh-05-canvas.webp)
 
+**[智能图库](https://timoncool.github.io/art-studio/zh.html#library)** — 开启自动标签，按画面内容搜索图片。按颜色筛选，展开同一提示词的多张图片，拖动滑块对比两张图。
+
+**[社区模型与 LoRA](https://timoncool.github.io/art-studio/zh.html#community)** — 在工作室内搜索 Civitai 和 Hugging Face。对比样图，核对基础模型，再添加 LoRA 生成图片。
+
+![社区模型与 LoRA](docs/screenshots/zh-community.jpg)
+
 [查看所有截图](https://timoncool.github.io/art-studio/zh.html#screenshots) · [观看图像生成过程 (GIF)](https://timoncool.github.io/art-studio/screenshots/progress.gif)
 
 ## 速度与显存（RTX 4090，1024×1024）
@@ -200,7 +206,7 @@ ART_STUDIO_ROOT=<folder> ART_STUDIO_PORT=8798 STUDIO_TELEMETRY=0 target/debug/ar
 
 ## 使用示例
 
-- 肖像：打开画布，涂抹瑕疵，再点击启动旁的铅笔使用 img2img。
+- 肖像：用画笔选中眼睛，选择局部重绘并描述新的瞳色。将结果作为单独的图层添加到画布。
 
 - 海报：选择 Ideogram，打开区域并分别放置标题和插画框。
 

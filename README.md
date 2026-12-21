@@ -82,6 +82,12 @@ Canvas — layers, masks, region redraw and upscale:
 
 ![Canvas — layers, masks, region redraw and upscale](docs/screenshots/en-05-canvas.webp)
 
+**[Smart library](https://timoncool.github.io/art-studio/#library)** — Enable automatic tags to find pictures by subject. Filter by colour, open a stack of variations and compare two images with the slider.
+
+**[Community models and LoRAs](https://timoncool.github.io/art-studio/#community)** — Search Civitai and Hugging Face inside the studio. Compare examples, check the base model and add a LoRA to your generation.
+
+![Community models and LoRAs](docs/screenshots/en-community.jpg)
+
 [Explore all the screenshots](https://timoncool.github.io/art-studio/#screenshots) · [Watch an image take shape (GIF)](https://timoncool.github.io/art-studio/screenshots/progress.gif)
 
 ## Speed & memory (RTX 4090, 1024×1024)
@@ -268,7 +274,7 @@ I build open-source software and do AI research. Most of what I create is free a
 
 ## Try these workflows
 
-- Portrait: open Canvas, brush over a blemish, then use the pencil beside Launch for img2img.
+- Portrait: brush over the eyes, choose inpainting and describe the new eye colour. Accept the result as a separate layer.
 
 - Poster: select Ideogram, open zones and place separate boxes for headline and illustration.
 

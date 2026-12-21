@@ -82,6 +82,12 @@ Lienzo: capas, máscaras, redibujado de zonas y ampliación:
 
 ![Lienzo: capas, máscaras, redibujado de zonas y ampliación](docs/screenshots/es-05-canvas.webp)
 
+**[Biblioteca inteligente](https://timoncool.github.io/art-studio/es.html#library)** — Activa el etiquetado automático para buscar por tema. Filtra por color, abre una pila de variantes y compara dos imágenes con el deslizador.
+
+**[Modelos y LoRA de la comunidad](https://timoncool.github.io/art-studio/es.html#community)** — Busca en Civitai y Hugging Face desde el estudio. Compara ejemplos, comprueba el modelo base y añade una LoRA a la generación.
+
+![Modelos y LoRA de la comunidad](docs/screenshots/es-community.jpg)
+
 [Todas las capturas](https://timoncool.github.io/art-studio/es.html#screenshots) · [Ver cómo se genera una imagen (GIF)](https://timoncool.github.io/art-studio/screenshots/progress.gif)
 
 ## Velocidad y memoria (RTX 4090, 1024×1024)
@@ -217,7 +223,7 @@ Cambiar el formato no modifica obras anteriores. Selecciona obras para descargar
 
 ## Ejemplos de uso
 
-- Retrato: abre el lienzo, borra el defecto y usa el lápiz junto a Iniciar para img2img.
+- Retrato: selecciona los ojos con el pincel, elige el retoque local y describe el nuevo color de ojos. Acepta el resultado como una capa independiente.
 
 - Cartel: elige Ideogram, abre zonas y coloca cajas para título e ilustración.
 

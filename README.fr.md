@@ -72,8 +72,6 @@ Demandez à l’assistant de chercher des LoRA de pixel art sur Civitai et Huggi
 - **En développement** — Entraînement, Scénarios, Extensions et Animations sont des pages de présentation.
 - **Six langues d’interface** — anglais, russe, chinois, espagnol, français et portugais.
 
-**En préparation :** modèles de vision/profondeur complets (actuellement fixture CPU de débogage), entraînement LoRA sur votre GPU et écosystème d’extensions.
-
 ## Captures d’écran
 
 Bibliothèque : chaque image avec sa recette, recherche par couleur et prompt:
@@ -83,6 +81,12 @@ Bibliothèque : chaque image avec sa recette, recherche par couleur et prompt:
 Canevas : calques, masques, retouche de zone et agrandissement:
 
 ![Canevas : calques, masques, retouche de zone et agrandissement](docs/screenshots/fr-05-canvas.webp)
+
+**[Bibliothèque intelligente](https://timoncool.github.io/art-studio/fr.html#library)** — Activez les tags automatiques pour retrouver une image par sujet. Filtrez par couleur, ouvrez une pile de variantes et comparez deux images avec le curseur.
+
+**[Modèles et LoRA de la communauté](https://timoncool.github.io/art-studio/fr.html#community)** — Recherchez sur Civitai et Hugging Face dans le studio. Comparez les exemples, vérifiez le modèle de base et ajoutez une LoRA à votre génération.
+
+![Modèles et LoRA de la communauté](docs/screenshots/fr-community.jpg)
 
 [Toutes les captures d’écran](https://timoncool.github.io/art-studio/fr.html#screenshots) · [Voir l’image prendre forme (GIF)](https://timoncool.github.io/art-studio/screenshots/progress.gif)
 
@@ -218,7 +222,7 @@ Le réglage ne modifie pas les images existantes. Sélectionnez des images pour 
 
 ## Exemples pratiques
 
-- Portrait : ouvrez le canevas, gommez le défaut puis utilisez le crayon près du lancement pour img2img.
+- Portrait : sélectionnez les yeux au pinceau, choisissez la retouche locale et décrivez la nouvelle couleur des yeux. Ajoutez le résultat sur un calque distinct.
 
 - Affiche : choisissez Ideogram, ouvrez les zones et placez les cadres du titre et de l’illustration.
 

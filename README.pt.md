@@ -71,8 +71,6 @@ Peça ao assistente para buscar LoRAs de pixel art no Civitai e no Hugging Face,
 - **Em desenvolvimento** — Treinamento, Cenários, Plugins e Animações têm apenas páginas de apresentação.
 - **Interface em seis idiomas** — inglês, russo, chinês, espanhol, francês e português.
 
-**Em desenvolvimento:** modelos reais de visão/profundidade (atualmente fixture CPU de depuração), treinamento de LoRA na própria GPU e expansão do ecossistema de plugins.
-
 ## Capturas de tela
 
 Biblioteca: cada imagem com a receita, busca por cor e prompt:
@@ -82,6 +80,12 @@ Biblioteca: cada imagem com a receita, busca por cor e prompt:
 Tela: camadas, máscaras, redesenho de áreas e ampliação:
 
 ![Tela: camadas, máscaras, redesenho de áreas e ampliação](docs/screenshots/pt-05-canvas.webp)
+
+**[Biblioteca inteligente](https://timoncool.github.io/art-studio/pt.html#library)** — Ative as tags automáticas para buscar imagens por assunto. Filtre por cor, abra uma pilha de variações e compare duas imagens com o controle deslizante.
+
+**[Modelos e LoRAs da comunidade](https://timoncool.github.io/art-studio/pt.html#community)** — Pesquise no Civitai e no Hugging Face dentro do estúdio. Compare exemplos, confira o modelo base e adicione uma LoRA à geração.
+
+![Modelos e LoRAs da comunidade](docs/screenshots/pt-community.jpg)
 
 [Todas as capturas de tela](https://timoncool.github.io/art-studio/pt.html#screenshots) · [Veja a imagem ganhar forma (GIF)](https://timoncool.github.io/art-studio/screenshots/progress.gif)
 
@@ -218,7 +222,7 @@ A escolha não altera obras existentes. Selecione obras para baixar um ZIP ou co
 
 ## Exemplos de uso
 
-- Retrato: abra a tela, cubra a falha e use o lápis ao lado de Iniciar para img2img.
+- Retrato: selecione os olhos com o pincel, escolha a edição local e descreva a nova cor dos olhos. Aceite o resultado como uma camada separada.
 
 - Cartaz: selecione Ideogram, abra zonas e coloque caixas para título e ilustração.
 
