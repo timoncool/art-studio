@@ -27,6 +27,9 @@ export async function repeatSettings(work: Work, part: RecallPart, restoreIfCurr
     const now = useCreate.getState();
     if (now.loadError !== null) return "viewer.steps.modelsFailed";
     if (!now.models.some((card) => card.id === work.recipe.model)) {
+      // The creation form only lists models for the active route.
+      if (now.cloudCreate && work.origin.place === "local") return "viewer.steps.useLocal";
+      if (!now.cloudCreate && work.origin.place === "cloud") return "viewer.steps.useCloud";
       const settings = record(work.origin.settings);
       const savedModels = record(settings?.models);
       if ((settings && Object.hasOwn(settings, "model_hash")) || (savedModels && Object.hasOwn(savedModels, "model_hash"))) {

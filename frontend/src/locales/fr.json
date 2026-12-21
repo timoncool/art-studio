@@ -2428,6 +2428,8 @@
       "modelAmbiguous": "Impossible d’identifier le modèle enregistré sans ambiguïté : plusieurs modèles installés portent le même nom.",
       "modelIdentityUnverified": "L’identité du modèle enregistré n’a pas pu être vérifiée. Les réglages n’ont pas été appliqués.",
       "modelsFailed": "La liste des modèles n'a pas pu être lue, donc les réglages de cette image ne peuvent pas être repris. Ouvrez Créer et réessayez.",
+      "useLocal": "Pour restaurer cette image, sélectionnez la génération locale dans les paramètres du cloud.",
+      "useCloud": "Pour restaurer cette image, sélectionnez la génération dans le cloud dans les paramètres du cloud.",
       "modelMissing": "Le modèle de cette image n'est pas installé. Installez-le ou reprenez seulement le texte, la graine ou la taille.",
       "modelCannotUpscale": "Le modèle choisi ne peut pas agrandir les images. Choisissez un autre modèle dans Créer.",
       "repeatFailed": "L'enregistrement de l'image n'a pas pu être lu, ses réglages ne peuvent donc pas être répétés. Rouvrez l'image."

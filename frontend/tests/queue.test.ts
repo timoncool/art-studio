@@ -991,6 +991,8 @@ describe("the orders of the window", () => {
       const { default: QueueView } = await import("../src/components/queue/QueueView");
       const { default: QueuePanel } = await import("../src/components/queue/QueuePanel");
       (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      // Background asset refreshes are independent of queue commands.
+      vi.spyOn(art, "assets").mockResolvedValue([]);
       const read = vi.spyOn(art, "queueTasks").mockResolvedValue(answer(tasks));
       const lookup = vi.spyOn(art, "queueTask").mockImplementation(async (id) => waiting(id, [0]));
       const fetch = vi.fn<typeof globalThis.fetch>();

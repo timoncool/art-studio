@@ -54,6 +54,16 @@ describe("repeating settings from a screen where Create was never loaded", () =>
     expect(useCreate.getState()).toMatchObject({ steps: "32", guidance: "4.5", sampler: "heun", scheduler: "karras", raw: { detail: 6 } });
   });
 
+  it("distinguishes a different generation route from a missing model without changing the route", async () => {
+    useCreate.setState({ loaded: true, models: [], cloudCreate: true });
+    const saved = work("m1");
+    expect(await repeatSettings(saved, "all")).toBe("viewer.steps.useLocal");
+    expect(useCreate.getState()).toMatchObject({ cloudCreate: true, prompt: "" });
+    useCreate.setState({ cloudCreate: false });
+    expect(await repeatSettings({ ...saved, origin: { ...saved.origin, place: "cloud" } }, "noSeed")).toBe("viewer.steps.useCloud");
+    expect(useCreate.getState()).toMatchObject({ cloudCreate: false, prompt: "" });
+  });
+
   it("says so, and changes nothing, when the model of the picture is not installed", async () => {
     service([card("m0")]);
     expect(await repeatSettings(work("gone"), "all")).toBe("viewer.steps.modelMissing");

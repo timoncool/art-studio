@@ -2428,6 +2428,8 @@
       "modelAmbiguous": "No se puede identificar el modelo guardado sin ambigüedad: hay varios modelos instalados con el mismo nombre.",
       "modelIdentityUnverified": "No se pudo verificar la identidad del modelo guardado. No se aplicaron los ajustes.",
       "modelsFailed": "No se pudo leer la lista de modelos, así que no se pueden repetir los ajustes de esta imagen. Abre Crear e inténtalo de nuevo.",
+      "useLocal": "Para recuperar esta imagen, selecciona la generación local en los ajustes de la nube.",
+      "useCloud": "Para recuperar esta imagen, selecciona la generación en la nube en los ajustes de la nube.",
       "modelMissing": "El modelo de esta imagen no está instalado. Instálalo o repite solo el texto, la semilla o el tamaño.",
       "modelCannotUpscale": "El modelo elegido no puede ampliar imágenes. Elige otro modelo en Crear.",
       "repeatFailed": "No se pudo leer el registro de la imagen, así que no se pueden repetir sus ajustes. Vuelve a abrir la imagen."

@@ -2413,6 +2413,8 @@
       "modelAmbiguous": "The saved model cannot be identified unambiguously: several installed models have the same name.",
       "modelIdentityUnverified": "The saved model’s identity could not be verified. The settings were not applied.",
       "modelsFailed": "The list of models could not be read, so the settings of this picture cannot be repeated. Open Create and try again.",
+      "useLocal": "Switch to local generation in Cloud settings to restore this picture.",
+      "useCloud": "Switch to cloud generation in Cloud settings to restore this picture.",
       "modelMissing": "The model of this picture is not installed. Install it or repeat only the prompt, the seed or the size.",
       "modelCannotUpscale": "The chosen model cannot enlarge pictures. Pick another model in Create.",
       "repeatFailed": "The record of the picture could not be read, so its settings cannot be repeated. Reopen the picture."
