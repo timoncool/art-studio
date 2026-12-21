@@ -14,7 +14,7 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
-![Art Studio — creating a picture](docs/screenshots/en-01-create.webp)
+![Art Studio generating an anime illustration with the words “ANY STYLE”](docs/screenshots/en-any-style.jpg)
 
 </div>
 
