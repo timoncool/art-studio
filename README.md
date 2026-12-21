@@ -14,7 +14,7 @@
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
-![Art Studio generating an anime illustration with the words “ANY STYLE”](docs/screenshots/en-any-style.jpg)
+![Art Studio generates three images from English prompts: Imagine, Any World, Any Style](docs/screenshots/en-generation.gif)
 
 </div>
 
