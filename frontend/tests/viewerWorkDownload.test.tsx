@@ -71,13 +71,14 @@ it.each([true, false])("only downloads on explicit activation (include parameter
 });
 
 it("offers on-demand export only after the animation header is present", async () => {
-  const probe = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, {headers: {"content-type": "image/apng"}}));
+  const probe = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, {headers: {"content-type": "image/apng", "x-animation-formats": "gif,mp4,webp"}}));
   const mount = document.body.appendChild(document.createElement("div"));
   const root = createRoot(mount);
   try {
     act(() => root.render(<WorkDownload id="abc" />));
     expect(probe).not.toHaveBeenCalled();
     await act(async () => mount.querySelector("button")!.click());
+    expect(mount.querySelector('a[download="steps-abc.png"]')?.getAttribute("href")).toBe("/works/abc/progress");
     for (const ext of ["webp", "gif", "mp4"]) {
       expect(mount.querySelector('a[download="steps-abc.' + ext + '"]')?.getAttribute("href")).toBe("/works/abc/progress." + ext);
     }

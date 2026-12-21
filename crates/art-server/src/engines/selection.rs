@@ -6,11 +6,18 @@ use serde_json::Value;
 use std::path::Path;
 
 pub fn load_selection(mroot: &Path) -> Value {
-    std::fs::read_to_string(mroot.join("active.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| Value::Object(Default::default()))
+    try_selection(mroot).unwrap_or_else(|_| Value::Object(Default::default()))
+}
+
+/// Missing on first run is different from corrupt or unreadable settings.
+pub(crate) fn try_selection(mroot: &Path) -> std::io::Result<Value> {
+    let bytes = match std::fs::read(mroot.join("active.json")) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Value::Object(Default::default())),
+        Err(err) => return Err(err),
+    };
+    let settings: serde_json::Map<String, Value> = serde_json::from_slice(&bytes)?;
+    Ok(Value::Object(settings))
 }
 
 pub fn set_selection(mroot: &Path, key: &str, value: &str) -> std::io::Result<()> {
@@ -19,7 +26,7 @@ pub fn set_selection(mroot: &Path, key: &str, value: &str) -> std::io::Result<()
 }
 
 fn store_selection(mroot: &Path, key: &str, value: &str) -> std::io::Result<()> {
-    let mut v = load_selection(mroot);
+    let mut v = try_selection(mroot)?;
     v.as_object_mut().expect("load_selection returns object").insert(key.to_string(), Value::String(value.to_string()));
     write_selection(mroot, &v)
 }
@@ -96,7 +103,7 @@ pub(crate) fn redact_selection(selection: &Value, or_key_set: bool, proxy_passwo
 /// Clears a slot that names this variant: the variant was removed, so the choice goes back to what is installed.
 pub fn clear_selection_if(mroot: &Path, key: &str, variant: &str) -> std::io::Result<()> {
     let _held = selection_writes();
-    let mut v = load_selection(mroot);
+    let mut v = try_selection(mroot)?;
     let slots = v.as_object_mut().expect("load_selection returns object");
     if slots.get(key).and_then(Value::as_str) != Some(variant) {
         return Ok(());

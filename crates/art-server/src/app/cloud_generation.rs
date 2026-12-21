@@ -77,10 +77,7 @@ impl Session {
     }
 
     fn ledger(&self) -> Result<(SpendLedger, u64), CloudError> {
-        let settings = crate::engines::selection::load_selection(&super::models_root(&self.root));
-        let dollars = settings["cloud_daily_limit_usd"].as_str().unwrap_or("0").parse::<f64>()
-            .ok().filter(|v| (0.0..=10_000.0).contains(v)).ok_or(CloudError::Invalid)?;
-        let limit = if dollars == 0.0 { 0 } else { ((dollars * 1_000_000.).floor() as u64).max(1) };
+        let limit = daily_limit(&super::models_root(&self.root))?;
         Ok((SpendLedger::open(&self.root.join("data"), limit)?, limit))
     }
 
@@ -293,9 +290,41 @@ pub(super) async fn quote(State(state): State<AppState>, Json(mut body): Json<Va
     }
 }
 
+fn daily_limit(root: &std::path::Path) -> Result<u64, CloudError> {
+    let settings = crate::engines::selection::try_selection(root).map_err(|_| CloudError::Invalid)?;
+    let Some(raw) = settings.get("cloud_daily_limit_usd") else { return Ok(0) };
+    let raw = raw.as_str().ok_or(CloudError::Invalid)?;
+    let dollars = raw.parse::<f64>().ok().filter(|v| (0.0..=10_000.0).contains(v)).ok_or(CloudError::Invalid)?;
+    // Historical API selections also accept scientific notation. Expand the
+    // decimal first, then take whole microdollars without binary multiplication.
+    if dollars == 0.0 { return Ok(0); }
+    let decimal = dollars.to_string();
+    let (whole, fraction) = decimal.split_once('.').unwrap_or((&decimal, ""));
+    let units = whole.parse::<u64>().map_err(|_| CloudError::Invalid)?;
+    let micros = fraction.bytes().chain(std::iter::repeat(b'0')).take(6)
+        .fold(0u64, |acc, digit| acc * 10 + u64::from(digit - b'0'));
+    let amount = units * 1_000_000 + micros;
+    Ok(amount.max(1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_limit_rejects_corruption_and_preserves_exact_microdollars() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("active.json");
+        assert_eq!(daily_limit(root.path()).unwrap(), 0);
+        for invalid in ["{", "[]", r#"{"cloud_daily_limit_usd":null}"#, r#"{"cloud_daily_limit_usd":"NaN"}"#] {
+            std::fs::write(&path, invalid).unwrap();
+            assert!(daily_limit(root.path()).is_err());
+        }
+        for (value, expected) in [("2.01", 2_010_000), ("1e-3", 1000), ("0.1234567", 123456), ("0", 0)] {
+            std::fs::write(&path, serde_json::json!({"cloud_daily_limit_usd":value}).to_string()).unwrap();
+            assert_eq!(daily_limit(root.path()).unwrap(), expected);
+        }
+    }
 
     fn mock(seed: u64) -> Request {
         Request::new("cloud:openrouter:fixture/paint", Operation::Create, "private prompt", 1024, 1024, 8, seed)

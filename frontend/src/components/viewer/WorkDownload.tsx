@@ -16,13 +16,15 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
   const [open, setOpen] = useState(false);
   const [withParams, setWithParams] = useState(true);
   const [quality, setQuality] = useState(95);
-  const [recording, setRecording] = useState<{ id: string; format: "apng" | "gif" } | null>(null);
-  const animation = recording?.id === id ? recording.format : null;
+  const [recording, setRecording] = useState<{ id: string; formats: string[] } | null>(null);
+  const animation = recording?.id === id ? recording.formats : null;
   useLayoutEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     void fetch(art.progressUrl(id), { method: "HEAD", signal: controller.signal }).then(res => {
-      if (res.ok && !controller.signal.aborted) setRecording({ id, format: res.headers.get("content-type") === "image/apng" ? "apng" : "gif" });
+      if (!res.ok || controller.signal.aborted) return;
+      const formats = (res.headers.get("x-animation-formats") ?? "").split(",").filter(ext => ["gif", "mp4", "webp"].includes(ext));
+      setRecording({ id, formats: res.headers.get("content-type") === "image/apng" ? [...formats, "apng"] : ["gif"] });
     }).catch(() => {});
     return () => controller.abort();
   }, [id, open]);
@@ -104,10 +106,10 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
           </a>
           {animation && <div className="flex items-center gap-2 border-t border-[var(--color-border)] px-2 py-2 text-xs">
             <span>{t("prefs.preview.title")}</span>
-            {(animation === "gif" ? ["gif"] : ["gif", "mp4", "webp"]).map(ext =>
+            {animation.map(ext =>
               <a key={ext} className="rounded-md px-2 py-1 hover:bg-surface-2"
                 onClick={event => transferLink(event, id)}
-                href={art.progressUrl(id) + "." + ext} download={"steps-" + id + "." + ext}>{ext.toUpperCase()}</a>)}
+                href={art.progressUrl(id) + (ext === "apng" ? "" : "." + ext)} download={"steps-" + id + "." + (ext === "apng" ? "png" : ext)}>{ext.toUpperCase()}</a>)}
           </div>}
           {task && gridTask === task && <a className="rounded-md px-2.5 py-2 text-center text-sm hover:bg-surface-2"
             onClick={event => transferLink(event, id)}

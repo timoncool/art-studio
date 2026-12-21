@@ -22,14 +22,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(invalid = false) {
+async function mount(invalid = false, storedLimit = "1.5") {
   const writes: [string, unknown][] = [];
   let refuseLimit = false;
   let refusePolicy = false;
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     if (!init.method && url === BASE + "/cloud/policy") return Response.json(invalid ? { ...local, stages: mixed.stages } : local);
     if (!init.method && url === BASE + "/engine/settings") {
-      return Response.json({ selection: { run_mode: "cloud", cloud_daily_limit_usd: "1.5" } });
+      return Response.json({ selection: { run_mode: "cloud", cloud_daily_limit_usd: storedLimit } });
     }
     const body = JSON.parse(String(init.body));
     writes.push([url, body]);
@@ -85,6 +85,13 @@ it("reads the effective policy without enabling anything; applies only the expli
   } finally {
     window.removeEventListener("art:cloud-models-changed", changed);
   }
+});
+
+it.each([["1e-3", "0.001"], ["0.1234567", "0.1234567"]])("reads a previously stored %s limit", async (stored, shown) => {
+  await mount(false, stored);
+  expect(host.querySelector("input")?.value).toBe(shown);
+  choose(0, "cloud");
+  expect(host.querySelector("button")?.disabled).toBe(false);
 });
 
 it("refuses invalid limits and never submits a cloud route on an unconfirmed limit", async () => {

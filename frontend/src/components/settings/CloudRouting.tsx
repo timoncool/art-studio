@@ -29,7 +29,9 @@ function amount(input: string): string | null {
 function readLimit(selection: Selection): string {
   const value = selection[limitKey];
   if (value === undefined) return "0";
-  const parsed = typeof value === "string" ? amount(value) : null;
+  // Older API clients could store exponents or sub-microdollar precision.
+  const number = typeof value === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : NaN;
+  const parsed = number >= 0 && number <= 10000 ? String(number) : null;
   if (parsed === null) throw new Error("cloud_limit_invalid");
   return parsed;
 }
@@ -46,7 +48,7 @@ function Routing({ initial }: { initial: Snapshot }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<"saved" | "limitError" | "routeError" | null>(null);
   const policy: Policy = { mode, stages: mode === "mixed" ? mixed : { create: mode, edit: mode, upscale: mode } };
-  const usd = amount(limit);
+  const usd = limit === saved.limit ? saved.limit : amount(limit);
   const dirty = !same(policy, saved.policy) || usd !== saved.limit;
   useUnsaved("cloud-routing", dirty);
   const save = async () => {

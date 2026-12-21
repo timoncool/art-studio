@@ -828,7 +828,15 @@ pub(super) async fn work_grid(State(state): State<AppState>, AxPath(id): AxPath<
 pub(super) async fn work_animation(
     State(state): State<AppState>, AxPath(id): AxPath<String>, request: Request<Body>,
 ) -> Response {
+    let probe = request.method() == axum::http::Method::HEAD;
+    let root = state.repo_root.clone();
     let mut response = animation_response(state, id, request).await;
+    if probe && response.status().is_success()
+        && response.headers().get(header::CONTENT_TYPE).is_some_and(|v| v == "image/apng")
+    {
+        let list = available_animation_formats(&ffmpeg_path(&root)).await;
+        response.headers_mut().insert("x-animation-formats", header::HeaderValue::from_str(&list).unwrap());
+    }
     // A recording may appear after a hover initially received a 404.
     response.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     response
@@ -858,8 +866,7 @@ async fn animation_response(state: AppState, id: String, request: Request<Body>)
     // Never silently transcode an old palette GIF as if it were the source.
     if legacy { return StatusCode::NOT_FOUND.into_response(); }
     let Some(ext) = requested.strip_prefix("progress.") else { return StatusCode::BAD_REQUEST.into_response() };
-    let program = state.repo_root.join("tools/ffmpeg").join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
-    let program = if program.is_file() { program } else { "ffmpeg".into() };
+    let program = ffmpeg_path(&state.repo_root);
     let Ok(dir) = tempfile::tempdir() else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
     let dest = dir.path().join(format!("steps.{ext}"));
     if let Err(error) = export_steps(&program, &path, &dest, ext).await {
@@ -869,6 +876,30 @@ async fn animation_response(state: AppState, id: String, request: Request<Body>)
     let Ok(bytes) = tokio::fs::read(dest).await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
     let mime = match ext { "mp4" => "video/mp4", "webp" => "image/webp", _ => "image/gif" };
     ([(header::CONTENT_TYPE, mime.to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=steps-{id}.{ext}"))], bytes).into_response()
+}
+
+fn ffmpeg_path(root: &std::path::Path) -> std::path::PathBuf {
+    let bundled = root.join("tools/ffmpeg").join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+    if bundled.is_file() { bundled } else { "ffmpeg".into() }
+}
+
+async fn available_animation_formats(program: &std::path::Path) -> String {
+    let mut cmd = tokio::process::Command::new(program);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let probe = cmd.kill_on_drop(true).args(["-nostdin", "-hide_banner", "-encoders"]).output();
+    let Ok(Ok(output)) = tokio::time::timeout(std::time::Duration::from_secs(3), probe).await else { return String::new() };
+    if !output.status.success() { return String::new() }
+    let list = String::from_utf8_lossy(&output.stdout);
+    [("gif", "gif"), ("mp4", "libx264"), ("webp", "libwebp_anim")].into_iter()
+        .filter_map(|(format, encoder)| list.lines().any(|line| line.split_whitespace().nth(1) == Some(encoder)).then_some(format))
+        .collect::<Vec<_>>().join(",")
+}
+
+#[tokio::test]
+async fn no_animation_encoder_does_not_offer_transcoding() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(available_animation_formats(&dir.path().join("missing")).await.is_empty());
 }
 
 async fn export_steps(program: &std::path::Path, source: &std::path::Path, dest: &std::path::Path, ext: &str) -> Result<(), String> {
@@ -1051,6 +1082,11 @@ mod preview_http_tests {
         art_media::write_progress(&mut data, 33, 17, 4, [16, 96, 240].into_iter().map(|v| [v, 32, 64, 255].repeat(33*17))).unwrap();
         std::fs::write(&path, &data).unwrap();
         let app = crate::build_router(state);
+        let probe = Request::builder().method("HEAD").uri(format!("/works/{id}/progress"))
+            .header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(probe).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["x-animation-formats"], "gif,mp4,webp");
         for (ext, mime) in [("gif", "image/gif"), ("webp", "image/webp"), ("mp4", "video/mp4")] {
             let res = get(&app, &format!("/works/{id}/progress.{ext}"), StatusCode::OK).await;
             assert_eq!(res.headers()[header::CONTENT_TYPE], mime);
