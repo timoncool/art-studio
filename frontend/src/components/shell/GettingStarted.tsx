@@ -8,6 +8,7 @@ import { useStore } from "../../store";
 import { firstRunModelTerms } from "../../lib/firstRunPlan";
 import { fmtBytes } from "../../lib/format";
 import { useDownloadErrorText } from "../../lib/setupText";
+import { useCreate } from "../create/createStore";
 import FirstRunAsk from "../setup/FirstRunAsk";
 
 const WHILE_DOWNLOADING_MS = 4000;
@@ -34,6 +35,9 @@ export default function GettingStarted() {
   }, []);
 
   const done = made === true;
+  // A quick first generation can finish well before the next setup poll.
+  const hasResult = useCreate(s => !done && s.tasks.some(task =>
+    task.units.some(unit => unit.status === "done" && unit.work)));
   useEffect(() => {
     if (done) return;
     let alive = true;
@@ -56,7 +60,7 @@ export default function GettingStarted() {
     };
     look();
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [done, mark]);
+  }, [done, mark, hasResult]);
 
   const least = report?.minimum;
   const unreadBanner = unread

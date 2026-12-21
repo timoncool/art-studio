@@ -12,6 +12,11 @@ const { firstRun, firstRunStart, setupStatus, works } = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/lib/api", () => ({ api: { firstRun, firstRunStart, setupStatus }, SELECTION_CHANGED: "selection-changed" }));
+let result: string | undefined;
+vi.mock("../src/components/create/createStore", () => ({
+  useCreate: (select: (state: unknown) => unknown) =>
+    select({ tasks: [{ units: [{ status: result ? "done" : "running", work: result }] }] }),
+}));
 vi.mock("../src/lib/art", () => ({ art: { works } }));
 vi.mock("../src/lib/example", () => ({ startExample: vi.fn() }));
 vi.mock("../src/store", () => ({ useStore: () => vi.fn() }));
@@ -61,6 +66,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  result = undefined;
   downloadLabel = "Download";
   firstRun.mockResolvedValue(report);
   firstRunStart.mockResolvedValue(undefined);
@@ -136,6 +142,15 @@ describe("first run strip download plan", () => {
     expect(button("strip.downloading").disabled).toBe(true);
     expect(host.textContent).not.toContain("Total:");
     expect(firstRunStart).not.toHaveBeenCalled();
+  });
+
+  it("hides on first completion without waiting for the idle timer or a settings change", async () => {
+    await renderStrip();
+    expect(host.querySelector('[role="region"]')).not.toBeNull();
+    result = "first-work";
+    works.mockResolvedValue({ works: [{ id: result }] });
+    await renderStrip();
+    expect(host.querySelector('[role="region"]')).toBeNull();
   });
 
   it("only offers the example when setup is ready, and hides the strip once a work exists", async () => {

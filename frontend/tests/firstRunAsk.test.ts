@@ -7,6 +7,10 @@ import { api, SELECTION_CHANGED, SetupError, type FirstRunReport } from "../src/
 import { setConsent } from "../src/lib/consents";
 import type { ModelTerms } from "../src/lib/families";
 
+vi.mock("../src/components/create/createStore", () => ({
+  useCreate: (select: (state: unknown) => unknown) => select({ tasks: [] }),
+}));
+
 vi.mock("react-i18next", async (importOriginal) => ({
   ...await importOriginal<typeof import("react-i18next")>(),
   useTranslation: () => ({ t: (key: string) => key }),
