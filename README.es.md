@@ -217,17 +217,3 @@ Cambiar el formato no modifica obras anteriores. Selecciona obras para descargar
 ## Licencia
 
 [MIT](LICENSE). Los modelos tienen sus propias licencias, que la aplicación muestra antes de cada descarga.
-
-## Ejemplos de uso
-
-- Retrato: selecciona los ojos con el pincel, elige el retoque local y describe el nuevo color de ojos. Acepta el resultado como una capa independiente.
-
-- Cartel: elige Ideogram, abre zonas y coloca cajas para título e ilustración.
-
-- Revisión: filtra por nota y dos colores, abre un resultado y compáralo. Elige carpetas en Auto o Ctrl+P.
-
-### Sin cuenta
-
-En la configuración inicial la casilla de estadísticas está marcada. Solo se envían datos tras confirmar el asistente. Se respetan la desactivación guardada y la prohibición del entorno.
-
-**Ejemplo de repintado.** Selecciona una zona con el pincel de máscara, ajusta su tamaño y el área de repintado y elige un modelo compatible instalado. La goma MI-GAN es aparte y requiere su modelo.

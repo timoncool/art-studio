@@ -216,17 +216,3 @@ A escolha não altera obras existentes. Selecione obras para baixar um ZIP ou co
 ## Licença
 
 [MIT](LICENSE). Os modelos têm licenças próprias, exibidas no aplicativo antes de cada download.
-
-## Exemplos de uso
-
-- Retrato: selecione os olhos com o pincel, escolha a edição local e descreva a nova cor dos olhos. Aceite o resultado como uma camada separada.
-
-- Cartaz: selecione Ideogram, abra zonas e coloque caixas para título e ilustração.
-
-- Revisão: filtre por nota e duas cores, abra um resultado e compare. Escolha pastas em Auto ou Ctrl+P.
-
-### Sem conta
-
-Na configuração inicial, a caixa de estatísticas vem marcada. O envio só ocorre após confirmar o assistente. A recusa salva e a proibição pelo ambiente são respeitadas.
-
-**Exemplo de preenchimento.** Selecione uma área com o pincel de máscara, ajuste o tamanho do pincel e a região a redesenhar e escolha um modelo compatível instalado. A borracha MI-GAN é separada e requer seu modelo.

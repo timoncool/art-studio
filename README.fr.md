@@ -216,17 +216,3 @@ Le réglage ne modifie pas les images existantes. Sélectionnez des images pour 
 ## Licence
 
 [MIT](LICENSE). Les modèles sont soumis à leurs propres licences, affichées dans l’application avant chaque téléchargement.
-
-## Exemples pratiques
-
-- Portrait : sélectionnez les yeux au pinceau, choisissez la retouche locale et décrivez la nouvelle couleur des yeux. Ajoutez le résultat sur un calque distinct.
-
-- Affiche : choisissez Ideogram, ouvrez les zones et placez les cadres du titre et de l’illustration.
-
-- Tri : filtrez par score et deux couleurs, ouvrez un résultat et comparez-le. Choisissez les dossiers dans Auto ou Ctrl+P.
-
-### Sans compte
-
-La case des statistiques est cochée au premier démarrage. L’envoi ne commence qu’après confirmation de l’assistant. Un refus enregistré ou une interdiction d’environnement est respecté.
-
-**Exemple de retouche locale.** Sélectionnez une zone avec le pinceau de masque, réglez sa taille et la zone à redessiner, puis choisissez un modèle compatible installé. La gomme MI-GAN est distincte et nécessite son modèle.

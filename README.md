@@ -268,17 +268,3 @@ I build open-source software and do AI research. Most of what I create is free a
 ## License
 
 [MIT](LICENSE). The models are under their own licences, shown in the app before each download.
-
-## Try these workflows
-
-- Portrait: brush over the eyes, choose inpainting and describe the new eye colour. Accept the result as a separate layer.
-
-- Poster: select Ideogram, open zones and place separate boxes for headline and illustration.
-
-- Review: filter Library by score and two colours, open a result and compare it with an earlier work. Choose folders in Auto or Ctrl+P.
-
-### No account
-
-Initial setup shows the statistics box checked. Sending starts only after setup is confirmed. A saved opt-out or an environment prohibition is respected.
-
-**Inpainting example.** Select a region with the mask brush, adjust brush size and the redraw area, then choose a compatible installed model. The MI-GAN eraser is a separate option when its model is available.
