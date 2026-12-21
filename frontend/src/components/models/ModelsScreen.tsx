@@ -359,7 +359,7 @@ export default function ModelsScreen() {
               </select>
             )}
             <button type="button" className={`md-adult${adult ? " on" : ""}`} role="switch" aria-checked={adult} title={t("models.adultHint")} aria-label={t("models.adultHint")} onClick={() => act.setAdult(!adult)}>
-              <span className="md-tg" /><span className="mono">{source.id === "civitai" ? "Red · 18+" : "18+"}</span>
+              <span className="md-tg" /><span className="mono">{source.id === "civitai" ? t("models.redMode") : "18+"}</span>
             </button>
             {source.id === "civitai" && adult && (
               <a className="md-btn" href="https://civitai.red/images" target="_blank" rel="noreferrer">

@@ -1,3 +1,4 @@
+import { exportUrl } from "../src/lib/workExport";
 import { createInstance } from "i18next";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -78,7 +79,7 @@ function click(button: HTMLButtonElement) {
 }
 
 function image() {
-  return new Response("image bytes", { headers: { "Content-Type": "image/png" } });
+  return new Response("image bytes", { headers: { "Content-Type": "image/webp" } });
 }
 
 function captureDownloads() {
@@ -105,8 +106,8 @@ it("downloads only the keyboard selection still visible after filtering", async 
   expect(tile("B")).toBeNull();
   await click(action(download));
 
-  expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")]]);
-  expect(filenames).toEqual(["A.png"]);
+  expect(fetchImage.mock.calls).toEqual([[exportUrl(art.fileUrl("A"), "webp")]]);
+  expect(filenames).toEqual(["A.webp"]);
   expect(alert()).toBeNull();
 });
 
@@ -139,7 +140,7 @@ it("retries only the failed work from the original download despite a new search
 
   // Programmatic callers can still retry individual downloads; the toolbar uses one ZIP.
   await act(async () => { void useLibraryBatch.getState().save(["A", "B"]); });
-  expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")]]);
+  expect(fetchImage.mock.calls).toEqual([[exportUrl(art.fileUrl("A"), "webp")]]);
   expect(host.querySelector(".lb-search-results")?.textContent).toContain(en.library.downloading);
 
   await filter("C");
@@ -149,13 +150,13 @@ it("retries only the failed work from the original download despite a new search
   expect(action(download).disabled).toBe(true);
   await act(async () => finishFirstImage(image()));
 
-  expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")], [art.fileUrl("B")]]);
-  expect(filenames).toEqual(["A.png"]);
+  expect(fetchImage.mock.calls).toEqual([[exportUrl(art.fileUrl("A"), "webp")], [exportUrl(art.fileUrl("B"), "webp")]]);
+  expect(filenames).toEqual(["A.webp"]);
   expect(alert()?.textContent).toBe(en.create.feed.downloadFailed);
   await click(action(retry));
 
-  expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")], [art.fileUrl("B")], [art.fileUrl("B")]]);
-  expect(filenames).toEqual(["A.png", "B.png"]);
+  expect(fetchImage.mock.calls).toEqual([[exportUrl(art.fileUrl("A"), "webp")], [exportUrl(art.fileUrl("B"), "webp")], [exportUrl(art.fileUrl("B"), "webp")]]);
+  expect(filenames).toEqual(["A.webp", "B.webp"]);
   expect(alert()).toBeNull();
 });
 

@@ -1,3 +1,4 @@
+import { exportUrl } from "../src/lib/workExport";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
@@ -409,9 +410,9 @@ describe("viewing work through gallery updates", () => {
     const a = work("a", 2);
     const b = work("b", 1);
     vi.spyOn(art, "works").mockResolvedValue(searchPage([a, b]));
-    const png = () => new Response("fixture bytes", { headers: { "Content-Type": "image/png" } });
-    const fetch = vi.spyOn(window, "fetch").mockResolvedValueOnce(png())
-      .mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(png());
+    const webp = () => new Response("fixture bytes", { headers: { "Content-Type": "image/webp" } });
+    const fetch = vi.spyOn(window, "fetch").mockResolvedValueOnce(webp())
+      .mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(webp());
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:library-fixture");
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const offered: string[] = [];
@@ -424,10 +425,10 @@ describe("viewing work through gallery updates", () => {
       tile("a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true }));
     });
     await act(async () => useLibraryBatch.getState().save(["a", "b"]));
-    expect(offered).toEqual(["a.png"]);
+    expect(offered).toEqual(["a.webp"]);
     await click(action("Try again"));
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual([art.fileUrl("a"), art.fileUrl("b"), art.fileUrl("b")]);
-    expect(offered).toEqual(["a.png", "b.png"]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([exportUrl(art.fileUrl("a"), "webp"), exportUrl(art.fileUrl("b"), "webp"), exportUrl(art.fileUrl("b"), "webp")]);
+    expect(offered).toEqual(["a.webp", "b.webp"]);
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(revoke).toHaveBeenCalledTimes(2);
   });
