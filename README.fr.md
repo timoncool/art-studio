@@ -14,7 +14,7 @@
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · **Français** · [Português](README.pt.md)
 
-![Art Studio — création d’une image](docs/screenshots/fr-01-create.webp)
+![Art Studio génère l’illustration « ANY STYLE »](docs/screenshots/en-any-style.jpg)
 
 </div>
 
@@ -34,6 +34,8 @@ pour les agents et modèles partagés entre les studios pour éviter de les tél
 > **WIP (Work in Progress) / Beta**
 >
 > Le projet est encore en chantier. Il reste beaucoup de choses à faire et beaucoup d’autres sont encore à des endroits bizarres ou peu pratiques. Laissez un peu de temps au projet, ça va être super. Il faut du temps pour rendre une application aussi vaste et complexe facile à utiliser.
+
+https://github.com/user-attachments/assets/b6b9a52c-a63a-4757-8959-4665a1e3eb60
 
 ## Pour les agents IA
 
@@ -131,6 +133,10 @@ Comparaison antérieure avec des poids différents, distincte des mesures ci-des
 | Ideogram 4.6 dev | Lettrage et mise en page dans la nouvelle version expérimentale | 16 / 12 Go |
 
 La mémoire indiquée est une estimation pour le jeu par défaut. Le second chiffre suppose un transfert partiel des poids vers la RAM. Consultez la version, la taille et la licence dans **Modèles → Modèles de base**. Les poids d’entraînement figurent à part des versions de génération.
+
+## Téléchargement manuel des composants pour Windows
+
+Modèles, encodeurs et décodeurs : liens directs, tailles des fichiers et dossiers de destination: [docs/DOWNLOADS.md](docs/DOWNLOADS.md).
 
 ## Compiler à partir des sources
 

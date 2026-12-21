@@ -14,7 +14,7 @@
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · **Español** · [Français](README.fr.md) · [Português](README.pt.md)
 
-![Art Studio: creación de una imagen](docs/screenshots/es-01-create.webp)
+![Art Studio genera la ilustración «ANY STYLE»](docs/screenshots/en-any-style.jpg)
 
 </div>
 
@@ -34,6 +34,8 @@ para agentes y los modelos, que no hace falta descargar dos veces.
 > **WIP (Work in Progress) / Beta**
 >
 > Sigo trabajando en el proyecto. Queda muchísimo por hacer y muchas cosas todavía están en sitios raros o incómodos. Dale tiempo, va a quedar genial. Hacer que una aplicación tan grande y compleja sea fácil de usar lleva tiempo.
+
+https://github.com/user-attachments/assets/b6b9a52c-a63a-4757-8959-4665a1e3eb60
 
 ## Para agentes de IA
 
@@ -131,6 +133,10 @@ Comparación anterior con otros pesos, independiente de las medidas de arriba. M
 | Ideogram 4.6 dev | Texto y maquetación en la nueva versión experimental | 16 / 12 GB |
 
 La memoria es orientativa para el conjunto predeterminado. La segunda cifra supone que parte de los pesos se guarda en la RAM. Consulta la versión, el tamaño y la licencia en **Modelos → Modelos base**. Los pesos originales para entrenar aparecen aparte de los ajustes de generación.
+
+## Descarga manual de componentes para Windows
+
+Modelos, codificadores y decodificadores: enlaces directos, tamaños de archivo y carpetas de destino: [docs/DOWNLOADS.md](docs/DOWNLOADS.md).
 
 ## Compilar desde el código fuente
 

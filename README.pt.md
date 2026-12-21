@@ -14,7 +14,7 @@
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · **Português**
 
-![Art Studio — criação de uma imagem](docs/screenshots/pt-01-create.webp)
+![Art Studio gerando a ilustração “ANY STYLE”](docs/screenshots/en-any-style.jpg)
 
 </div>
 
@@ -34,6 +34,8 @@ e modelos compartilhados entre os estúdios, sem precisar baixá-los duas vezes.
 > **WIP (Work in Progress) / Beta**
 >
 > O projeto ainda está em desenvolvimento. Falta fazer muita coisa e muita coisa ainda está em lugares estranhos ou pouco práticos. Dá um tempo pro projeto, vai ficar muito legal. É que deixar um aplicativo tão grande e complexo fácil de usar leva tempo.
+
+https://github.com/user-attachments/assets/b6b9a52c-a63a-4757-8959-4665a1e3eb60
 
 ## Para agentes de IA
 
@@ -130,6 +132,10 @@ Comparação anterior com pesos diferentes, independente dos dados acima. Motore
 | Ideogram 4.6 dev | Letras e diagramação na nova versão experimental | 16 / 12 GB |
 
 A memória é uma estimativa para o conjunto padrão. O segundo valor considera a transferência de parte dos pesos para a RAM. Confira versão, tamanho e licença em **Modelos → Modelos base**. Os pesos originais para treinamento aparecem separados das opções para gerar imagens.
+
+## Download manual de componentes para Windows
+
+Modelos, codificadores e decodificadores: links diretos, tamanhos dos arquivos e pastas de destino: [docs/DOWNLOADS.md](docs/DOWNLOADS.md).
 
 ## Compilar a partir do código-fonte
 

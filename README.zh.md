@@ -14,7 +14,7 @@
 
 [English](README.md) · [Русский](README.ru.md) · **简体中文** · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
-![Art Studio：正在生成图像](docs/screenshots/zh-01-create.webp)
+![Art Studio 正在生成「ANY STYLE」插图](docs/screenshots/en-any-style.jpg)
 
 </div>
 
@@ -27,6 +27,8 @@
 > **WIP (Work in Progress) / Beta**
 >
 > 项目还在开发中。很多东西还没做完，还有很多功能放在了奇怪或不顺手的地方。给它一点时间，会变得很棒的。要让这么庞大、复杂的应用用起来顺手，确实需要时间。
+
+https://github.com/user-attachments/assets/b6b9a52c-a63a-4757-8959-4665a1e3eb60
 
 ## 面向 AI 智能体
 
@@ -122,6 +124,10 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 | Ideogram 4.6 dev | 新版实验模型，适合文字和版面设计 | 16 / 12 GB |
 
 显存为默认套件的估算值，第二个数字表示将部分权重移至内存后的需求。可在**模型 → 基础模型**查看版本、文件大小和许可证。训练用原始权重与生成预设分开列出。
+
+## 手动下载 Windows 组件
+
+模型、编码器和解码器的下载直链、文件大小及存放位置：[docs/DOWNLOADS.md](docs/DOWNLOADS.md)。
 
 ## 从源码构建
 
