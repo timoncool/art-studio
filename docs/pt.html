@@ -217,13 +217,29 @@ body:has(.viewer[open]) { overflow: hidden; }
 
 .gallery.single-selection { grid-template-columns: 1fr; max-width: 900px; margin-inline: auto; }
 .paint-demo { max-width: 900px; margin: 1rem auto 2rem; text-align: center; }
-.paint-toggle { display: grid; position: relative; width: 100%; margin-top: 1rem; padding: 0; border: 0; border-radius: 14px; overflow: hidden; cursor: pointer; background: var(--bg); }
-.paint-toggle img { grid-area: 1/1; width: 100%; height: auto; }
-.paint-toggle img + img { clip-path: inset(0 100% 0 0); transition: clip-path .65s ease-in-out; }
-.paint-toggle.after img + img { clip-path: inset(0); }
-.paint-toggle span { position: absolute; left: 3%; bottom: 5%; padding: .35em .8em; color: white; background: #101014cc; border-radius: 2em; font: 500 .9rem system-ui; }
-.paint-toggle:not(.after) span:last-child, .paint-toggle.after span:first-of-type { display: none; }
-@media(prefers-reduced-motion:reduce) { .paint-toggle img + img { transition: none; } }
+.paint-stage { display:grid; position:relative; margin-top:1rem; border-radius:14px; overflow:hidden; background:var(--bg); }
+.paint-stage > * { grid-area:1/1; width:100%; height:auto; transition:opacity .42s ease; }
+.paint-stage .paint-mask { fill:#cd48ff60; stroke:#fff; stroke-width:2; stroke-dasharray:8 5; filter:drop-shadow(0 0 2px #570947); }
+.paint-stage:not([data-state="1"]) svg, .paint-stage:not([data-state="2"]) img:last-child { opacity:0; }
+.paint-controls { display:flex; align-items:center; justify-content:center; gap:4px; margin-top:12px; }
+.paint-controls button { padding:8px clamp(5px,2vw,15px); border:1px solid transparent; color:var(--muted); background:none; border-radius:20px; font:inherit; font-size:clamp(12px,2vw,15px); cursor:pointer; }
+.paint-controls button[aria-pressed=true] { color:var(--ink); border-color:var(--accent); background:#d946ef13; }
+@media(prefers-reduced-motion:reduce){.paint-stage > * { transition:none; }}
+
+#features, .explore, #screenshots { scroll-margin-top: 100px; }
+.explore-heading span { display:block; text-align:left; color:var(--accent); margin-bottom:10px; font-weight:650; }
+.explore-content { display:grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); align-items:center; gap:clamp(24px,3vw,48px); margin-top:32px; }
+.explore-content .shot {align-self:center;}
+.explore-content h3 { margin:1.1em 0 .3em; font-size:18px; }
+.explore-content p { color:var(--muted); line-height:1.55; font-size:15px; margin:0; }
+@media(min-width: 921px){
+ #community .explore-content { grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); }
+ #community .shot { order:2; }
+ #tools .bento {grid-template-columns:repeat(6,minmax(0,1fr))}
+ #tools .tile {grid-column:span 2}
+ #tools .tile:nth-child(n+4) {grid-column:span 3}
+}
+@media(max-width:920px){.explore-content{grid-template-columns:1fr;gap:20px}}
 .reel {
   margin: 32px auto 0;
   border: 1px solid #35343f;
@@ -338,7 +354,23 @@ body:has(.viewer[open]) { overflow: hidden; }
   <script src="site/reel.js" defer></script>
   </section>
 
-  <section id="features">
+  <div id="features">
+  <section class="explore" id="library">
+    <div class="explore-heading"><span>Biblioteca inteligente</span><h2>Encontre a imagem mesmo sem lembrar do pedido</h2></div>
+    <div class="explore-content">
+      <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/pt-04-library.webp" alt="Biblioteca inteligente" loading="lazy" width="1600" height="1000"></button></figure>
+      <div><p>Lembra de uma raposa ruiva em um fundo azul? Busque por cor, etiqueta ou descrição. A busca semântica encontra imagens parecidas mesmo com outras palavras.</p><h3>Etiquetas em segundo plano</h3><p>Ative a análise local para classificar, marcar e avaliar novas imagens. A busca usa um índice e a galeria carrega miniaturas em vez dos originais.</p><h3>De cem versões a uma favorita</h3><p>Agrupe versões, encontre duplicatas e compare duas imagens com o controle deslizante. Reutilize a descrição, o modelo e os ajustes da favorita.</p></div>
+    </div>
+  </section>
+  <section class="explore" id="community">
+    <div class="explore-heading"><span>Modelos da comunidade</span><h2>De um exemplo à sua imagem</h2></div>
+    <div class="explore-content">
+      <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/pt-community.jpg" alt="Modelos da comunidade" loading="lazy" width="1600" height="1000"></button></figure>
+      <div><p>Explore Civitai, Hugging Face, CivArchive, ModelScope e OpenModelDB no estúdio. Encontre modelos, LoRAs e ampliadores sem trocar de aba.</p><h3>Experimente “pixel art”</h3><p>Escolha LoRA e compare downloads, avaliações e exemplos. Confira o modelo base e baixe a versão desejada. O estúdio usa as palavras de ativação fornecidas pelo autor.</p><h3>SFW e 18+</h3><p>Ative o conteúdo adulto do Civitai. O estúdio aceita links do Civitai Red e os níveis X e XXX. O acesso depende da sua conta e das regras da plataforma.</p></div>
+    </div>
+  </section>
+  </div>
+  <section id="tools">
     <h2>Recursos</h2>
     <div class="bento">
       <article class="tile">
@@ -350,11 +382,6 @@ body:has(.viewer[open]) { overflow: hidden; }
         <h3>Modelos e estilos</h3>
         <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/pt-03-models.webp" alt="Modelos: conjuntos com cálculo de VRAM e catálogos ao vivo." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Compare o tamanho e a memória necessária. Encontre uma LoRA no Civitai ou Hugging Face e use um exemplo como ponto de partida.</p>
-      </article>
-      <article class="tile">
-        <h3>Compare variações</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/pt-04-library.webp" alt="Biblioteca: galeria, filtro de cores e buscas salvas." loading="lazy" width="1600" height="1000" /></button></figure>
-        <p>Imagens do mesmo pedido ficam empilhadas. Busque por cor ou descrição, compare com o controle deslizante e marque as favoritas.</p>
       </article>
       <article class="tile">
         <h3>Edição com máscara</h3>
@@ -424,10 +451,14 @@ body:has(.viewer[open]) { overflow: hidden; }
     <h3>Edição por texto</h3>
     <figure class="paint-demo">
       <figcaption>Pinta o carro de verde-esmeralda. Mantém o mesmo carro e o fundo.</figcaption>
-      <button type="button" class="paint-toggle" aria-label="Original ↔ Pintura verde">
-        <img src="screenshots/coupe-before.webp" alt="Original" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Pintura verde" loading="lazy" width="1344" height="768" />
-        <span aria-hidden="true">Original</span><span aria-hidden="true">Pintura verde</span>
-      </button>
+      <div class="paint-stage" data-state="0">
+        <img src="screenshots/coupe-before.webp" alt="Original" loading="lazy" width="1344" height="768">
+        <svg viewBox="0 0 1344 768" aria-hidden="true" class="paint-mask">
+          <path d="M128 381Q127 369 144 369Q135 350 133 328Q140 294 154 292L175 288L308 190Q345 162 388 160C470 151 712 151 779 169Q801 171 815 186L883 262Q896 241 906 262Q909 273 900 279L908 290C987 302 1121 312 1160 338Q1197 362 1192 389Q1189 432 1169 448Q1195 450 1198 467Q1193 480 1160 483Q1152 505 1126 506L1108 515Q1100 592 1042 600Q978 604 953 554L780 561L715 548Q705 634 635 635Q562 642 545 532L311 482Q306 552 240 548Q180 546 187 433L148 386Z"/>
+        </svg>
+        <img src="screenshots/coupe-after.webp" alt="Pintura verde" loading="lazy" width="1344" height="768">
+      </div>
+      <div class="paint-controls"><button type="button" aria-pressed="true">Original</button><button type="button" aria-pressed="false">Máscara</button><button type="button" aria-pressed="false">Pintura verde</button></div>
     </figure>
     <div class="gallery">
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-01-create.webp" alt="Criar: prompt, ditado por voz, referências e ajustes do modelo." loading="lazy" width="1600" height="1000" /></button><figcaption>Criar: prompt, ditado por voz, referências e ajustes do modelo.</figcaption></figure>
@@ -532,23 +563,34 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
 </script>
 <script>
 {
-  const button = document.querySelector('.paint-toggle');
-  if (button) {
-    let timer;
+  const stage = document.querySelector('.paint-stage');
+  if (stage) {
+    const controls = Array.from(document.querySelectorAll('.paint-controls button'));
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    const flip = () => button.classList.toggle('after');
-    let manual = false;
-    button.addEventListener('click', () => { manual = true; clearInterval(timer); flip(); });
-    const watch = new IntersectionObserver(([entry]) => {
+    const images = Array.from(stage.querySelectorAll('img'));
+    let timer, visible = false, manual = false;
+    function show(i) {
+      stage.dataset.state = String(i);
+      controls.forEach((btn,n) => btn.setAttribute('aria-pressed', String(n === i)));
+    }
+    function sync() {
       clearInterval(timer);
-      if (entry.isIntersecting) button.querySelectorAll('img').forEach(img => { img.loading = 'eager'; });
-      if (entry.intersectionRatio >= 0.4 && !manual && !reduced.matches) {
-        timer = setInterval(() => {
-          if (Array.from(button.querySelectorAll('img')).every(img => img.naturalWidth)) flip();
-        }, 2600);
-      }
-    }, {threshold: 0.4});
-    watch.observe(button);
+      if (!visible || manual || reduced.matches || document.hidden || images.some(img=>!img.naturalWidth)) return;
+      timer = setInterval(() => show((Number(stage.dataset.state) + 1) % 3), 2200);
+    }
+    controls.forEach((btn,i)=>btn.addEventListener('click',()=>{
+      manual = stage.dataset.state !== String(i) || !manual;
+      show(i);
+      sync();
+    }));
+    images.forEach(img=>img.addEventListener('load',sync));
+    reduced.addEventListener('change',sync);
+    document.addEventListener('visibilitychange',sync);
+    new IntersectionObserver(([entry]) => {
+      visible = entry.intersectionRatio >= 0.35;
+      if (entry.isIntersecting) images.forEach(img => {img.loading='eager';});
+      sync();
+    }, {threshold:[0,0.35]}).observe(stage);
   }
 }
 </script>

@@ -1,3 +1,4 @@
+import { explore } from '../docs/site/explore.mjs';
 import { showreel } from '../docs/site/reel.mjs';
 import { openSync, readFileSync, readSync, closeSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -85,7 +86,7 @@ function page(lang) {
     ({ id, file: name }) => `<a href="${REPO}/releases/latest/download/${name}" data-package="${id}">${escape(s.platforms[id])}</a>`,
   ).join(' · ')}</p>`;
 
-  const tiles = STUDIO.bento
+  const tiles = STUDIO.bento.filter(({feature})=>feature!==2)
     .map(({ feature, shot: name }) => {
       const [title, body] = s.features[feature];
       const [width, height] = pictureSize(lang, name);
@@ -132,10 +133,14 @@ ${['10-color','09-compare'].map((key) => s.shots.find(([id]) => id === key))
     <h3>${escape(s.carTitle[3])}</h3>
     <figure class="paint-demo">
       <figcaption>${escape(s.paint[2])}</figcaption>
-      <button type="button" class="paint-toggle" aria-label="${escape(s.paint[0])} ↔ ${escape(s.paint[1])}">
-        ${['before','after'].map((key, i) => `<img src="screenshots/coupe-${key}.webp" alt="${escape(s.paint[i])}" loading="lazy" width="1344" height="768" />`).join('')}
-        <span aria-hidden="true">${escape(s.paint[0])}</span><span aria-hidden="true">${escape(s.paint[1])}</span>
-      </button>
+      <div class="paint-stage" data-state="0">
+        <img src="screenshots/coupe-before.webp" alt="${escape(s.paint[0])}" loading="lazy" width="1344" height="768">
+        <svg viewBox="0 0 1344 768" aria-hidden="true" class="paint-mask">
+          <path d="M128 381Q127 369 144 369Q135 350 133 328Q140 294 154 292L175 288L308 190Q345 162 388 160C470 151 712 151 779 169Q801 171 815 186L883 262Q896 241 906 262Q909 273 900 279L908 290C987 302 1121 312 1160 338Q1197 362 1192 389Q1189 432 1169 448Q1195 450 1198 467Q1193 480 1160 483Q1152 505 1126 506L1108 515Q1100 592 1042 600Q978 604 953 554L780 561L715 548Q705 634 635 635Q562 642 545 532L311 482Q306 552 240 548Q180 546 187 433L148 386Z"/>
+        </svg>
+        <img src="screenshots/coupe-after.webp" alt="${escape(s.paint[1])}" loading="lazy" width="1344" height="768">
+      </div>
+      <div class="paint-controls">${[s.paint[0],s.paint[3],s.paint[1]].map((text,i)=>`<button type="button" aria-pressed="${i===0}">${escape(text)}</button>`).join('')}</div>
     </figure>
     <div class="gallery">
 ${extraShots
@@ -257,7 +262,10 @@ ${nav}
     ${showreel(lang, escape)}
   </section>
 
-  <section id="features">
+  <div id="features">
+${explore(lang, escape)}
+  </div>
+  <section id="tools">
     <h2>${escape(s.featuresTitle)}</h2>
     <div class="bento">
 ${tiles}
@@ -346,23 +354,34 @@ fetch('https://api.github.com/repos/${REPO.replace('https://github.com/', '')}/r
 </script>
 <script>
 {
-  const button = document.querySelector('.paint-toggle');
-  if (button) {
-    let timer;
+  const stage = document.querySelector('.paint-stage');
+  if (stage) {
+    const controls = Array.from(document.querySelectorAll('.paint-controls button'));
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    const flip = () => button.classList.toggle('after');
-    let manual = false;
-    button.addEventListener('click', () => { manual = true; clearInterval(timer); flip(); });
-    const watch = new IntersectionObserver(([entry]) => {
+    const images = Array.from(stage.querySelectorAll('img'));
+    let timer, visible = false, manual = false;
+    function show(i) {
+      stage.dataset.state = String(i);
+      controls.forEach((btn,n) => btn.setAttribute('aria-pressed', String(n === i)));
+    }
+    function sync() {
       clearInterval(timer);
-      if (entry.isIntersecting) button.querySelectorAll('img').forEach(img => { img.loading = 'eager'; });
-      if (entry.intersectionRatio >= 0.4 && !manual && !reduced.matches) {
-        timer = setInterval(() => {
-          if (Array.from(button.querySelectorAll('img')).every(img => img.naturalWidth)) flip();
-        }, 2600);
-      }
-    }, {threshold: 0.4});
-    watch.observe(button);
+      if (!visible || manual || reduced.matches || document.hidden || images.some(img=>!img.naturalWidth)) return;
+      timer = setInterval(() => show((Number(stage.dataset.state) + 1) % 3), 2200);
+    }
+    controls.forEach((btn,i)=>btn.addEventListener('click',()=>{
+      manual = stage.dataset.state !== String(i) || !manual;
+      show(i);
+      sync();
+    }));
+    images.forEach(img=>img.addEventListener('load',sync));
+    reduced.addEventListener('change',sync);
+    document.addEventListener('visibilitychange',sync);
+    new IntersectionObserver(([entry]) => {
+      visible = entry.intersectionRatio >= 0.35;
+      if (entry.isIntersecting) images.forEach(img => {img.loading='eager';});
+      sync();
+    }, {threshold:[0,0.35]}).observe(stage);
   }
 }
 </script>

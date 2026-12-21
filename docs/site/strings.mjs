@@ -32,7 +32,7 @@ export const STRINGS = {
     closeShot: 'Close screenshot',
     shotsTitle: 'Screenshots',
     shotsSub: 'The studio itself, in your language.',
-    paint: ["Original", "Green paint", "Repaint the car emerald green. Keep the same car and background."],
+    paint: ["Original", "Green paint", "Repaint the car emerald green. Keep the same car and background.", "Mask"],
     carTitle: ["Generation from noise", "One-click object selection", "Masked inpainting", "Editing with a prompt"],
     watchProgress: "Watch an image take shape",
     shots: [
@@ -128,7 +128,7 @@ export const STRINGS = {
     closeShot: 'Закрыть снимок',
     shotsTitle: 'Скриншоты',
     shotsSub: 'Интерфейс студии на русском языке.',
-    paint: ["Исходник", "Зелёный кузов", "Перекрась кузов в изумрудно-зелёный. Сохрани машину и фон."],
+    paint: ["Исходник", "Зелёный кузов", "Перекрась кузов в изумрудно-зелёный. Сохрани машину и фон.", "Маска"],
     carTitle: ["Генерация из шума", "Выделение объекта одним кликом", "Инпейнтинг по маске", "Редактирование по тексту"],
     watchProgress: "Посмотреть, как появляется картинка",
     shots: [
@@ -224,7 +224,7 @@ export const STRINGS = {
     closeShot: 'Cerrar captura',
     shotsTitle: 'Capturas de pantalla',
     shotsSub: 'La interfaz del estudio en tu idioma.',
-    paint: ["Original", "Pintura verde", "Pinta el coche de verde esmeralda. Conserva el mismo coche y el fondo."],
+    paint: ["Original", "Pintura verde", "Pinta el coche de verde esmeralda. Conserva el mismo coche y el fondo.", "Máscara"],
     carTitle: ["Generación a partir del ruido", "Selección con un clic", "Retoque con máscara", "Edición por texto"],
     watchProgress: "Ver cómo se genera una imagen",
     shots: [
@@ -320,7 +320,7 @@ export const STRINGS = {
     closeShot: 'Fermer la capture',
     shotsTitle: 'Captures d’écran',
     shotsSub: 'L’interface du studio dans votre langue.',
-    paint: ["Original", "Peinture verte", "Repeins la voiture en vert émeraude. Garde la même voiture et le même décor."],
+    paint: ["Original", "Peinture verte", "Repeins la voiture en vert émeraude. Garde la même voiture et le même décor.", "Masque"],
     carTitle: ["Génération à partir du bruit", "Sélection en un clic", "Retouche au masque", "Retouche par instruction écrite"],
     watchProgress: "Voir l’image prendre forme",
     shots: [
@@ -416,7 +416,7 @@ export const STRINGS = {
     closeShot: 'Fechar captura',
     shotsTitle: 'Capturas de tela',
     shotsSub: 'O estúdio no seu idioma.',
-    paint: ["Original", "Pintura verde", "Pinta o carro de verde-esmeralda. Mantém o mesmo carro e o fundo."],
+    paint: ["Original", "Pintura verde", "Pinta o carro de verde-esmeralda. Mantém o mesmo carro e o fundo.", "Máscara"],
     carTitle: ["Geração a partir de ruído", "Seleção com um clique", "Retoque com máscara", "Edição por texto"],
     watchProgress: "Veja a imagem ganhar forma",
     shots: [
@@ -512,7 +512,7 @@ export const STRINGS = {
     closeShot: '关闭截图',
     shotsTitle: '界面截图',
     shotsSub: '应用真实界面（简体中文）。',
-    paint: ["原图", "绿色车身", "将车身改为祖母绿，保留原车和背景。"],
+    paint: ["原图", "绿色车身", "将车身改为祖母绿，保留原车和背景。", "蒙版"],
     carTitle: ["从噪声生成图像", "一键选择对象", "蒙版局部重绘", "文字指令编辑"],
     watchProgress: "观看图像生成过程",
     shots: [
