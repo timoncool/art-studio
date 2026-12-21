@@ -1,5 +1,6 @@
 import { createWorksSearch } from "../create/search/searchStore";
 import { isSortedOrder, worksQuery, type SearchState } from "../create/search/worksQuery";
+import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
 import { transferImages } from "../create/imageTransfer";
 import { art, ArtError, type WorksQuery } from "../../lib/art";
 import { createLibraryBatch } from "./libraryBatch";
@@ -56,7 +57,9 @@ export const useLibrarySearch = createWorksSearch({
 });
 
 function saveWork(id: string) {
-  return transferImages([{ name: id, work: id, source: art.fileUrl(id), original: true }]);
+  const format = defaultWorkFormat();
+  const original = format === "original";
+  return transferImages([{ name: original ? id : id + "." + format, work: id, source: exportUrl(art.fileUrl(id), format), original }]);
 }
 
 export const useLibraryBatch = createLibraryBatch({

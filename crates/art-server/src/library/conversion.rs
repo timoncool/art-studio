@@ -3,6 +3,15 @@ use super::*;
 use crate::platform::fs::write_atomic;
 impl Library {
     pub(crate) fn convert_master(&self, id: &str, ext: &str) -> Result<String, LibraryError> {
+        self.convert_with_trash(id, ext, |path| trash::delete(path).map_err(|e| io(path, e)))
+    }
+
+    fn convert_with_trash(
+        &self,
+        id: &str,
+        ext: &str,
+        recycle: impl FnOnce(&std::path::Path) -> Result<(), LibraryError>,
+    ) -> Result<String, LibraryError> {
         let format = match ext {
             "jph" => art_media::Format::Jph,
             "jxl" => art_media::Format::Jxl,
@@ -92,11 +101,44 @@ impl Library {
             let _ = std::fs::remove_file(&dest);
             return Err(io(&path, e));
         }
-        drop(guard);
-        trash::delete(&path).map_err(|e| io(&path, e))?;
+        // Hold the index guard until cleanup finishes. If Windows refuses to
+        // recycle the old master, keep the old record and make retry possible.
+        if let Err(error) = recycle(&path) {
+            if path.try_exists().map_err(|e| io(&path, e))? {
+                let undo = conn.unchecked_transaction().map_err(|e| io(&path, e))?;
+                undo.execute(
+                    "UPDATE works SET file=?1 WHERE id=?2 AND file=?3",
+                    rusqlite::params![work.file, id, new],
+                ).map_err(|e| io(&path, e))?;
+                write_atomic(&side, &original).map_err(LibraryError::Io)?;
+                if let Err(e) = undo.commit() {
+                    write_atomic(&side, &side_bytes).map_err(LibraryError::Io)?;
+                    return Err(io(&path, e));
+                }
+                std::fs::remove_file(&dest).map_err(|e| io(&dest, e))?;
+                return Err(error);
+            }
+        }
         Ok(new)
     }
 }
+#[test]
+fn failed_trash_leaves_original_and_allows_retry() {
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path().join("data"));
+    let work = lib.add(super::tests::new_work("busy-master", 1)).unwrap();
+    let path = lib.image(&work.id).unwrap();
+    let side = files::sidecar_of(&path);
+    let bytes = std::fs::read(&side).unwrap();
+    assert!(lib.convert_with_trash(&work.id, "webp", |_| Err(LibraryError::Io("locked".into()))).is_err());
+    assert_eq!(lib.image(&work.id).unwrap(), path);
+    assert_eq!(std::fs::read(side).unwrap(), bytes);
+    assert!(!path.with_extension("webp").exists());
+    lib.convert_master(&work.id, "webp").unwrap();
+    let png = Library::png_for_display(&lib.image(&work.id).unwrap(), &work.id).unwrap();
+    assert!(png.starts_with(b"\x89PNG"));
+}
+
 #[test]
 fn convert_preserves_pixels_and_marks() {
     let tmp = tempfile::tempdir().unwrap();

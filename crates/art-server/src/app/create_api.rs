@@ -893,7 +893,7 @@ pub(super) async fn work_display(State(state): State<AppState>, AxPath(id): AxPa
     enum View{File(std::path::PathBuf),Png(Vec<u8>)}
     match joined(tokio::task::spawn_blocking(move||{
         let path=library.image(&id)?;
-        if matches!(path.extension().and_then(|v|v.to_str()),Some("jph"|"jxl")){
+        if matches!(path.extension().and_then(|v|v.to_str()),Some("jph"|"jxl"|"webp")){
             crate::library::Library::png_for_display(&path,&id).map(View::Png)
         }else{Ok(View::File(path))}
     }).await){
@@ -1222,6 +1222,29 @@ mod library_tests {
         }
         assert_eq!(set(json!({"kept":false})).await.unwrap().status(), StatusCode::OK);
         assert_eq!(get_json(&app, pending).await["works"][0]["id"], id);
+    }
+
+    #[tokio::test]
+    async fn webp_master_is_png_for_canvas_and_webp_for_original_download() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let work = state.library.add(library::tests::new_work("canvas", 7)).unwrap();
+        state.library.convert_master(&work.id, "webp").unwrap();
+        let app = crate::build_router(state);
+        for (suffix, mime, magic) in [
+            ("display", "image/png", b"\x89PNG".as_slice()),
+            ("file?original=true", "image/webp", b"RIFF".as_slice()),
+        ] {
+            let request = Request::builder()
+                .uri(format!("/works/{}/{suffix}", work.id))
+                .header(header::HOST, "127.0.0.1:8798")
+                .body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], mime);
+            let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            assert!(bytes.starts_with(magic));
+        }
     }
 
     #[tokio::test]
