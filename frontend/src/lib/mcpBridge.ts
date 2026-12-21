@@ -399,7 +399,9 @@ const builtIn: Record<string, Handler> = {
     // a window that is minimised or covered draws no frames, and the copy waits for one
     if (document.visibilityState === "hidden") throw bridgeError("hidden");
     const scale = Math.min(1, (numberArg("ui_screenshot", args, "max_width") ?? 1600) / window.innerWidth);
-    const data = await domToJpeg(document.documentElement, { scale, quality: 0.9, width: window.innerWidth, height: window.innerHeight, backgroundColor: getComputedStyle(document.body).backgroundColor, onCloneEachNode: maskSecret, onCloneNode: showChosenOptions });
+    // Offscreen lazy previews may never load. The default 30 s per media
+    // wait consumes the entire MCP deadline before the page can be encoded.
+    const data = await domToJpeg(document.documentElement, { timeout: 2000, scale, quality: 0.9, width: window.innerWidth, height: window.innerHeight, backgroundColor: getComputedStyle(document.body).backgroundColor, onCloneEachNode: maskSecret, onCloneNode: showChosenOptions });
     return { image: data.replace(/^data:image\/jpeg;base64,/, ""), mime: "image/jpeg", text: `${window.innerWidth}x${window.innerHeight} window` };
   },
   read_page: (args) => {

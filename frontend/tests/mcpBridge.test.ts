@@ -1,3 +1,4 @@
+import { domToJpeg } from "modern-screenshot";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
@@ -11,6 +12,8 @@ import {
 import en from "../src/locales/en.json";
 
 /** The stream the studio opens to the page, driven by the test. */
+vi.mock("modern-screenshot", () => ({ domToJpeg: vi.fn(async () => "data:image/jpeg;base64,/9j/2Q==") }));
+
 class FakeStream {
   static last: FakeStream | null = null;
   onmessage: ((message: { data: string }) => void | Promise<void>) | null = null;
@@ -45,6 +48,16 @@ afterAll(() => {
 });
 
 describe("the page's side of the bridge", () => {
+  it("bounds the wait for offscreen media without dropping the screenshot privacy hooks", async () => {
+    const stream = FakeStream.last!;
+    await stream.send({ window: 7 });
+    document.body.innerHTML = '<img loading="lazy" src="/pending-preview">';
+    await stream.send({ id: "shot", window: 7, command: "screenshot", args: {} });
+    expect(domToJpeg).toHaveBeenCalledWith(document.documentElement, expect.objectContaining({
+      timeout: 2000, onCloneEachNode: maskSecret, onCloneNode: showChosenOptions,
+    }));
+  });
+
   it("answers a command for its window by the command's id, and ignores another window's", async () => {
     const stream = FakeStream.last!;
     expect(stream.url.endsWith("/mcp/window")).toBe(true);
