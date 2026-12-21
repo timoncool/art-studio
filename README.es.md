@@ -4,26 +4,19 @@
 
 # Art Studio
 
-[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · **Español** · [Français](README.fr.md) · [Português](README.pt.md)
-
 **Crea y edita imágenes con modelos abiertos de IA en tu propia computadora: FLUX.3 Image Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 y MiniMax H3-Image en una sola aplicación nativa. Sin Python, sin nube y sin suscripción.**
 
-[![Versión](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
-[![Licencia](https://img.shields.io/github/license/timoncool/art-studio?style=flat-square)](LICENSE)
+[![Licencia](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Estrellas](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
+[![Versión](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/timoncool/art-studio/total?style=flat-square)](https://github.com/timoncool/art-studio/releases)
 [![Último commit](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
-[![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![Estado](https://img.shields.io/badge/status-1.0.0-3b82f6?style=flat-square)](#estado)
 
-**[Sitio web](https://timoncool.github.io/art-studio/es.html)** · **[Descargar](https://github.com/timoncool/art-studio/releases/latest)**
+[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh.md) · **Español** · [Français](README.fr.md) · [Português](README.pt.md)
 
 ![Art Studio: creación de una imagen](docs/screenshots/es-01-create.webp)
 
 </div>
-
-> **[Art Studio 1.0.0](CHANGELOG.md)** Descarga los instaladores para Windows, Linux y macOS en la página de [Releases](https://github.com/timoncool/art-studio/releases/latest). El motor y el catálogo de modelos se actualizan de forma independiente a la aplicación.
-
-**Mac (Apple Silicon, macOS 13+).** Abre el DMG, arrastra Art Studio a Aplicaciones y ábrelo desde allí. Para generar imágenes en local, descarga los archivos sugeridos desde la aplicación. No necesitas instalar Metal por separado.
 
 ## Qué es
 

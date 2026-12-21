@@ -4,26 +4,19 @@
 
 # Art Studio
 
-**English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
-
 **Create and edit images with open AI models on your own computer — FLUX.3 Image Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 and MiniMax H3-Image in one native app. No Python, no cloud, no subscription.**
 
-[![Release](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
-[![License](https://img.shields.io/github/license/timoncool/art-studio?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
+[![Release](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/timoncool/art-studio/total?style=flat-square)](https://github.com/timoncool/art-studio/releases)
 [![Last commit](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
-[![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![Status](https://img.shields.io/badge/status-1.0.0-3b82f6?style=flat-square)](#status)
 
-</div>
-
-> **[Art Studio 1.0.0](CHANGELOG.md)** Download installers for Windows, Linux and macOS on the [Releases](https://github.com/timoncool/art-studio/releases/latest) page. Engine builds and model catalogues update independently from the app.
-
-**Mac (Apple silicon, macOS 13+).** Open the DMG, drag Art Studio to Applications and launch it there. For local generation, download the suggested files in the app. No separate Metal installer is needed.
-
-**[Website](https://timoncool.github.io/art-studio/)** · **[Download](https://github.com/timoncool/art-studio/releases/latest)**
+**English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
 ![Art Studio — creating a picture](docs/screenshots/en-01-create.webp)
+
+</div>
 
 ## What it is
 

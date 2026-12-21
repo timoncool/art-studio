@@ -4,26 +4,19 @@
 
 # Art Studio
 
-[English](README.md) · [Русский](README.ru.md) · **简体中文** · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
-
 **在自己的电脑上用开放的 AI 模型创作和编辑图像：一个原生应用，集成 FLUX.3 Image Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0 和 MiniMax H3-Image。无需 Python、云服务或订阅。**
 
-[![发行版](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
-[![许可证](https://img.shields.io/github/license/timoncool/art-studio?style=flat-square)](LICENSE)
+[![许可证](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![星标](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
+[![发行版](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/timoncool/art-studio/total?style=flat-square)](https://github.com/timoncool/art-studio/releases)
 [![最近提交](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
-[![持续集成](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![版本](https://img.shields.io/badge/status-1.0.0-3b82f6?style=flat-square)](#开发状态)
 
-**[官网](https://timoncool.github.io/art-studio/zh.html)** · **[下载](https://github.com/timoncool/art-studio/releases/latest)**
+[English](README.md) · [Русский](README.ru.md) · **简体中文** · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
 ![Art Studio：正在生成图像](docs/screenshots/zh-01-create.webp)
 
 </div>
-
-> **[Art Studio 1.0.0](CHANGELOG.md)** 请在 [Releases](https://github.com/timoncool/art-studio/releases/latest) 页面下载 Windows、Linux 和 macOS 安装包。引擎和模型目录可独立于应用程序更新。
-
-**Mac（Apple 芯片，macOS 13 或更高版本）.** 打开 DMG，将 Art Studio 拖入“应用程序”文件夹，然后从该文件夹启动。要在本地生成图片，请在应用内下载推荐的文件，无需单独安装 Metal。
 
 ## 项目简介
 
