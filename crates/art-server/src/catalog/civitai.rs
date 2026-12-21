@@ -18,6 +18,7 @@ const ID: &str = "civitai";
 const HOST: &str = "civitai.com";
 const API: &str = "https://civitai.com/api/v1";
 /// Where "open on the site" leads while the "18+" switch is on: the same site with its adult content.
+const ALL_PUBLIC_LEVELS: u32 = 1 | 2 | 4 | 8 | 16; // PG, PG-13, R, X, XXX
 const ADULT_SITE: &str = "https://civitai.red";
 const SITE: &str = "https://civitai.com";
 /// Examples with their parameters read for the newest version of a page.
@@ -557,7 +558,8 @@ async fn load(ctx: &Ctx<'_>, id: &str, adult: bool) -> Result<Entry, CatalogErro
             let mini: Mini = get(ctx, url(&format!("/model-versions/mini/{version}"), &[]), &version).await?;
             let mut params = vec![("modelVersionId", version.clone()), ("withMeta", "true".into()), ("limit", FEED_EXAMPLES.to_string())];
             if adult {
-                params.push(("nsfw", "X".into()));
+                // Images use a level mask, unlike the boolean on /models.
+                params.push(("browsingLevel", ALL_PUBLIC_LEVELS.to_string()));
             }
             let feed: Feed = get(ctx, url("/images", &params), &version).await?;
             (Some(mini), Some(feed))
@@ -648,6 +650,19 @@ mod tests {
         assert_eq!(marked(&card.versions[3].hashes[0]), (true, Some("outdated")), "the oldest version is here: newer ones of the same base exist");
         assert_eq!(marked(&card.versions[0].hashes[0]), (true, Some("installed")));
         assert_eq!(marked(&"0".repeat(64)), (false, None));
+    }
+
+    #[test]
+    fn all_public_image_levels_survive_the_civitai_feed() {
+        assert_eq!(ALL_PUBLIC_LEVELS, 31);
+        for (bits, expected) in [(1, 0), (2, 1), (4, 2), (8, 3), (16, 4)] {
+            let image: FeedImage = serde_json::from_value(serde_json::json!({
+                "url": "https://image.civitai.com/example.jpeg",
+                "browsingLevel": bits,
+                "nsfwLevel": if bits >= 8 { "X" } else { "None" }
+            })).unwrap();
+            assert_eq!(feed_example(&image).media.adult_level, expected);
+        }
     }
 
     #[test]

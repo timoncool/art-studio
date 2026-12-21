@@ -17,7 +17,7 @@ import { cancelExampleDownload } from "../src/components/models/toCreate";
 import en from "../src/locales/en.json";
 import "../src/lib/i18n";
 import {
-  baseWord, blurRadius, clampTile, columnsFor, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
+  baseWord, civitaiLinkOptions, blurRadius, clampTile, columnsFor, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
   familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, linkArrived, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
   duplicateCopyCounts, shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
   assetOf, authorKey, downloadsMark, earlierKey, failedDownloads, earlierOf, favouriteCards, favouriteOf, finishedRow, ignoredModel, ignoredOf, ignoredVersion, keptFavourites, keptFinished, keptHide, keptWords, NOT_IGNORED, oldFiles, replacedBy, withFinished,
@@ -258,6 +258,12 @@ describe("sending a catalogue example to Create", () => {
 describe("the find-or-add field", () => {
   it("reads a link to a Civitai model page as that model", () => {
     expect(recognise("https://civitai.com/models/12345/some-name?modelVersionId=9")).toEqual({ kind: "entry", source: "civitai", id: "12345" });
+    expect(civitaiLinkOptions("https://civitai.red/models/77/name?modelVersionId=42")).toEqual({ red: true, preferredVersion: "42" });
+    expect(civitaiLinkOptions("https://civitai.red.example/models/77")).toEqual({});
+    for (const level of [3, 4]) {
+      expect(blurRadius(level, 200, true)).toBe(0);
+      expect(blurRadius(level, 200, false)).toBeGreaterThan(0);
+    }
     expect(recognise(" civitai.red/models/77 ")).toEqual({ kind: "entry", source: "civitai", id: "77" });
     expect(recognise("https://www.civitai.com/models/5")).toEqual({ kind: "entry", source: "civitai", id: "5" });
   });

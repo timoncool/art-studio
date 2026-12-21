@@ -35,6 +35,18 @@ function address(text: string): URL | null {
 }
 
 /** What the "find or add" field holds: a link to a model page of Civitai or Hugging Face, an `owner/name` id, or a word. */
+/** Opening a Red link requests its catalogue without changing global blur preferences. */
+export function civitaiLinkOptions(input: string) {
+  const url = address(input.trim());
+  const host = url?.hostname.toLowerCase().replace(/^www\./, "");
+  if (!url || !host || !CIVITAI_HOSTS.has(host) || !/^\/models\/\d+(?:\/|$)/.test(url.pathname)) return {};
+  const version = url.searchParams.get("modelVersionId");
+  return {
+    ...(host === "civitai.red" ? { red: true } : {}),
+    ...(version && /^\d+$/.test(version) ? { preferredVersion: version } : {}),
+  };
+}
+
 export function recognise(input: string, activeSource?: string): Found {
   const text = input.trim();
   const url = address(text);

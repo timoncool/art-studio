@@ -30,7 +30,7 @@ import ModelTile from "./ModelTile";
 import SelectionBar, { MineBar } from "./SelectionBar";
 import SetTiles from "./SetTiles";
 import TileMenu, { type MenuItem } from "./TileMenu";
-import { authorKey, cardAsset, favouriteCards, gridTakes, ignoredModel, ignoredOf, KINDS, linkArrived, matchesWord, modelSiteUrl, offeredFamilies, PERIODS, primaryFile, programFamilies, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
+import { authorKey, cardAsset, favouriteCards, gridTakes, ignoredModel, ignoredOf, KINDS, linkArrived, matchesWord, modelSiteUrl, offeredFamilies, PERIODS, primaryFile, programFamilies, civitaiLinkOptions, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
 import { MINE, RECOMMENDED, useModels } from "./modelsStore";
 import { usePicks } from "./picksStore";
 import "./models.css";
@@ -207,7 +207,7 @@ export default function ModelsScreen() {
   const openFound = (typed: string): boolean => {
     const found = recognise(typed, source?.id);
     if (found.kind !== "entry") return false;
-    void act.open({ source: found.source, id: found.id });
+    void act.open({ source: found.source, id: found.id, ...civitaiLinkOptions(typed) });
     return true;
   };
   const toTab = (id: string, byMouse: boolean) => {
@@ -359,8 +359,13 @@ export default function ModelsScreen() {
               </select>
             )}
             <button type="button" className={`md-adult${adult ? " on" : ""}`} role="switch" aria-checked={adult} title={t("models.adultHint")} aria-label={t("models.adultHint")} onClick={() => act.setAdult(!adult)}>
-              <span className="md-tg" /><span className="mono">18+</span>
+              <span className="md-tg" /><span className="mono">{source.id === "civitai" ? "Red · 18+" : "18+"}</span>
             </button>
+            {source.id === "civitai" && adult && (
+              <a className="md-btn" href="https://civitai.red/images" target="_blank" rel="noreferrer">
+                {t("models.redGallery")} <ExternalLink size={14} />
+              </a>
+            )}
           </div>
         )}
       </header>

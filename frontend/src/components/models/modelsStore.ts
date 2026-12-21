@@ -48,7 +48,7 @@ function savedFilters(): Record<string, unknown> {
   return kept && typeof kept === "object" ? (kept as Record<string, unknown>) : {};
 }
 
-export type Opened = { source: string; id: string; preferredVersion?: string; focusFiles?: string[] };
+export type Opened = { source: string; id: string; preferredVersion?: string; red?: boolean; focusFiles?: string[] };
 type Phase = "idle" | "loading" | "ready" | "failed";
 
 type State = {
@@ -145,7 +145,8 @@ export const useModels = create<State>((set, get) => {
   let typing: ReturnType<typeof setTimeout> | undefined;
   const sourceOf = (state: State) => state.sources.find((source) => source.id === state.tab);
   const keyOf = (card: Pick<Card, "source" | "id">) => `${card.source}:${card.id}`;
-  const adultFor = (state: State, source: string) => state.adult && !!state.sources.find((one) => one.id === source)?.adult_toggle;
+  const adultFor = (state: State, source: string, red = false) =>
+    (source === "civitai" && red) || (state.adult && !!state.sources.find((one) => one.id === source)?.adult_toggle);
   const offered = (state: State) => offeredFamilies(siteFamilies(useCreate.getState().models), state.hiddenBases).map((family) => family.id);
   const keepFilters = (filters: Record<string, Filters>) =>
     keep(FILTERS_KEY, JSON.stringify(Object.fromEntries(Object.entries(filters).map(([id, one]) => [id, { ...one, text: "" }]))));
@@ -369,7 +370,7 @@ export const useModels = create<State>((set, get) => {
       const mine = ++entryAsk;
       set({ opened, entry: null, entryPhase: "loading", entryProblem: null, rereadProblem: null, version: null, installing: null });
       try {
-        const entry = await catalog.entry(opened.source, opened.id, adultFor(state, opened.source));
+        const entry = await catalog.entry(opened.source, opened.id, adultFor(state, opened.source, opened.red));
         if (mine === entryAsk) {
           const version = entry.versions.find(v => v.id === opened.preferredVersion) ?? entry.versions[0];
           set((now) => ({ entry, entryPhase: "ready", version: version?.id ?? null, ...learned(now, entry) }));
@@ -386,7 +387,7 @@ export const useModels = create<State>((set, get) => {
       if (state.entryPhase === "loading") return get().open(opened);
       const mine = ++entryAsk;
       try {
-        const entry = await catalog.entry(opened.source, opened.id, adultFor(state, opened.source));
+        const entry = await catalog.entry(opened.source, opened.id, adultFor(state, opened.source, opened.red));
         if (mine !== entryAsk) return;
         set((now) => {
           const kept = entry.versions.find((one) => one.id === now.version) ?? entry.versions[0];

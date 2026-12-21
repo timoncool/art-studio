@@ -422,7 +422,7 @@ export default function ModelPage({ families, install }: { families: Family[]; i
               {hidden ? <UserCheck size={18} /> : <UserMinus size={18} />}
             </button>
           )}
-          {card && <a className="md-btn" href={modelSiteUrl(card, adult)} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
+          {card && <a className="md-btn" href={modelSiteUrl(card, adult || !!opened?.red)} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
           <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={act.close}><X size={18} /></button>
         </header>
         {phase === "loading" && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loading")}</div>}

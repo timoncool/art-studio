@@ -52,6 +52,7 @@ export function Community({ base, alternatives, selected, choose, offline, insta
   choose: (id: string) => void; offline: boolean; installed: (v: FamilyView) => boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const adult = useModels((state) => state.adult);
   const [expanded, setExpanded] = useState(false);
   const compact = new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 });
   const items = base?.edition?.featured ?? [];
@@ -65,7 +66,7 @@ export function Community({ base, alternatives, selected, choose, offline, insta
         {expanded ? t("editions.less") : t("editions.more", { n: count })}
       </button>}
       {query && !offline && <>
-        <a href={"https://civitai.com/search/models?query=" + query} target="_blank" rel="noreferrer">
+        <a href={(adult ? "https://civitai.red" : "https://civitai.com") + "/search/models?query=" + query} target="_blank" rel="noreferrer">
           <Search size={13} /> Civitai <ExternalLink size={12} />
         </a>
         <a href={"https://huggingface.co/models?search=" + query} target="_blank" rel="noreferrer">

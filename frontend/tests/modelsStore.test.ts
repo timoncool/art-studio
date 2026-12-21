@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { modelSiteUrl } from "../src/components/models/modelsLogic";
+import { civitaiLinkOptions, modelSiteUrl } from "../src/components/models/modelsLogic";
 import { CatalogFailure, type Card, type Entry, type FileAsk, type Page, type SourceInfo } from "../src/lib/catalog";
 
 const entryOf = vi.fn();
@@ -496,4 +496,15 @@ describe("models and files chosen for a batch", () => {
     expect(enqueue.mock.calls.map((call) => [(call[0] as FileAsk).file, call[3]])).toEqual([["a.safetensors", "https://site/5"]]);
     expect(usePicks.getState().picks.map((one) => one.key)).toEqual(["civitai:6", "civitai:7:9:z.safetensors"]);
   });
+});
+
+it("loads a Red link and its selected version without changing the global blur setting", async () => {
+  entryOf.mockResolvedValue(entry("5", ["9", "7"]));
+  await useModels.getState().open({ source: "civitai", id: "5", ...civitaiLinkOptions("https://civitai.red/models/5?modelVersionId=7") });
+  expect(entryOf).toHaveBeenCalledWith("civitai", "5", true);
+  expect(useModels.getState().version).toBe("7");
+  expect(useModels.getState().adult).toBe(false);
+  await useModels.getState().reread();
+  expect(entryOf).toHaveBeenLastCalledWith("civitai", "5", true);
+  expect(useModels.getState().version).toBe("7");
 });

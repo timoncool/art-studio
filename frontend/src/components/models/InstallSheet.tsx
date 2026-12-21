@@ -21,7 +21,7 @@ export default function InstallSheet({ entry, version, file, free, families, onC
 }) {
   const { t } = useTranslation();
   useEscapeLayer(onClose);
-  const adult = useModels((s) => s.adult);
+  const adult = useModels((s) => s.adult || (entry.source === "civitai" && s.opened?.id === entry.id && !!s.opened.red));
   const source = useModels((s) => s.sources.find((one) => one.id === entry.source));
   const bytes = Number.isInteger(file.bytes) && file.bytes > 0 ? file.bytes : 0;
   const statedHash = file.sha256?.trim();

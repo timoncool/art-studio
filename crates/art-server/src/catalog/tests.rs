@@ -49,6 +49,28 @@ async fn what_a_site_cannot_answer_is_refused_before_anything_is_sent() {
 }
 
 #[tokio::test]
+async fn civitai_red_loads_all_levels_and_keeps_x_and_xxx_examples_distinct() {
+    let secrets = tempfile::tempdir().unwrap();
+    let feed = r#"{"items":[
+        {"url":"https://image.civitai.com/sample/one/x.jpeg","nsfwLevel":"X","browsingLevel":8},
+        {"url":"https://image.civitai.com/sample/two/xxx.jpeg","nsfwLevel":"X","browsingLevel":16}
+    ]}"#;
+    let fake = Fake::new(vec![
+        ("/api/v1/models/3054036?nsfw=true", vec![Ok(Reply::ok(EARLY))]),
+        ("/api/v1/model-versions/mini/3473695", vec![Ok(Reply::ok(MINI_EARLY))]),
+        ("/api/v1/images?modelVersionId=3473695", vec![Ok(Reply::ok(feed))]),
+    ]);
+    let catalog = catalog(fake.clone(), secrets.path());
+    let entry = catalog.entry("civitai", "3054036", true).await.unwrap();
+    assert_eq!(entry.card.url, "https://civitai.red/models/3054036");
+    let version = &entry.versions[0];
+    assert_eq!(version.files[0].needs_key, Some(true));
+    let levels: Vec<_> = version.examples.iter().map(|item| item.media.adult_level).collect();
+    assert!(levels.ends_with(&[3, 4]), "{levels:?}");
+    assert!(fake.requests().iter().any(|(url, _)| url.contains("browsingLevel=31")));
+}
+
+#[tokio::test]
 async fn a_civitai_page_asks_the_model_its_newest_version_and_its_examples() {
     let secrets = tempfile::tempdir().unwrap();
     let fake = Fake::new(vec![
