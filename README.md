@@ -82,19 +82,25 @@ Canvas — layers, masks, region redraw and upscale:
 
 ![Canvas — layers, masks, region redraw and upscale](docs/screenshots/en-05-canvas.webp)
 
+[Explore all the screenshots](https://timoncool.github.io/art-studio/#screenshots) · [Watch an image take shape (GIF)](https://timoncool.github.io/art-studio/screenshots/progress.gif)
+
 ## Speed & memory (RTX 4090, 1024×1024)
 
-Measured under Windows 11 with CUDA 13 (`1024×1024`, same prompt, warm = cached weights / cold = model load + encoding):
+Two consecutive 1024×1024 images for each prompt on an RTX 4090 (24 GB), Windows 11 and CUDA 13. The first includes loading the model. Both times include input preparation, sampling and decoding, not queueing or file export. VRAM is the highest reading for the whole card.
 
-| Model | For | 1× 1024×1024 (warm / cold) | 4× 1024×1024 (warm / cold) | Steps | Download | Peak VRAM |
-|---|---|---|---:|---:|---:|---:|
-| FLUX.3 Image Klein (Q4_K_M) | Fast everyday pictures & reference editing | 6.1 s / 8.3 s | 28.2 s / 30.3 s | 16 | 6.5 GB | 9.3 GB |
-| Qwen-Image 2.1 Turbo (Q8_0) | Main fast model with strong prompt adherence | 4.7 s / 9.4 s | 20.2 s / 26.2 s | 8 | 17.1 GB | 20.9 GB |
-| MiniMax H3-Image (Q6_K) | Top quality with 32B VLM encoder | 4.1 s / 16.2 s | 12.1 s / 30.3 s | 6 | 36.0 GB | 20.2 GB |
-| Krea 2 Turbo (Q4_K_M) | Photorealistic scenes and portraits | 6.3 s / 9.3 s | 26.2 s / 30.2 s | 8 | 12.1 GB | 13.1 GB |
-| Ideogram 4.0 (Q4_0) | Text in pictures | 21.7 s / 28.1 s | — / 94.4 s | 20 | 20.3 GB | 21.1 GB |
+| Model | Weights | Steps | First image | Second image | Peak VRAM |
+|---|---|---:|---:|---:|---:|
+| Qwen-Image 2.1 Turbo | Q8_0 | 8 | 12.3 s | 4.6 s | 20.8 GiB |
+| FLUX.3 Image Klein | Q8_0 | 16 | 9.9 s | 5.0 s | 12.5 GiB |
+| Krea 2 Turbo | Q8_0 | 8 | 13.3 s | 5.9 s | 20.2 GiB |
+| Ideogram 4.0 | Q4_0 | 20 | 28.0 s | 22.4 s | 20.4 GiB |
+| Ideogram 4.6 dev | Q4_K_M | 12 | 13.2 s | 7.6 s | 13.4 GiB |
+| P-H3-Image | Q6_K | 8 | 15.3 s | 4.0 s | 20.7 GiB |
+| MiniMax H3-Image | Q6_K | 6 | 20.7 s | 3.1 s | 20.7 GiB |
+| Fibo 2.0 Edit Turbo | Q4_K_M | 4 | 6.4 s | 3.4 s | 12.4 GiB |
+| Krea 2 Raw | Q8_0 | 52 | 79.1 s | 77.3 s | 18.2 GiB |
 
-Backends on the same machine (`FLUX.3 Image Klein Q4_K_M`, `1024×1024`, 16 steps):
+Earlier comparison with different weights, not the runs above. Backends on the same machine (`FLUX.3 Image Klein Q4_K_M`, `1024×1024`, 16 steps):
 
 | Backend | 1024×1024 (warm / cold) | Peak VRAM | Notes |
 |---|---|---:|---|

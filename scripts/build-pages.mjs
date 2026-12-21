@@ -1,3 +1,4 @@
+import { showreel } from '../docs/site/reel.mjs';
 import { openSync, readFileSync, readSync, closeSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,7 @@ const PACKAGES = [
 ];
 
 const docs = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
+const reelCss = readFileSync(join(docs, 'site', 'reel.css'), 'utf8');
 const css = readFileSync(join(docs, 'site', 'page.css'), 'utf8');
 const { name: NAME, repo: REPO, site: SITE } = STUDIO;
 const DONATE = Object.fromEntries(
@@ -98,12 +100,53 @@ function page(lang) {
     })
     .join('\n');
 
-  const shown = new Set([STUDIO.hero, ...STUDIO.bento.map((b) => b.shot)]);
-  const extraShots = s.shots.filter(([name]) => !shown.has(name));
+  const shown = new Set(STUDIO.bento.map((b) => b.shot));
+  const carSteps = ['19-before', '20-green'];
+  const extraShots = s.shots.filter(([name]) => !shown.has(name) && ![...carSteps, '13-smart', '18-wide-mask', '10-color', '09-compare'].includes(name));
   const gallery = extraShots.length
     ? `  <section id="screenshots">
     <h2>${escape(s.shotsTitle)}</h2>
-    <p class="sub">${escape(s.shotsSub)}</p>
+    <p class="sub">${escape(s.shotsSub)} <a href="screenshots/progress.gif">${escape(s.watchProgress)} (GIF)</a></p>
+    <h3>${escape(s.carTitle[0])}</h3>
+    <div class="gallery">
+${['macro','orbit'].map((id,i) => {
+    const src='screenshots/'+id+'.gif';
+    const label='Krea 2 Turbo · '+(i===0?'1024 × 1024':'1344 × 768');
+    return `      <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/${id}.png"><img src="${src}" alt="${escape(s.watchProgress)} · ${label}" width="960" height="600" loading="lazy"></picture></button><figcaption>${label}</figcaption></figure>`;
+  }).join('\n')}
+    </div>
+    <h3>${escape(s.carTitle[1])}</h3>
+    <div class="gallery car-steps">
+${['13-smart','18-wide-mask'].map((key) => s.shots.find(([id]) => id === key))
+  .map(([name, caption]) => {
+    const [width, height] = pictureSize(lang, name);
+    return `      <figure><button type="button" class="shot-open"><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /></button><figcaption>${escape(caption)}</figcaption></figure>`;
+  })
+  .join('\n')}
+    </div>
+    <h3>${escape(s.carTitle[2])}</h3>
+    <div class="gallery car-steps">
+${['10-color','09-compare'].map((key) => s.shots.find(([id]) => id === key))
+  .map(([name, caption]) => {
+    const [width, height] = pictureSize(lang, name);
+    return `      <figure><button type="button" class="shot-open"><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /></button><figcaption>${escape(caption)}</figcaption></figure>`;
+  })
+  .join('\n')}
+    </div>
+    <h3>${escape(s.carTitle[3])}</h3>
+    <fieldset class="paint-demo">
+      <legend>${escape(s.paint[2])}</legend>
+      ${['before','after'].map((key, i) => `<label><input type="radio" name="paint" value="${key}"${i ? ' checked' : ''} />${escape(s.paint[i])}</label>`).join('')}
+      <div>${['before','after'].map((key, i) => `<img src="screenshots/coupe-${key}.webp" alt="${escape(s.paint[i])}" loading="lazy" width="1344" height="768" />`).join('')}</div>
+    </fieldset>
+    <div class="gallery car-steps">
+${carSteps.map((key) => s.shots.find(([id]) => id === key))
+  .map(([name, caption]) => {
+    const [width, height] = pictureSize(lang, name);
+    return `      <figure><button type="button" class="shot-open"><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /></button><figcaption>${escape(caption)}</figcaption></figure>`;
+  })
+  .join('\n')}
+    </div>
     <div class="gallery">
 ${extraShots
   .map(([name, caption]) => {
@@ -139,7 +182,7 @@ ${extraShots
     dateModified: STUDIO.updated,
   };
 
-  const [hw, hh] = pictureSize(lang, STUDIO.hero);
+
   const u = s.modelUnits;
   const fmtNum = (v) => v.toLocaleString(lang, { minimumFractionDigits: v < 10 ? 1 : 0, maximumFractionDigits: 1 });
   const fmtSec = (v) => (v == null ? '—' : `${fmtNum(v)} ${u.s}`);
@@ -151,7 +194,7 @@ ${extraShots
     <div class="scroll"><table>
       <thead><tr>${s.modelCols.map((col) => `<th>${escape(col)}</th>`).join('')}</tr></thead>
       <tbody>
-${MODEL_BENCH.map((row) => `        <tr><td><b>${escape(row.name)}</b></td><td>${escape(s.modelRoles[row.id])}</td><td>${escape(fmtPair(row.warmS, row.coldS))}</td><td>${escape(fmtPair(row.batch4WarmS, row.batch4ColdS))}</td><td>${row.steps}</td><td>${escape(fmtGb(row.downloadGB))}</td><td>${escape(fmtGb(row.vramGB))}</td></tr>`).join('\n')}
+${MODEL_BENCH.map((row) => `        <tr><th scope="row">${escape(row.name)}</th><td>${escape(row.quant)}</td><td>${row.steps}</td><td>${escape(fmtSec(row.firstS))}</td><td>${escape(fmtSec(row.secondS))}</td><td>${escape(fmtNum(row.vramGiB))} GiB</td></tr>`).join('\n')}
       </tbody>
     </table></div>
     <h3>${escape(s.backendsTitle)}</h3>
@@ -185,10 +228,11 @@ ${alternates}
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="${SITE}og-${lang}.jpg" />
-<link rel="preload" as="image" href="${shot(lang, STUDIO.hero)}" fetchpriority="high" />
+<link rel="preload" as="image" href="reel/0.webp" fetchpriority="high" />
 <script type="application/ld+json">${JSON.stringify(ld)}</script>
 <style>
 ${css.trimEnd()}
+${reelCss.trimEnd()}
 </style>
 </head>
 <body>
@@ -220,7 +264,7 @@ ${nav}
     </div>
     ${platforms}
     <p class="note">${escape(s.ctaNote)}</p>
-    <figure class="hero-shot"><button type="button" class="shot-open"><img src="${shot(lang, STUDIO.hero)}" alt="${escape(shotAlt(STUDIO.hero))}" width="${hw}" height="${hh}" fetchpriority="high" /></button></figure>
+    ${showreel(lang, escape)}
   </section>
 
 ${recentWork(lang, escape)}

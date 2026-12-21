@@ -25,7 +25,7 @@
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/art-studio/og-zh.jpg" />
-<link rel="preload" as="image" href="screenshots/zh-01-create.webp" fetchpriority="high" />
+<link rel="preload" as="image" href="reel/0.webp" fetchpriority="high" />
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/zh.html","inLanguage":"zh","description":"面向 Windows、macOS 与 Linux 的免费开源原生桌面图像工作室：本地运行 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3 与 Z-Image Turbo。内置 Qwen3.5 VLM 助手、本地语音输入提示词、图层画布与 MCP。","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"0.0.1","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-zh.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/zh-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
 <style>
 :root {
@@ -209,6 +209,70 @@ body:has(.viewer[open]) { overflow: hidden; }
 .sample.after { border-color: rgba(217,70,239,.45); }
 .disclaimer { color: var(--muted); font-size: 13px; margin: 18px 0 0; max-width: 60em; }
 @media (max-width: 560px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+
+@media (min-width: 861px) { .gallery.car-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#screenshots h3 { margin: 2rem 0 1rem; }
+#screenshots .gallery + .gallery { margin-top: 2rem; }
+
+.paint-demo { min-width: 0; padding: 0; margin: 1rem auto 1.5rem; border: 0; text-align: center; }
+.paint-demo legend { margin: auto; padding: 0 0 .75rem; }
+.paint-demo label { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; cursor: pointer; border: 1px solid transparent; border-radius: 2rem; }
+.paint-demo input { margin: 0; accent-color: var(--accent); }
+.paint-demo label:has(:checked) { border-color: var(--accent); }
+.paint-demo div { display: grid; margin: 1rem auto 0; max-width: 900px; }
+.paint-demo img { grid-area: 1 / 1; width: 100%; height: auto; border-radius: 14px; }
+.paint-demo:has([value=before]:checked) img:last-child,
+.paint-demo:has([value=after]:checked) img:first-child { visibility: hidden; }
+.reel {
+  margin: 32px auto 0;
+  border: 1px solid #35343f;
+  border-radius: 18px;
+  background: linear-gradient(120deg,#19191f,#101014 64%);
+  overflow: hidden;
+  box-shadow: 0 20px 70px #0007, 0 10px 100px #a855f714;
+  text-align: left;
+  color: #f8f6fc;
+  font: 14px/1.45 system-ui,sans-serif;
+}
+.reel-bar,.reel-bar > *, .reel-controls { display:flex; align-items:center; gap:10px; }
+.reel-bar { justify-content:space-between; padding:10px 16px; border-bottom:1px solid #ffffff12; }
+.reel-bar strong { font-size:15px; letter-spacing:-.45px; }
+.reel-index { font:12px ui-monospace,monospace; color:#c0bfcc; }
+.reel-status { color:#dddce6; font-size:12px; font-variant-numeric:tabular-nums; }
+.reel-status::before { content:''; width:6px; height:6px; background:#ec83fa; border-radius:50%; box-shadow:0 0 10px #d946efaa; }
+.reel-play { display:grid; place-items:center; padding:0; width:34px; height:34px; border-radius:9px; background:#ffffff0b; border:1px solid #ffffff20; cursor:pointer; }
+.reel-play[hidden] { display:none; }
+.reel-play::before { content:''; border:6px solid transparent; border-right:0; border-left:9px solid white; margin-left:2px; }
+.reel.running .reel-play::before { border:solid white; border-width:0 3px; width:4px; height:12px; margin:0; }
+.reel-body { display:grid; grid-template-columns:8.3% 1fr; gap:14px; padding:14px; align-items:center; }
+.reel-strip { display:grid; gap:7px; }
+.reel-strip a { display:block; border-radius:7px; overflow:hidden; opacity:.66; }
+.reel-strip a[aria-current=true] { outline:2px solid #e879f9; outline-offset:2px; opacity:1; }
+.reel-strip a:hover,.reel-play:hover { opacity:1; background:#383845; }
+.reel :focus-visible { outline:3px solid white!important; outline-offset:2px; }
+.reel-strip img,.reel-art { display:block; width:100%; height:auto; aspect-ratio:7/4; object-fit:cover; }
+.reel-stage { position:relative; border-radius:10px; overflow:hidden; background:#09090b; }
+.reel-track { height:3px; position:absolute; inset:auto 0 0; }
+.reel-track div { height:100%; transform-origin:left; transform:scaleX(0); background:#f094ff; }
+.reel-editor { border:1px solid #ffffff24; background:#202027; border-radius:14px; padding:13px 16px 10px; margin:0 14px 14px; }
+.reel-text { min-height:2.9em; }
+.reel.typing .reel-text::after { content:''; display:inline-block; width:2px; height:1em; vertical-align:middle; background:#e879f9; }
+.reel-controls { margin-top:6px; color:#c4c3d0; font-size:12px; }
+.reel-controls span+span { padding-left:10px; border-left:1px solid #ffffff20; }
+.reel-controls svg { width:32px; height:32px; padding:7px; margin-left:auto; background:#a21caf; border-radius:50%; color:#fff; }
+@media(max-width:760px) {
+ .reel-body { display:flex; flex-direction:column-reverse; gap:10px; padding:8px; }
+ .reel-strip { grid-template-columns:repeat(10,1fr); gap:4px; width:100%; }
+ .reel-strip img { aspect-ratio:1; }
+ .reel-stage { width:100%; }
+ .reel-editor { margin:4px 8px 8px; padding:10px; }
+ .reel-bar { padding:8px; gap:4px; }
+ .reel-status { font-size:11px; }
+ .reel-index { display:none; }
+ .reel-text { font-size:13px; min-height:4.35em; }
+ .reel-controls { font-size:11px; gap:6px; }
+ .reel-controls span+span { padding-left:6px; }
+}
 </style>
 </head>
 <body>
@@ -247,7 +311,30 @@ body:has(.viewer[open]) { overflow: hidden; }
     </div>
     <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows 便携 ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">预览版 v1.0.0</a></p>
     <p class="note">支持 Windows 10/11 x64（CUDA 13、CUDA 12、Vulkan、CPU）、Linux x86-64 与 macOS Apple Silicon（Metal）。模型与引擎均在应用内下载并进行 SHA-256 校验。</p>
-    <figure class="hero-shot"><button type="button" class="shot-open"><img src="screenshots/zh-01-create.webp" alt="创作：提示词、语音输入、参考图、实时预览与模型设置。" width="923" height="1024" fetchpriority="high" /></button></figure>
+    <div class="reel" role="region" aria-label="创作" data-done="已完成" data-busy="生成中" data-step="步">
+    <div class="reel-bar">
+      <strong><img src="favicon.png" width="22" height="22" alt="">Art Studio</strong>
+      <span class="reel-status">已完成</span>
+      <div><span class="reel-index">01 / 10</span>
+        <button type="button" class="reel-play" data-play="播放" data-pause="暂停" aria-label="播放" hidden></button>
+      </div>
+    </div>
+    <div class="reel-body">
+      <div class="reel-strip"><a href="reel/0.webp" data-id="0" data-prompt="红发女子身着黑色缎面长裙，手持酒杯。绯红丝绒、鎏金与落日余晖。" aria-current="true"><img src="reel/0-thumb.webp" alt="红发女子身着黑色缎面长裙，手持酒杯。绯红丝绒、鎏金与落日余晖。" width="112" height="64"></a><a href="reel/1.webp" data-id="1" data-prompt="肌肉车在悬崖边疾驰。追逐场面，斜阳下的急转弯。" aria-current="false"><img src="reel/1-thumb.webp" alt="肌肉车在悬崖边疾驰。追逐场面，斜阳下的急转弯。" width="112" height="64"></a><a href="reel/2.webp" data-id="2" data-prompt="女子在阳光下的集市旋转，草帽与飘逸的夏裙。" aria-current="false"><img src="reel/2-thumb.webp" alt="女子在阳光下的集市旋转，草帽与飘逸的夏裙。" width="112" height="64"></a><a href="reel/8.webp" data-id="8" data-prompt="地下锻造坊的半兽人铁匠，粗壮双臂上布满符文刺青，胡须编成辫子。" aria-current="false"><img src="reel/8-thumb.webp" alt="地下锻造坊的半兽人铁匠，粗壮双臂上布满符文刺青，胡须编成辫子。" width="112" height="64"></a><a href="reel/3.webp" data-id="3" data-prompt="粉发女战士挥舞巨剑。动漫风格，凌厉的霓虹线条。" aria-current="false"><img src="reel/3-thumb.webp" alt="粉发女战士挥舞巨剑。动漫风格，凌厉的霓虹线条。" width="112" height="64"></a><a href="reel/4.webp" data-id="4" data-prompt="与绯红金刚鹦鹉的合影。绿眼睛、雀斑和金色刺绣。" aria-current="false"><img src="reel/4-thumb.webp" alt="与绯红金刚鹦鹉的合影。绿眼睛、雀斑和金色刺绣。" width="112" height="64"></a><a href="reel/6.webp" data-id="6" data-prompt="骑士站在悬崖上俯瞰城市。闪亮的盔甲，史诗奇幻风。" aria-current="false"><img src="reel/6-thumb.webp" alt="骑士站在悬崖上俯瞰城市。闪亮的盔甲，史诗奇幻风。" width="112" height="64"></a><a href="reel/7.webp" data-id="7" data-prompt="人像特写。深色卷发、金耳环、蓝丝绒与柔和的窗光。" aria-current="false"><img src="reel/7-thumb.webp" alt="人像特写。深色卷发、金耳环、蓝丝绒与柔和的窗光。" width="112" height="64"></a><a href="reel/9.webp" data-id="9" data-prompt="年轻铁匠挥锤击打烧红的钢铁。热浪翻滚，汗珠与火花飞溅。" aria-current="false"><img src="reel/9-thumb.webp" alt="年轻铁匠挥锤击打烧红的钢铁。热浪翻滚，汗珠与火花飞溅。" width="112" height="64"></a><a href="reel/5.webp" data-id="5" data-prompt="系着红腰带的女战士和两只猴子，黑发随风飞舞。" aria-current="false"><img src="reel/5-thumb.webp" alt="系着红腰带的女战士和两只猴子，黑发随风飞舞。" width="112" height="64"></a>
+      </div>
+      <div class="reel-stage">
+        <img class="reel-art" width="1344" height="768" fetchpriority="high" src="reel/0.webp" alt="红发女子身着黑色缎面长裙，手持酒杯。绯红丝绒、鎏金与落日余晖。">
+        <div class="reel-track"><div></div></div>
+      </div>
+    </div>
+    <div class="reel-editor">
+      <div class="reel-text">红发女子身着黑色缎面长裙，手持酒杯。绯红丝绒、鎏金与落日余晖。</div>
+      <div class="reel-controls"><span>Krea 2 Turbo</span><span>1344 × 768</span><span>12 步</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m10 3 2.6 8L20 14l-7.4 2.5L10 23l-2.5-6.5L1 14l6.5-3zM19 1v8m-4-4h8"/></svg>
+      </div>
+    </div>
+  </div>
+  <script src="site/reel.js" defer></script>
   </section>
 
   <section id="recent-work">
@@ -262,11 +349,11 @@ body:has(.viewer[open]) { overflow: hidden; }
       <details class="tile"><summary style="cursor:pointer"><strong>把合成后的画面交给模型</strong></summary><p>编辑完成后，打开画布上方的<strong>“AI 图生图”</strong>。缩略图展示的就是模型将收到的画面，包括文字、手绘内容和移动过的物体。原作的提示词已经自动填好。</p><p>可以先把<strong>调整强度</strong>设低一点，让剪切边缘和背景衔接得更自然。想让模型重新构想整个场景，再调高强度。模型也可能重画文字，所以对字体和排版要求高时，最好最后再加字。要向外扩展画面，拖动画面边缘，再选择让模型参考多大范围的原图。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Ideogram：给画面里的元素安排位置</strong></summary><p>不用费劲描述“靠左，比正中间稍低一点”，直接在物体该出现的位置画个框就行。<strong>每个区域都有自己的提示词</strong>。比如做海报时，可以把上方留给标题，中间放商品，角落放署名。</p><p>在框下面铺一张照片，摆放元素时就能对得更准。用来辅助定位的背景图并不等于发给模型的参考图。如果你习惯用 Ideogram 的结构化提示词，仍可切换到 <strong>JSON</strong> 模式。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>不想从空白提示框开始？</strong></summary><p>点一下提示框旁的骰子，就能从精选的 <strong>200 条 Civitai 详细提示词</strong>中随机抽取一条。示例中对他人 LoRA 的引用和程序专用标记都已清除。喜欢其中的光线或拍摄角度？保留这部分，换个主题试试。</p><p>想用自己的示例？打开工作室数据目录中的 <code>prompts/examples.txt</code>，每行写一条提示词。保存文件后再点骰子就行，不必重启工作室。</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>看图提问</strong></summary><p>把图片从画布或图库拖进聊天窗口，附件就会显示为缩略图。你可以问：“要在傍晚重现这样的光线，提示词该怎么写？”<strong>仅仅拖入图片不会发送任何内容。</strong></p><p>可以选择支持视觉的本地模型，也可以接入 OpenRouter。列表里会标明哪些模型能接收图片，哪些只处理文字。本地助手还可以复用已下载的图像生成模型套件中的编码器，旁边会注明它来自哪个套件。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>看图提问</strong></summary><p>把图片从画布或图库拖进聊天窗口，附件就会显示为缩略图。你可以问：“要在傍晚重现这样的光线，提示词该怎么写？”<strong>仅仅拖入图片不会发送任何内容。</strong></p><p>可以选择支持视觉的本地模型，也可以接入 OpenRouter。列表里会标明哪些模型能接收图片，哪些只处理文字。本地助手还可以复用已下载的图像生成模型套件中的编码器，旁边会注明它来自哪个套件。</p><p>让助手在 Civitai 和 Hugging Face 上搜索像素画 LoRA，比较下载量并展示生成示例。下载前先确认 LoRA 所用的基础模型。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>趁灵感还在，直接说出来</strong></summary><p>点击目标输入框旁的<strong>麦克风</strong>，说说你想要的画面。识别出的文字会追加到已输入的内容后面。无论是向助手提问，还是描述海报上的某个区域，都可以在发送前修改识别结果。</p><p>在<strong>“语音输入”</strong>中选择语言包和设备。语音识别在本机完成。如果还没下载语言包，工作室会显示文件大小和安装进度。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>先选模型，再选合适的大小</strong></summary><p>在<strong>“基础模型”</strong>中，各个版本按模型系列分组。选中模型后，可以比较不同的量化版本。同一套权重经过不同程度的量化，文件大小也不同，方便你按可用空间选择。生成界面会标出当前选中的版本，以及磁盘上已有的版本。</p><p>不同模型各有自己的初始设置。不妨试试<strong>“快速”“均衡”和“高质量”</strong>三个预设。要更精细地控制生成过程，可以展开步数和采样器设置。在 Hugging Face 目录中按基础模型搜索时，结果还会包含它的微调版和合并模型。</p><p><strong>1.0.0</strong> 为 Ideogram 4.6 新增 Q5_K_M、Q6_K 和 Q8_0，为 Qwen Image 2.1 及 Turbo 新增 Q6_K_XL，为 MiniMax H3 新增 Q5_K_S 和 UD-Q5_K_XL。想快速出草图时，选择 Krea 2 Turbo 或 MOSS Image SFT，打开 <strong>LoRA</strong>，下载并启用 3 步或 4 步适配器，然后生成新图片。MOSS 总像素不超过 1024 × 1024。自动模式不会额外下载这些文件。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>从 Civitai 示例出发，做出自己的版本</strong></summary><p>在模型卡片中打开喜欢的示例，点击说明下方的<strong>“生成”</strong>。工作室会选择可用的本地模型，并带入示例中兼容的参数。开始前就能看到将使用的模型和图片尺寸。</p><p>如果作者没有列出全部设置，或你使用的权重不同，生成的图片会与示例有所不同。工作室不会自动下载别人用过的附加组件。模糊处理的缩略图现在也有单独的显示按钮了。</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>看着一组图片逐渐成形，不必盯着计数器</strong></summary><p>生成时，画布会显示中间画面。如果你去翻看了以前的作品，点击<strong>“返回当前生成任务”</strong>就能回来。支持批处理的模型可以同时生成多个版本，每张图都会保留各自的参数和种子。</p><p>在队列中，把鼠标悬停在缩略图上就能细看结果，展开任务行可以复制提示词。也可以让生成在当前这张图完成后停止。想展示一张图是怎么逐步成形的？开启预览录制，就能把生成过程导出为 <strong>GIF、WebP 或 MP4</strong>。</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>看着一组图片逐渐成形，不必盯着计数器</strong></summary><p>生成时，画布会显示中间画面。如果你去翻看了以前的作品，点击<strong>“返回当前生成任务”</strong>就能回来。支持批处理的模型可以同时生成多个版本，每张图都会保留各自的参数和种子。</p><p>在队列中，把鼠标悬停在缩略图上就能细看结果，展开任务行可以复制提示词。也可以让生成在当前这张图完成后停止。想展示一张图是怎么逐步成形的？开启预览录制，就能把生成过程导出为 <strong>GIF、WebP 或 MP4</strong>。</p><p><strong>设置 → 语言与外观 → 通知音效</strong> — 提交任务、生成完成和出错时，Orbit 会播放不同的提示音。提示音默认开启。你可以调节音量、为每个事件选择自己的音频文件，也可以关闭提示音。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>凭颜色找回那张图</strong></summary><p>记得深蓝色的大海和橙色的披风，却想不起提示词？在作品库的筛选条件中勾选<strong>这两种颜色</strong>，还可以再加第三种。想按内容搜索，可以输入场景描述，也可以从一张熟悉的图片出发，查看相似作品。</p><p>把好用的筛选组合保存下来，下次就能直接使用。向下滚动时，作品库会陆续加载更多作品。选中多张原图后，还可以打包成一个 ZIP 文件下载。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>从大批图片中挑出佳作</strong></summary><p>在图库中按 <strong>AI 评分</strong>范围筛选经过视觉评估的作品。评分来自可选的本地视觉助手，并非每张图都有。细节、亮度和饱和度等技术测量与审美判断不同。</p><p>在检测器设置中选择标签集。可启用多个预设、创建自己的预设并扫描已有作品。评分和标签仅供参考，最终由你决定。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>对比两个版本，放大更好的那张</strong></summary><p>在查看器中开启<strong>“对比”</strong>，点击缩略图选取第二张图片。来回拖动分界线，仔细看看发丝、招牌边缘或织物纹理。如果两张图构图不同，并排查看更方便。</p><p>要放大最终选定的图片，可以在模型页打开 <strong>OpenModelDB</strong>，安装合适的 ESRGAN 或 MoSR 放大模型。大图可以分块处理，开始前还能调整增强强度。</p></details>
@@ -279,32 +366,32 @@ body:has(.viewer[open]) { overflow: hidden; }
     <div class="bento">
       <article class="tile">
         <h3>提示词、参考图与本地语音口述</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-02-home.webp" alt="首页：快速输入、最近项目与精选示例。" loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-02-home.webp" alt="实时预览图像的生成过程。" loading="lazy" width="1600" height="1000" /></button></figure>
         <p>直接输入或通过本地 Parakeet v3 语音输入提示词；内置 Qwen3.5 VLM 一键润色与翻译，支持参考图与 LoRA 叠加。</p>
       </article>
       <article class="tile">
         <h3>模型家族、精选组合与在线目录</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-03-models.webp" alt="模型：显存适配组合、模型家族与在线目录。" loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-03-models.webp" alt="模型：显存适配组合、模型家族与在线目录。" loading="lazy" width="1600" height="1000" /></button></figure>
         <p>选择版本前可查看发布日期、文件大小和预计显存用量。除了精选套件，还可搜索 Civitai、Hugging Face、CivArchive、ModelScope 和 OpenModelDB。</p>
       </article>
       <article class="tile">
         <h3>图像库：色板检索与精确去重</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-04-library.webp" alt="图库：作品画廊、色板筛选与已保存搜索。" loading="lazy" width="923" height="1024" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-04-library.webp" alt="图库：作品画廊、色板筛选与已保存搜索。" loading="lazy" width="1600" height="1000" /></button></figure>
         <p>同一提示词的多个结果自动堆叠。按关键词、颜色或标记搜索，拖动滑块比较两张图，或将生成设置还原到画布。可按时间或文件夹导出原图、PNG、WebP 或 JPEG。</p>
       </article>
       <article class="tile">
         <h3>图层画布编辑器</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-05-canvas.webp" alt="画布：图层、蒙版、文字图层与色彩调整。" loading="lazy" width="923" height="1024" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-05-canvas.webp" alt="画布：图层、蒙版、文字图层与色彩调整。" loading="lazy" width="1600" height="1000" /></button></figure>
         <p>用画笔绘制蒙版，或单击选中物体。可以替换物体、完善细节或扩展背景，还能调整步数、处理分辨率和蒙版周围的留白。将结果作为新图层接受，或直接恢复蒙版，无需重新生成。</p>
       </article>
       <article class="tile">
         <h3>内置 VLM 助手与 Agent (MCP)</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-06-assistant.webp" alt="助手：内置 Qwen3.5 VLM、识图操作与 Agent (MCP)。" loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-06-assistant.webp" alt="助手：内置 Qwen3.5 VLM、识图操作与 Agent (MCP)。" loading="lazy" width="1600" height="1000" /></button></figure>
         <p>本地运行 Qwen3.5-4B（并零拷贝复用已下载的 Qwen3-VL / Qwen3.5 编码器），自动切换显存，或接入 Agent (MCP) / OpenRouter。</p>
       </article>
       <article class="tile">
         <h3>9 平台原生引擎与独立更新</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-07-settings.webp" alt="设置：引擎管理、CUDA/Vulkan/CPU 运行时与快捷键。" loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/zh-07-settings.webp" alt="设置：引擎管理、CUDA/Vulkan/CPU 运行时与快捷键。" loading="lazy" width="1600" height="1000" /></button></figure>
         <p>CUDA、Vulkan、Metal 和 CPU 引擎以及模型目录可独立于应用更新。在设置中可选择计算设备和模型驻留内存的时间。</p>
       </article>
     </div>
@@ -312,19 +399,23 @@ body:has(.viewer[open]) { overflow: hidden; }
 
   <section id="models">
     <h2>速度与显存</h2>
-    <p class="sub">测试环境：Windows 11、NVIDIA RTX 4090 (24 GB)、CUDA 13、1024×1024。Warm 为权重缓存后的第二次运行；cold 包含模型加载与提示词编码；显存为生成期间的峰值。</p>
+    <p class="sub">在 Windows 11、CUDA 13 和 RTX 4090（24 GB）上，每个模型使用同一提示词连续生成两张 1024×1024 的图片。首张耗时包含模型加载。两次计时均包含输入准备、生成和解码，不含排队及导出。显存峰值为整张显卡的用量。</p>
     <div class="scroll"><table>
-      <thead><tr><th>模型</th><th>适用场景</th><th>1× 1024×1024 (warm / cold)</th><th>4× 1024×1024 (warm / cold)</th><th>步数</th><th>下载大小</th><th>显存占用</th></tr></thead>
+      <thead><tr><th>模型</th><th>权重</th><th>步数</th><th>首张耗时</th><th>第二张耗时</th><th>显存峰值</th></tr></thead>
       <tbody>
-        <tr><td><b>FLUX.3 Image Klein (Q4_K_M)</b></td><td>日常快速出图与参考图编辑，6–8 GB 显存可用</td><td>6.1 秒 / 8.3 秒</td><td>28.2 秒 / 30.3 秒</td><td>16</td><td>6.5 GB</td><td>9.3 GB</td></tr>
-        <tr><td><b>Qwen-Image 2.1 Turbo (Q8_0)</b></td><td>主力高速模型，提示词遵循与细节出色</td><td>4.7 秒 / 9.4 秒</td><td>20.2 秒 / 26.2 秒</td><td>8</td><td>17.1 GB</td><td>20.9 GB</td></tr>
-        <tr><td><b>MiniMax H3-Image (Q6_K)</b></td><td>最高画质，6 步 PDD 与 32B VLM 编码器</td><td>4.1 秒 / 16.2 秒</td><td>12.1 秒 / 30.3 秒</td><td>6</td><td>36 GB</td><td>20.2 GB</td></tr>
-        <tr><td><b>Krea 2 Turbo (Q4_K_M)</b></td><td>8 步写真摄影与人像</td><td>6.3 秒 / 9.3 秒</td><td>26.2 秒 / 30.2 秒</td><td>8</td><td>12.1 GB</td><td>13.1 GB</td></tr>
-        <tr><td><b>Ideogram 4.0 (Q4_0)</b></td><td>图像文字渲染与排版</td><td>21.7 秒 / 28.1 秒</td><td>— / 94.4 秒</td><td>20</td><td>20.3 GB</td><td>21.1 GB</td></tr>
+        <tr><th scope="row">Qwen-Image 2.1 Turbo</th><td>Q8_0</td><td>8</td><td>12.3 秒</td><td>4.6 秒</td><td>20.8 GiB</td></tr>
+        <tr><th scope="row">FLUX.3 Image Klein</th><td>Q8_0</td><td>16</td><td>9.9 秒</td><td>5.0 秒</td><td>12.5 GiB</td></tr>
+        <tr><th scope="row">Krea 2 Turbo</th><td>Q8_0</td><td>8</td><td>13.3 秒</td><td>5.9 秒</td><td>20.2 GiB</td></tr>
+        <tr><th scope="row">Ideogram 4.0</th><td>Q4_0</td><td>20</td><td>28 秒</td><td>22.4 秒</td><td>20.4 GiB</td></tr>
+        <tr><th scope="row">Ideogram 4.6 dev</th><td>Q4_K_M</td><td>12</td><td>13.2 秒</td><td>7.6 秒</td><td>13.4 GiB</td></tr>
+        <tr><th scope="row">P-H3-Image</th><td>Q6_K</td><td>8</td><td>15.3 秒</td><td>4.0 秒</td><td>20.7 GiB</td></tr>
+        <tr><th scope="row">MiniMax H3-Image</th><td>Q6_K</td><td>6</td><td>20.7 秒</td><td>3.1 秒</td><td>20.7 GiB</td></tr>
+        <tr><th scope="row">Fibo 2.0 Edit Turbo</th><td>Q4_K_M</td><td>4</td><td>6.4 秒</td><td>3.4 秒</td><td>12.4 GiB</td></tr>
+        <tr><th scope="row">Krea 2 Raw</th><td>Q8_0</td><td>52</td><td>79.1 秒</td><td>77.3 秒</td><td>18.2 GiB</td></tr>
       </tbody>
     </table></div>
     <h3>运行后端</h3>
-    <p class="sub">同一台电脑上使用 FLUX.3 Image Klein（Q4_K_M，1024×1024，16 步）对比各原生引擎构建。</p>
+    <p class="sub">下方为较早使用其他权重进行的对比，与上表分别测量。 同一台电脑上使用 FLUX.3 Image Klein（Q4_K_M，1024×1024，16 步）对比各原生引擎构建。</p>
     <div class="scroll"><table>
       <thead><tr><th>后端</th><th>1024×1024 (warm / cold)</th><th>峰值显存</th><th>说明</th></tr></thead>
       <tbody>
@@ -336,6 +427,45 @@ body:has(.viewer[open]) { overflow: hidden; }
     </table></div>
   </section>
 
+  <section id="screenshots">
+    <h2>界面截图</h2>
+    <p class="sub">应用真实界面（简体中文）。 <a href="screenshots/progress.gif">观看图像生成过程 (GIF)</a></p>
+    <h3>从噪声生成图像</h3>
+    <div class="gallery">
+      <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/macro.png"><img src="screenshots/macro.gif" alt="观看图像生成过程 · Krea 2 Turbo · 1024 × 1024" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1024 × 1024</figcaption></figure>
+      <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/orbit.png"><img src="screenshots/orbit.gif" alt="观看图像生成过程 · Krea 2 Turbo · 1344 × 768" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1344 × 768</figcaption></figure>
+    </div>
+    <h3>一键选择对象</h3>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-13-smart.webp" alt="单击选中物体，再调整轮廓。" loading="lazy" width="1600" height="1000" /></button><figcaption>单击选中物体，再调整轮廓。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-18-wide-mask.webp" alt="自动选中整辆车" loading="lazy" width="1600" height="1000" /></button><figcaption>自动选中整辆车</figcaption></figure>
+    </div>
+    <h3>蒙版局部重绘</h3>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-10-color.webp" alt="只更改蒙版区域内的颜色。" loading="lazy" width="1600" height="1000" /></button><figcaption>只更改蒙版区域内的颜色。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-09-compare.webp" alt="拖动分隔线，对比编辑前后的效果。" loading="lazy" width="1600" height="1000" /></button><figcaption>拖动分隔线，对比编辑前后的效果。</figcaption></figure>
+    </div>
+    <h3>文字指令编辑</h3>
+    <fieldset class="paint-demo">
+      <legend>将车身改为祖母绿，保留原车和背景。</legend>
+      <label><input type="radio" name="paint" value="before" />原图</label><label><input type="radio" name="paint" value="after" checked />绿色车身</label>
+      <div><img src="screenshots/coupe-before.webp" alt="原图" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="绿色车身" loading="lazy" width="1344" height="768" /></div>
+    </fieldset>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-19-before.webp" alt="原图中的红色汽车" loading="lazy" width="1600" height="1000" /></button><figcaption>原图中的红色汽车</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-20-green.webp" alt="文字指令编辑 · Qwen-Image 2.1 Turbo" loading="lazy" width="1600" height="1000" /></button><figcaption>文字指令编辑 · Qwen-Image 2.1 Turbo</figcaption></figure>
+    </div>
+    <div class="gallery">
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-01-create.webp" alt="创作：提示词、语音输入、参考图、实时预览与模型设置。" loading="lazy" width="1600" height="1000" /></button><figcaption>创作：提示词、语音输入、参考图、实时预览与模型设置。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-08-viewer.webp" alt="打开作品，查看提示词和生成参数。" loading="lazy" width="1600" height="1000" /></button><figcaption>打开作品，查看提示词和生成参数。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-11-object.webp" alt="替换物体，无需重绘整个场景。" loading="lazy" width="1600" height="1000" /></button><figcaption>替换物体，无需重绘整个场景。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-12-eyes.webp" alt="以更高的分辨率细化眼睛和面部细节。" loading="lazy" width="1600" height="1000" /></button><figcaption>以更高的分辨率细化眼睛和面部细节。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-14-editor.webp" alt="在内置编辑器中打开图像。" loading="lazy" width="1600" height="1000" /></button><figcaption>在内置编辑器中打开图像。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-15-layers.webp" alt="将修改保存为新图层，原图保留在下方。" loading="lazy" width="1600" height="1000" /></button><figcaption>将修改保存为新图层，原图保留在下方。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-16-export.webp" alt="按日期、文件夹或主题导出图像。" loading="lazy" width="1600" height="1000" /></button><figcaption>按日期、文件夹或主题导出图像。</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/zh-17-wide.webp" alt="收起侧栏的画布" loading="lazy" width="1600" height="1000" /></button><figcaption>收起侧栏的画布</figcaption></figure>
+    </div>
+  </section>
 
   <section id="privacy">
     <h2>默认本地隐私</h2>

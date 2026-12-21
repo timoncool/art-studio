@@ -73,19 +73,25 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 ![画布：图层、蒙版、局部重绘与放大](docs/screenshots/zh-05-canvas.webp)
 
+[查看所有截图](https://timoncool.github.io/art-studio/zh.html#screenshots) · [观看图像生成过程 (GIF)](https://timoncool.github.io/art-studio/screenshots/progress.gif)
+
 ## 速度与显存（RTX 4090，1024×1024）
 
-测试环境：Windows 11、CUDA 13（`1024×1024`，同一提示词；warm = 权重缓存后，cold = 含模型加载与编码）：
+在 Windows 11、CUDA 13 和 RTX 4090（24 GB）上，每个模型使用同一提示词连续生成两张 1024×1024 的图片。首张耗时包含模型加载。两次计时均包含输入准备、生成和解码，不含排队及导出。显存峰值为整张显卡的用量。
 
-| 模型 | 用途 | 1× 1024×1024 (warm / cold) | 4× 1024×1024 (warm / cold) | 步数 | 下载 | 峰值显存 |
-|---|---|---|---:|---:|---:|---:|
-| FLUX.3 Image Klein (Q4_K_M) | 日常快速出图与参考图编辑 | 6.1 秒 / 8.3 秒 | 28.2 秒 / 30.3 秒 | 16 | 6.5 GB | 9.3 GB |
-| Qwen-Image 2.1 Turbo (Q8_0) | 主力高速模型，提示词遵循强 | 4.7 秒 / 9.4 秒 | 20.2 秒 / 26.2 秒 | 8 | 17.1 GB | 20.9 GB |
-| MiniMax H3-Image (Q6_K) | 最高画质，配备 32B VLM 编码器 | 4.1 秒 / 16.2 秒 | 12.1 秒 / 30.3 秒 | 6 | 36.0 GB | 20.2 GB |
-| Krea 2 Turbo (Q4_K_M) | 写实照片与人像 | 6.3 秒 / 9.3 秒 | 26.2 秒 / 30.2 秒 | 8 | 12.1 GB | 13.1 GB |
-| Ideogram 4.0 (Q4_0) | 图像文字渲染 | 21.7 秒 / 28.1 秒 | — / 94.4 秒 | 20 | 20.3 GB | 21.1 GB |
+| 模型 | 权重 | 步数 | 首张耗时 | 第二张耗时 | 显存峰值 |
+|---|---|---:|---:|---:|---:|
+| Qwen-Image 2.1 Turbo | Q8_0 | 8 | 12.3 秒 | 4.6 秒 | 20.8 GiB |
+| FLUX.3 Image Klein | Q8_0 | 16 | 9.9 秒 | 5.0 秒 | 12.5 GiB |
+| Krea 2 Turbo | Q8_0 | 8 | 13.3 秒 | 5.9 秒 | 20.2 GiB |
+| Ideogram 4.0 | Q4_0 | 20 | 28.0 秒 | 22.4 秒 | 20.4 GiB |
+| Ideogram 4.6 dev | Q4_K_M | 12 | 13.2 秒 | 7.6 秒 | 13.4 GiB |
+| P-H3-Image | Q6_K | 8 | 15.3 秒 | 4.0 秒 | 20.7 GiB |
+| MiniMax H3-Image | Q6_K | 6 | 20.7 秒 | 3.1 秒 | 20.7 GiB |
+| Fibo 2.0 Edit Turbo | Q4_K_M | 4 | 6.4 秒 | 3.4 秒 | 12.4 GiB |
+| Krea 2 Raw | Q8_0 | 52 | 79.1 秒 | 77.3 秒 | 18.2 GiB |
 
-同一台电脑上的运行后端对比（`FLUX.3 Image Klein Q4_K_M`，`1024×1024`，16 步）：
+下方为较早使用其他权重进行的对比，与上表分别测量。 同一台电脑上的运行后端对比（`FLUX.3 Image Klein Q4_K_M`，`1024×1024`，16 步）：
 
 | 后端 | 1024×1024 (warm / cold) | 峰值显存 | 说明 |
 |---|---|---:|---|

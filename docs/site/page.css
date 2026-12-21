@@ -179,3 +179,17 @@ body:has(.viewer[open]) { overflow: hidden; }
 .sample.after { border-color: rgba(217,70,239,.45); }
 .disclaimer { color: var(--muted); font-size: 13px; margin: 18px 0 0; max-width: 60em; }
 @media (max-width: 560px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+
+@media (min-width: 861px) { .gallery.car-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#screenshots h3 { margin: 2rem 0 1rem; }
+#screenshots .gallery + .gallery { margin-top: 2rem; }
+
+.paint-demo { min-width: 0; padding: 0; margin: 1rem auto 1.5rem; border: 0; text-align: center; }
+.paint-demo legend { margin: auto; padding: 0 0 .75rem; }
+.paint-demo label { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; cursor: pointer; border: 1px solid transparent; border-radius: 2rem; }
+.paint-demo input { margin: 0; accent-color: var(--accent); }
+.paint-demo label:has(:checked) { border-color: var(--accent); }
+.paint-demo div { display: grid; margin: 1rem auto 0; max-width: 900px; }
+.paint-demo img { grid-area: 1 / 1; width: 100%; height: auto; border-radius: 14px; }
+.paint-demo:has([value=before]:checked) img:last-child,
+.paint-demo:has([value=after]:checked) img:first-child { visibility: hidden; }

@@ -25,7 +25,7 @@
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/art-studio/og-es.jpg" />
-<link rel="preload" as="image" href="screenshots/es-01-create.webp" fetchpriority="high" />
+<link rel="preload" as="image" href="reel/0.webp" fetchpriority="high" />
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/es.html","inLanguage":"es","description":"Estudio nativo gratuito y de código abierto para Windows, macOS y Linux: genera y edita imágenes localmente con FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 y MiniMax H3. Asistente VLM Qwen3.5 integrado, dictado por voz, lienzo por capas y MCP.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"0.0.1","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-es.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/es-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
 <style>
 :root {
@@ -209,6 +209,70 @@ body:has(.viewer[open]) { overflow: hidden; }
 .sample.after { border-color: rgba(217,70,239,.45); }
 .disclaimer { color: var(--muted); font-size: 13px; margin: 18px 0 0; max-width: 60em; }
 @media (max-width: 560px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+
+@media (min-width: 861px) { .gallery.car-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#screenshots h3 { margin: 2rem 0 1rem; }
+#screenshots .gallery + .gallery { margin-top: 2rem; }
+
+.paint-demo { min-width: 0; padding: 0; margin: 1rem auto 1.5rem; border: 0; text-align: center; }
+.paint-demo legend { margin: auto; padding: 0 0 .75rem; }
+.paint-demo label { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; cursor: pointer; border: 1px solid transparent; border-radius: 2rem; }
+.paint-demo input { margin: 0; accent-color: var(--accent); }
+.paint-demo label:has(:checked) { border-color: var(--accent); }
+.paint-demo div { display: grid; margin: 1rem auto 0; max-width: 900px; }
+.paint-demo img { grid-area: 1 / 1; width: 100%; height: auto; border-radius: 14px; }
+.paint-demo:has([value=before]:checked) img:last-child,
+.paint-demo:has([value=after]:checked) img:first-child { visibility: hidden; }
+.reel {
+  margin: 32px auto 0;
+  border: 1px solid #35343f;
+  border-radius: 18px;
+  background: linear-gradient(120deg,#19191f,#101014 64%);
+  overflow: hidden;
+  box-shadow: 0 20px 70px #0007, 0 10px 100px #a855f714;
+  text-align: left;
+  color: #f8f6fc;
+  font: 14px/1.45 system-ui,sans-serif;
+}
+.reel-bar,.reel-bar > *, .reel-controls { display:flex; align-items:center; gap:10px; }
+.reel-bar { justify-content:space-between; padding:10px 16px; border-bottom:1px solid #ffffff12; }
+.reel-bar strong { font-size:15px; letter-spacing:-.45px; }
+.reel-index { font:12px ui-monospace,monospace; color:#c0bfcc; }
+.reel-status { color:#dddce6; font-size:12px; font-variant-numeric:tabular-nums; }
+.reel-status::before { content:''; width:6px; height:6px; background:#ec83fa; border-radius:50%; box-shadow:0 0 10px #d946efaa; }
+.reel-play { display:grid; place-items:center; padding:0; width:34px; height:34px; border-radius:9px; background:#ffffff0b; border:1px solid #ffffff20; cursor:pointer; }
+.reel-play[hidden] { display:none; }
+.reel-play::before { content:''; border:6px solid transparent; border-right:0; border-left:9px solid white; margin-left:2px; }
+.reel.running .reel-play::before { border:solid white; border-width:0 3px; width:4px; height:12px; margin:0; }
+.reel-body { display:grid; grid-template-columns:8.3% 1fr; gap:14px; padding:14px; align-items:center; }
+.reel-strip { display:grid; gap:7px; }
+.reel-strip a { display:block; border-radius:7px; overflow:hidden; opacity:.66; }
+.reel-strip a[aria-current=true] { outline:2px solid #e879f9; outline-offset:2px; opacity:1; }
+.reel-strip a:hover,.reel-play:hover { opacity:1; background:#383845; }
+.reel :focus-visible { outline:3px solid white!important; outline-offset:2px; }
+.reel-strip img,.reel-art { display:block; width:100%; height:auto; aspect-ratio:7/4; object-fit:cover; }
+.reel-stage { position:relative; border-radius:10px; overflow:hidden; background:#09090b; }
+.reel-track { height:3px; position:absolute; inset:auto 0 0; }
+.reel-track div { height:100%; transform-origin:left; transform:scaleX(0); background:#f094ff; }
+.reel-editor { border:1px solid #ffffff24; background:#202027; border-radius:14px; padding:13px 16px 10px; margin:0 14px 14px; }
+.reel-text { min-height:2.9em; }
+.reel.typing .reel-text::after { content:''; display:inline-block; width:2px; height:1em; vertical-align:middle; background:#e879f9; }
+.reel-controls { margin-top:6px; color:#c4c3d0; font-size:12px; }
+.reel-controls span+span { padding-left:10px; border-left:1px solid #ffffff20; }
+.reel-controls svg { width:32px; height:32px; padding:7px; margin-left:auto; background:#a21caf; border-radius:50%; color:#fff; }
+@media(max-width:760px) {
+ .reel-body { display:flex; flex-direction:column-reverse; gap:10px; padding:8px; }
+ .reel-strip { grid-template-columns:repeat(10,1fr); gap:4px; width:100%; }
+ .reel-strip img { aspect-ratio:1; }
+ .reel-stage { width:100%; }
+ .reel-editor { margin:4px 8px 8px; padding:10px; }
+ .reel-bar { padding:8px; gap:4px; }
+ .reel-status { font-size:11px; }
+ .reel-index { display:none; }
+ .reel-text { font-size:13px; min-height:4.35em; }
+ .reel-controls { font-size:11px; gap:6px; }
+ .reel-controls span+span { padding-left:6px; }
+}
 </style>
 </head>
 <body>
@@ -247,7 +311,30 @@ body:has(.viewer[open]) { overflow: hidden; }
     </div>
     <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">Versión de prueba v1.0.0</a></p>
     <p class="note">Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 y macOS Apple Silicon (Metal). Los modelos y motores se descargan dentro de la app con verificación SHA-256.</p>
-    <figure class="hero-shot"><button type="button" class="shot-open"><img src="screenshots/es-01-create.webp" alt="Crear: prompt, dictado por voz, referencias y ajustes del modelo." width="923" height="1024" fetchpriority="high" /></button></figure>
+    <div class="reel" role="region" aria-label="Crear" data-done="Listo" data-busy="Generando" data-step="Paso">
+    <div class="reel-bar">
+      <strong><img src="favicon.png" width="22" height="22" alt="">Art Studio</strong>
+      <span class="reel-status">Listo</span>
+      <div><span class="reel-index">01 / 10</span>
+        <button type="button" class="reel-play" data-play="Continuar" data-pause="Pausa" aria-label="Continuar" hidden></button>
+      </div>
+    </div>
+    <div class="reel-body">
+      <div class="reel-strip"><a href="reel/0.webp" data-id="0" data-prompt="Una pelirroja de satén negro con una copa de vino. Terciopelo rojo, oro y luz del ocaso." aria-current="true"><img src="reel/0-thumb.webp" alt="Una pelirroja de satén negro con una copa de vino. Terciopelo rojo, oro y luz del ocaso." width="112" height="64"></a><a href="reel/1.webp" data-id="1" data-prompt="Un muscle car al borde del precipicio. Persecución, sol bajo y curva cerrada." aria-current="false"><img src="reel/1-thumb.webp" alt="Un muscle car al borde del precipicio. Persecución, sol bajo y curva cerrada." width="112" height="64"></a><a href="reel/2.webp" data-id="2" data-prompt="Una mujer gira en un bazar al sol. Sombrero de paja y vestido de verano al viento." aria-current="false"><img src="reel/2-thumb.webp" alt="Una mujer gira en un bazar al sol. Sombrero de paja y vestido de verano al viento." width="112" height="64"></a><a href="reel/8.webp" data-id="8" data-prompt="Un herrero semiorco en una fragua subterránea. Tatuajes rúnicos y barba trenzada." aria-current="false"><img src="reel/8-thumb.webp" alt="Un herrero semiorco en una fragua subterránea. Tatuajes rúnicos y barba trenzada." width="112" height="64"></a><a href="reel/3.webp" data-id="3" data-prompt="Guerrera de pelo rosa con una espada enorme. Anime, trazos de neón." aria-current="false"><img src="reel/3-thumb.webp" alt="Guerrera de pelo rosa con una espada enorme. Anime, trazos de neón." width="112" height="64"></a><a href="reel/4.webp" data-id="4" data-prompt="Retrato con guacamayo rojo. Ojos verdes, pecas y bordados dorados." aria-current="false"><img src="reel/4-thumb.webp" alt="Retrato con guacamayo rojo. Ojos verdes, pecas y bordados dorados." width="112" height="64"></a><a href="reel/6.webp" data-id="6" data-prompt="Un caballero en un risco sobre la ciudad. Armadura brillante, fantasía épica." aria-current="false"><img src="reel/6-thumb.webp" alt="Un caballero en un risco sobre la ciudad. Armadura brillante, fantasía épica." width="112" height="64"></a><a href="reel/7.webp" data-id="7" data-prompt="Primer plano. Rizos oscuros, pendientes de oro, terciopelo azul y luz suave de ventana." aria-current="false"><img src="reel/7-thumb.webp" alt="Primer plano. Rizos oscuros, pendientes de oro, terciopelo azul y luz suave de ventana." width="112" height="64"></a><a href="reel/9.webp" data-id="9" data-prompt="Un joven herrero golpea el acero al rojo vivo. Calor, gotas de sudor y chispas." aria-current="false"><img src="reel/9-thumb.webp" alt="Un joven herrero golpea el acero al rojo vivo. Calor, gotas de sudor y chispas." width="112" height="64"></a><a href="reel/5.webp" data-id="5" data-prompt="Guerrera con faja roja y dos monos. Pelo negro al viento." aria-current="false"><img src="reel/5-thumb.webp" alt="Guerrera con faja roja y dos monos. Pelo negro al viento." width="112" height="64"></a>
+      </div>
+      <div class="reel-stage">
+        <img class="reel-art" width="1344" height="768" fetchpriority="high" src="reel/0.webp" alt="Una pelirroja de satén negro con una copa de vino. Terciopelo rojo, oro y luz del ocaso.">
+        <div class="reel-track"><div></div></div>
+      </div>
+    </div>
+    <div class="reel-editor">
+      <div class="reel-text">Una pelirroja de satén negro con una copa de vino. Terciopelo rojo, oro y luz del ocaso.</div>
+      <div class="reel-controls"><span>Krea 2 Turbo</span><span>1344 × 768</span><span>12 pasos</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m10 3 2.6 8L20 14l-7.4 2.5L10 23l-2.5-6.5L1 14l6.5-3zM19 1v8m-4-4h8"/></svg>
+      </div>
+    </div>
+  </div>
+  <script src="site/reel.js" defer></script>
   </section>
 
   <section id="recent-work">
@@ -262,11 +349,11 @@ body:has(.viewer[open]) { overflow: hidden; }
       <details class="tile"><summary style="cursor:pointer"><strong>Muéstrale tu montaje al modelo</strong></summary><p>Cuando termines los retoques, abre <strong>«Transformar con IA»</strong> encima del lienzo. La miniatura muestra la composición que recibirá el modelo, incluidos el texto, los dibujos y los objetos que hayas movido. La descripción de la imagen original ya está en el campo de texto.</p><p>Empieza con una <strong>intensidad de cambio</strong> baja para suavizar los bordes del objeto recortado. Auméntala si quieres reinterpretar toda la escena. El modelo también puede redibujar las letras, así que, si la tipografía debe quedar exacta, añádela al final. Para ampliar el encuadre, arrastra un borde y elige cuánto de la escena original usar como guía para continuarla.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Ideogram: dale a cada elemento su lugar</strong></summary><p>En vez de explicar «a la izquierda, un poco por debajo del centro», dibuja un recuadro donde quieras colocar el objeto. <strong>Cada zona tiene su propia descripción</strong>. En un cartel puedes reservar la parte superior para el título, el centro para el producto y una esquina para la firma.</p><p>Coloca una foto debajo de los recuadros para situar los elementos con más precisión. Usar una foto de fondo para trazar las zonas no la convierte en una referencia para el modelo. Si ya trabajas con prompts estructurados de Ideogram, puedes seguir accediendo a ellos desde <strong>JSON</strong>.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Cuando no quieres empezar desde cero</strong></summary><p>El dado junto al campo del prompt elige un ejemplo de una selección de <strong>200 prompts detallados de Civitai</strong>. Hemos quitado los enlaces a LoRA de terceros y las anotaciones técnicas. ¿Te gusta la luz o el ángulo de cámara? Conserva esa parte y cambia la escena.</p><p>¿Prefieres tus propios ejemplos? Abre <code>prompts/examples.txt</code> en la carpeta de datos del estudio. Escribe un prompt por línea. Guarda el archivo y vuelve a pulsar el dado. No hace falta reiniciar el estudio.</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>Pregunta por lo que ves</strong></summary><p>Arrastra una imagen del lienzo o de la galería al chat. Verás una miniatura del archivo adjunto. Prueba a preguntar: «¿Cómo describirías esta luz para recrearla al atardecer?». <strong>Arrastrar la imagen no envía nada por sí solo.</strong></p><p>Elige un modelo local con visión o conecta OpenRouter. La lista indica qué modelos aceptan imágenes y cuáles trabajan con texto. El asistente local puede aprovechar un codificador que ya hayas descargado con un generador. Al lado verás de qué paquete procede.</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>Pregunta por lo que ves</strong></summary><p>Arrastra una imagen del lienzo o de la galería al chat. Verás una miniatura del archivo adjunto. Prueba a preguntar: «¿Cómo describirías esta luz para recrearla al atardecer?». <strong>Arrastrar la imagen no envía nada por sí solo.</strong></p><p>Elige un modelo local con visión o conecta OpenRouter. La lista indica qué modelos aceptan imágenes y cuáles trabajan con texto. El asistente local puede aprovechar un codificador que ya hayas descargado con un generador. Al lado verás de qué paquete procede.</p><p>Pide al asistente que busque LoRA de pixel art en Civitai y Hugging Face, compare las descargas y muestre ejemplos. Antes de descargar una LoRA, comprueba para qué modelo base se entrenó.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Dicta la idea antes de que se te olvide</strong></summary><p>Pulsa el <strong>micrófono</strong> junto al campo que quieras usar y describe la escena. Las palabras reconocidas se añadirán al texto que ya hayas escrito. Puedes corregir el resultado antes de enviarlo, incluso si estás dictando una pregunta al asistente o la descripción de una zona del cartel.</p><p>En <strong>«Entrada por voz»</strong>, elige el paquete de idioma y el dispositivo. El reconocimiento se realiza en tu equipo. Si aún no has descargado el paquete, el estudio te mostrará su tamaño y el progreso de la instalación.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Primero el modelo, luego el tamaño que te convenga</strong></summary><p>En <strong>«Modelos base»</strong>, las versiones se agrupan por familias. Elige un modelo y compara las cuantizaciones. Son variantes de los mismos pesos con distintos tamaños, para que puedas decidir cuánto espacio dedicar al modelo. En el generador verás cuál está seleccionada y cuáles tienes ya en el disco.</p><p>Cada modelo tiene sus propios ajustes iniciales. Prueba los botones <strong>«Rápido», «Equilibrado» y «Calidad»</strong>. Para afinar el resultado, despliega los ajustes de pasos y del muestreador. Al buscar por modelo base en el catálogo de Hugging Face también encontrarás versiones con entrenamiento adicional y fusiones de modelos.</p><p><strong>1.0.0</strong> añade Q5_K_M, Q6_K y Q8_0 para Ideogram 4.6, Q6_K_XL para Qwen Image 2.1 y Turbo, y Q5_K_S y UD-Q5_K_XL para MiniMax H3. Para un boceto rápido, elige Krea 2 Turbo o MOSS Image SFT, abre <strong>LoRA</strong>, descarga un adaptador de 3 o 4 pasos y actívalo para una nueva generación. En MOSS usa hasta 1 Mpx (1024 × 1024). El modo automático no descarga estos extras.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>De un ejemplo de Civitai a tu propia versión</strong></summary><p>En la ficha del modelo, abre el ejemplo que te guste. Pulsa <strong>«Generar»</strong> debajo de la descripción. El estudio elegirá un modelo local disponible y copiará los ajustes compatibles del ejemplo. Antes de empezar verás qué modelo y qué tamaño se van a usar.</p><p>Si el autor no especificó todos los ajustes o tus pesos son distintos, obtendrás una variación. Los complementos de terceros no se descargan automáticamente. Las miniaturas difuminadas ahora tienen su propio botón para mostrarlas sin desenfoque.</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>Sigue la serie, no el contador</strong></summary><p>Durante la generación verás imágenes intermedias en el lienzo. Si has ido a consultar trabajos anteriores, pulsa <strong>«Volver a la generación»</strong>. Los modelos compatibles pueden procesar varias variantes a la vez. Cada resultado conserva sus propios ajustes y su semilla.</p><p>En la cola, pasa el cursor sobre una miniatura para ver el resultado en detalle o despliega la fila para copiar el prompt. Puedes detener la generación al terminar la imagen actual. Para mostrar cómo se creó, activa la grabación de la vista previa y exporta el proceso en <strong>GIF, WebP o MP4</strong>.</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>Sigue la serie, no el contador</strong></summary><p>Durante la generación verás imágenes intermedias en el lienzo. Si has ido a consultar trabajos anteriores, pulsa <strong>«Volver a la generación»</strong>. Los modelos compatibles pueden procesar varias variantes a la vez. Cada resultado conserva sus propios ajustes y su semilla.</p><p>En la cola, pasa el cursor sobre una miniatura para ver el resultado en detalle o despliega la fila para copiar el prompt. Puedes detener la generación al terminar la imagen actual. Para mostrar cómo se creó, activa la grabación de la vista previa y exporta el proceso en <strong>GIF, WebP o MP4</strong>.</p><p><strong>Ajustes → Idioma y aspecto → Sonidos de notificación</strong> — Orbit reproduce un sonido distinto al enviar una tarea, al terminar la generación y en caso de error. Los sonidos están activos por defecto. Ajusta el volumen, elige tu propio archivo para cada evento o desactiva los sonidos.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Encuentra esa imagen por sus colores</strong></summary><p>¿Recuerdas el mar azul oscuro y la capa naranja, pero no el prompt? Marca <strong>ambos colores</strong> en los filtros de la biblioteca. Puedes añadir un tercero. Para buscar por contenido, escribe una descripción de la escena o abre las obras similares a una imagen que ya conozcas.</p><p>Guarda la combinación de filtros que te haya funcionado para volver a usarla. La biblioteca carga más imágenes a medida que te desplazas. Puedes descargar varios originales seleccionados en un único archivo ZIP.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Cómo elegir las mejores variantes de una serie larga</strong></summary><p>Usa el rango de <strong>puntuación IA</strong> de la biblioteca para filtrar obras con revisión visual. La puntuación procede de un asistente visual local opcional y no está en todas las imágenes. Las medidas técnicas de detalle, brillo y saturación son independientes.</p><p>En los ajustes del detector elige conjuntos de etiquetas. Activa varios, crea uno propio y analiza obras existentes. Las notas y etiquetas ayudan a elegir; tú decides.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Compara dos tomas y amplía la mejor</strong></summary><p>Activa la <strong>comparación</strong> en el visor y selecciona la segunda imagen por su miniatura. Desliza la línea divisoria sobre el pelo, el borde de un letrero o la textura de una tela. Si las composiciones son distintas, es más práctico poner las dos imágenes una al lado de la otra.</p><p>Para la ampliación final, abre <strong>OpenModelDB</strong> en la sección de modelos. Instala el ampliador ESRGAN o MoSR que mejor te convenga. Puedes procesar las imágenes grandes por bloques y ajustar la intensidad de la mejora antes de empezar.</p></details>
@@ -279,32 +366,32 @@ body:has(.viewer[open]) { overflow: hidden; }
     <div class="bento">
       <article class="tile">
         <h3>Prompts, referencias y dictado por voz</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-02-home.webp" alt="Inicio: acceso rápido, proyectos recientes y ejemplos." loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-02-home.webp" alt="Vista previa mientras se genera la imagen." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Escribe o dicta tu prompt con el micrófono mediante Parakeet v3 local. Mejora o traduce prompts con el asistente Qwen3.5 VLM integrado.</p>
       </article>
       <article class="tile">
         <h3>Familias de modelos y colecciones</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-03-models.webp" alt="Modelos: colecciones con ajuste de VRAM y catálogos en vivo." loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-03-models.webp" alt="Modelos: colecciones con ajuste de VRAM y catálogos en vivo." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Consulta la fecha de publicación, el tamaño y la memoria estimada antes de elegir una variante. Explora la selección o busca en Civitai, Hugging Face, CivArchive, ModelScope y OpenModelDB.</p>
       </article>
       <article class="tile">
         <h3>Biblioteca con paleta y duplicados</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-04-library.webp" alt="Biblioteca: galería, filtro de colores y búsquedas guardadas." loading="lazy" width="923" height="1024" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-04-library.webp" alt="Biblioteca: galería, filtro de colores y búsquedas guardadas." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Las variantes de una misma descripción se agrupan en pilas. Busca por palabras, colores o marcas, compara dos imágenes con el deslizador o recupera los ajustes en el lienzo. Exporta por fecha o carpeta en formato original, PNG, WebP o JPEG.</p>
       </article>
       <article class="tile">
         <h3>Lienzo por capas</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-05-canvas.webp" alt="Lienzo: capas, máscaras, texto editable y ajustes de color." loading="lazy" width="923" height="1024" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-05-canvas.webp" alt="Lienzo: capas, máscaras, texto editable y ajustes de color." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Pinta una máscara o selecciona un objeto con un clic. Sustitúyelo, mejora los detalles o amplía el fondo. Ajusta los pasos, la resolución de trabajo y el margen. Acepta el resultado como capa o recupera la máscara sin volver a generar.</p>
       </article>
       <article class="tile">
         <h3>Asistente VLM y Agent (MCP)</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-06-assistant.webp" alt="Asistente: Qwen3.5 VLM integrado y modo Agent (MCP)." loading="lazy" width="923" height="1024" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-06-assistant.webp" alt="Asistente: Qwen3.5 VLM integrado y modo Agent (MCP)." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Ejecuta Qwen3.5-4B localmente con entrega automática de VRAM o conecta Agent (MCP), OpenRouter o APIs compatibles con OpenAI.</p>
       </article>
       <article class="tile">
         <h3>Motor nativo en 9 plataformas</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-07-settings.webp" alt="Ajustes: motores, CUDA/Vulkan/CPU, claves y atajos." loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/es-07-settings.webp" alt="Ajustes: motores, CUDA/Vulkan/CPU, claves y atajos." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Los motores CUDA, Vulkan, Metal y CPU y el catálogo se actualizan por separado. En Ajustes puedes elegir el dispositivo y cuánto tiempo se conserva el modelo en memoria.</p>
       </article>
     </div>
@@ -312,19 +399,23 @@ body:has(.viewer[open]) { overflow: hidden; }
 
   <section id="models">
     <h2>Velocidad y memoria</h2>
-    <p class="sub">Medido en NVIDIA RTX 4090 (24 GB VRAM) bajo Windows 11 con CUDA 13 a 1024×1024. Warm es la segunda ejecución con pesos en caché; cold incluye carga y codificación; la memoria es el pico de VRAM.</p>
+    <p class="sub">Dos imágenes consecutivas de 1024×1024 por modelo con el mismo texto en una RTX 4090 (24 GB), Windows 11 y CUDA 13. El primer tiempo incluye la carga del modelo. Ambos incluyen preparación, generación y decodificación, sin la cola ni la exportación. El pico de VRAM corresponde a toda la tarjeta.</p>
     <div class="scroll"><table>
-      <thead><tr><th>Modelo</th><th>Para</th><th>1× 1024×1024 (warm / cold)</th><th>4× 1024×1024 (warm / cold)</th><th>Pasos</th><th>Descarga</th><th>Memoria de vídeo</th></tr></thead>
+      <thead><tr><th>Modelo</th><th>Pesos</th><th>Pasos</th><th>Primera imagen</th><th>Segunda imagen</th><th>Pico de VRAM</th></tr></thead>
       <tbody>
-        <tr><td><b>FLUX.3 Image Klein (Q4_K_M)</b></td><td>Generación diaria rápida y edición por referencias, desde 6–8 GB VRAM</td><td>6,1 s / 8,3 s</td><td>28,2 s / 30,3 s</td><td>16</td><td>6,5 GB</td><td>9,3 GB</td></tr>
-        <tr><td><b>Qwen-Image 2.1 Turbo (Q8_0)</b></td><td>Modelo rápido principal con gran fidelidad al prompt</td><td>4,7 s / 9,4 s</td><td>20,2 s / 26,2 s</td><td>8</td><td>17,1 GB</td><td>20,9 GB</td></tr>
-        <tr><td><b>MiniMax H3-Image (Q6_K)</b></td><td>Máxima calidad en 6 pasos con codificador 32B VLM</td><td>4,1 s / 16,2 s</td><td>12,1 s / 30,3 s</td><td>6</td><td>36 GB</td><td>20,2 GB</td></tr>
-        <tr><td><b>Krea 2 Turbo (Q4_K_M)</b></td><td>Fotorrealismo y retratos en 8 pasos</td><td>6,3 s / 9,3 s</td><td>26,2 s / 30,2 s</td><td>8</td><td>12,1 GB</td><td>13,1 GB</td></tr>
-        <tr><td><b>Ideogram 4.0 (Q4_0)</b></td><td>Texto en imágenes y tipografía</td><td>21,7 s / 28,1 s</td><td>— / 94,4 s</td><td>20</td><td>20,3 GB</td><td>21,1 GB</td></tr>
+        <tr><th scope="row">Qwen-Image 2.1 Turbo</th><td>Q8_0</td><td>8</td><td>12,3 s</td><td>4,6 s</td><td>20,8 GiB</td></tr>
+        <tr><th scope="row">FLUX.3 Image Klein</th><td>Q8_0</td><td>16</td><td>9,9 s</td><td>5,0 s</td><td>12,5 GiB</td></tr>
+        <tr><th scope="row">Krea 2 Turbo</th><td>Q8_0</td><td>8</td><td>13,3 s</td><td>5,9 s</td><td>20,2 GiB</td></tr>
+        <tr><th scope="row">Ideogram 4.0</th><td>Q4_0</td><td>20</td><td>28 s</td><td>22,4 s</td><td>20,4 GiB</td></tr>
+        <tr><th scope="row">Ideogram 4.6 dev</th><td>Q4_K_M</td><td>12</td><td>13,2 s</td><td>7,6 s</td><td>13,4 GiB</td></tr>
+        <tr><th scope="row">P-H3-Image</th><td>Q6_K</td><td>8</td><td>15,3 s</td><td>4,0 s</td><td>20,7 GiB</td></tr>
+        <tr><th scope="row">MiniMax H3-Image</th><td>Q6_K</td><td>6</td><td>20,7 s</td><td>3,1 s</td><td>20,7 GiB</td></tr>
+        <tr><th scope="row">Fibo 2.0 Edit Turbo</th><td>Q4_K_M</td><td>4</td><td>6,4 s</td><td>3,4 s</td><td>12,4 GiB</td></tr>
+        <tr><th scope="row">Krea 2 Raw</th><td>Q8_0</td><td>52</td><td>79,1 s</td><td>77,3 s</td><td>18,2 GiB</td></tr>
       </tbody>
     </table></div>
     <h3>Motores</h3>
-    <p class="sub">FLUX.3 Image Klein (Q4_K_M, 1024×1024, 16 pasos) medido en el mismo equipo en los distintos motores nativos.</p>
+    <p class="sub">Comparación anterior con otros pesos, independiente de las medidas de arriba. FLUX.3 Image Klein (Q4_K_M, 1024×1024, 16 pasos) medido en el mismo equipo en los distintos motores nativos.</p>
     <div class="scroll"><table>
       <thead><tr><th>Motor</th><th>1024×1024 (warm / cold)</th><th>Pico VRAM</th><th>Notas</th></tr></thead>
       <tbody>
@@ -336,6 +427,45 @@ body:has(.viewer[open]) { overflow: hidden; }
     </table></div>
   </section>
 
+  <section id="screenshots">
+    <h2>Capturas de pantalla</h2>
+    <p class="sub">La interfaz del estudio en tu idioma. <a href="screenshots/progress.gif">Ver cómo se genera una imagen (GIF)</a></p>
+    <h3>Generación a partir del ruido</h3>
+    <div class="gallery">
+      <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/macro.png"><img src="screenshots/macro.gif" alt="Ver cómo se genera una imagen · Krea 2 Turbo · 1024 × 1024" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1024 × 1024</figcaption></figure>
+      <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/orbit.png"><img src="screenshots/orbit.gif" alt="Ver cómo se genera una imagen · Krea 2 Turbo · 1344 × 768" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1344 × 768</figcaption></figure>
+    </div>
+    <h3>Selección con un clic</h3>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-13-smart.webp" alt="Selecciona un objeto con un clic y ajusta el contorno." loading="lazy" width="1600" height="1000" /></button><figcaption>Selecciona un objeto con un clic y ajusta el contorno.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-18-wide-mask.webp" alt="Máscara automática del coche" loading="lazy" width="1600" height="1000" /></button><figcaption>Máscara automática del coche</figcaption></figure>
+    </div>
+    <h3>Retoque con máscara</h3>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-10-color.webp" alt="Cambia el color solo en la zona pintada." loading="lazy" width="1600" height="1000" /></button><figcaption>Cambia el color solo en la zona pintada.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-09-compare.webp" alt="Mueve el divisor para comparar la edición con el original." loading="lazy" width="1600" height="1000" /></button><figcaption>Mueve el divisor para comparar la edición con el original.</figcaption></figure>
+    </div>
+    <h3>Edición por texto</h3>
+    <fieldset class="paint-demo">
+      <legend>Pinta el coche de verde esmeralda. Conserva el mismo coche y el fondo.</legend>
+      <label><input type="radio" name="paint" value="before" />Original</label><label><input type="radio" name="paint" value="after" checked />Pintura verde</label>
+      <div><img src="screenshots/coupe-before.webp" alt="Original" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Pintura verde" loading="lazy" width="1344" height="768" /></div>
+    </fieldset>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-19-before.webp" alt="Coche rojo original" loading="lazy" width="1600" height="1000" /></button><figcaption>Coche rojo original</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-20-green.webp" alt="Edición por texto · Qwen-Image 2.1 Turbo" loading="lazy" width="1600" height="1000" /></button><figcaption>Edición por texto · Qwen-Image 2.1 Turbo</figcaption></figure>
+    </div>
+    <div class="gallery">
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-01-create.webp" alt="Crear: prompt, dictado por voz, referencias y ajustes del modelo." loading="lazy" width="1600" height="1000" /></button><figcaption>Crear: prompt, dictado por voz, referencias y ajustes del modelo.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-08-viewer.webp" alt="Abre una imagen para ver su descripción y los ajustes de generación." loading="lazy" width="1600" height="1000" /></button><figcaption>Abre una imagen para ver su descripción y los ajustes de generación.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-11-object.webp" alt="Sustituye un objeto sin volver a dibujar toda la escena." loading="lazy" width="1600" height="1000" /></button><figcaption>Sustituye un objeto sin volver a dibujar toda la escena.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-12-eyes.webp" alt="Mejora los ojos y los detalles del rostro a mayor resolución." loading="lazy" width="1600" height="1000" /></button><figcaption>Mejora los ojos y los detalles del rostro a mayor resolución.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-14-editor.webp" alt="Abre la imagen en el editor integrado." loading="lazy" width="1600" height="1000" /></button><figcaption>Abre la imagen en el editor integrado.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-15-layers.webp" alt="Acepta la edición como una capa y conserva el original debajo." loading="lazy" width="1600" height="1000" /></button><figcaption>Acepta la edición como una capa y conserva el original debajo.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-16-export.webp" alt="Exporta imágenes por fecha, carpeta o tema." loading="lazy" width="1600" height="1000" /></button><figcaption>Exporta imágenes por fecha, carpeta o tema.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/es-17-wide.webp" alt="Lienzo con paneles laterales contraídos" loading="lazy" width="1600" height="1000" /></button><figcaption>Lienzo con paneles laterales contraídos</figcaption></figure>
+    </div>
+  </section>
 
   <section id="privacy">
     <h2>Privado por defecto</h2>

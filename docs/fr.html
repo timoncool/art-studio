@@ -25,7 +25,7 @@
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/art-studio/og-fr.jpg" />
-<link rel="preload" as="image" href="screenshots/fr-01-create.webp" fetchpriority="high" />
+<link rel="preload" as="image" href="reel/0.webp" fetchpriority="high" />
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/fr.html","inLanguage":"fr","description":"Studio natif gratuit et open-source pour Windows, macOS et Linux : générez et retouchez des images localement avec FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 et MiniMax H3. Assistant VLM Qwen3.5 intégré, dictée vocale, canevas multicouche et MCP.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"0.0.1","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-fr.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/fr-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
 <style>
 :root {
@@ -209,6 +209,70 @@ body:has(.viewer[open]) { overflow: hidden; }
 .sample.after { border-color: rgba(217,70,239,.45); }
 .disclaimer { color: var(--muted); font-size: 13px; margin: 18px 0 0; max-width: 60em; }
 @media (max-width: 560px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+
+@media (min-width: 861px) { .gallery.car-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#screenshots h3 { margin: 2rem 0 1rem; }
+#screenshots .gallery + .gallery { margin-top: 2rem; }
+
+.paint-demo { min-width: 0; padding: 0; margin: 1rem auto 1.5rem; border: 0; text-align: center; }
+.paint-demo legend { margin: auto; padding: 0 0 .75rem; }
+.paint-demo label { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; cursor: pointer; border: 1px solid transparent; border-radius: 2rem; }
+.paint-demo input { margin: 0; accent-color: var(--accent); }
+.paint-demo label:has(:checked) { border-color: var(--accent); }
+.paint-demo div { display: grid; margin: 1rem auto 0; max-width: 900px; }
+.paint-demo img { grid-area: 1 / 1; width: 100%; height: auto; border-radius: 14px; }
+.paint-demo:has([value=before]:checked) img:last-child,
+.paint-demo:has([value=after]:checked) img:first-child { visibility: hidden; }
+.reel {
+  margin: 32px auto 0;
+  border: 1px solid #35343f;
+  border-radius: 18px;
+  background: linear-gradient(120deg,#19191f,#101014 64%);
+  overflow: hidden;
+  box-shadow: 0 20px 70px #0007, 0 10px 100px #a855f714;
+  text-align: left;
+  color: #f8f6fc;
+  font: 14px/1.45 system-ui,sans-serif;
+}
+.reel-bar,.reel-bar > *, .reel-controls { display:flex; align-items:center; gap:10px; }
+.reel-bar { justify-content:space-between; padding:10px 16px; border-bottom:1px solid #ffffff12; }
+.reel-bar strong { font-size:15px; letter-spacing:-.45px; }
+.reel-index { font:12px ui-monospace,monospace; color:#c0bfcc; }
+.reel-status { color:#dddce6; font-size:12px; font-variant-numeric:tabular-nums; }
+.reel-status::before { content:''; width:6px; height:6px; background:#ec83fa; border-radius:50%; box-shadow:0 0 10px #d946efaa; }
+.reel-play { display:grid; place-items:center; padding:0; width:34px; height:34px; border-radius:9px; background:#ffffff0b; border:1px solid #ffffff20; cursor:pointer; }
+.reel-play[hidden] { display:none; }
+.reel-play::before { content:''; border:6px solid transparent; border-right:0; border-left:9px solid white; margin-left:2px; }
+.reel.running .reel-play::before { border:solid white; border-width:0 3px; width:4px; height:12px; margin:0; }
+.reel-body { display:grid; grid-template-columns:8.3% 1fr; gap:14px; padding:14px; align-items:center; }
+.reel-strip { display:grid; gap:7px; }
+.reel-strip a { display:block; border-radius:7px; overflow:hidden; opacity:.66; }
+.reel-strip a[aria-current=true] { outline:2px solid #e879f9; outline-offset:2px; opacity:1; }
+.reel-strip a:hover,.reel-play:hover { opacity:1; background:#383845; }
+.reel :focus-visible { outline:3px solid white!important; outline-offset:2px; }
+.reel-strip img,.reel-art { display:block; width:100%; height:auto; aspect-ratio:7/4; object-fit:cover; }
+.reel-stage { position:relative; border-radius:10px; overflow:hidden; background:#09090b; }
+.reel-track { height:3px; position:absolute; inset:auto 0 0; }
+.reel-track div { height:100%; transform-origin:left; transform:scaleX(0); background:#f094ff; }
+.reel-editor { border:1px solid #ffffff24; background:#202027; border-radius:14px; padding:13px 16px 10px; margin:0 14px 14px; }
+.reel-text { min-height:2.9em; }
+.reel.typing .reel-text::after { content:''; display:inline-block; width:2px; height:1em; vertical-align:middle; background:#e879f9; }
+.reel-controls { margin-top:6px; color:#c4c3d0; font-size:12px; }
+.reel-controls span+span { padding-left:10px; border-left:1px solid #ffffff20; }
+.reel-controls svg { width:32px; height:32px; padding:7px; margin-left:auto; background:#a21caf; border-radius:50%; color:#fff; }
+@media(max-width:760px) {
+ .reel-body { display:flex; flex-direction:column-reverse; gap:10px; padding:8px; }
+ .reel-strip { grid-template-columns:repeat(10,1fr); gap:4px; width:100%; }
+ .reel-strip img { aspect-ratio:1; }
+ .reel-stage { width:100%; }
+ .reel-editor { margin:4px 8px 8px; padding:10px; }
+ .reel-bar { padding:8px; gap:4px; }
+ .reel-status { font-size:11px; }
+ .reel-index { display:none; }
+ .reel-text { font-size:13px; min-height:4.35em; }
+ .reel-controls { font-size:11px; gap:6px; }
+ .reel-controls span+span { padding-left:6px; }
+}
 </style>
 </head>
 <body>
@@ -247,7 +311,30 @@ body:has(.viewer[open]) { overflow: hidden; }
     </div>
     <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">Version de test v1.0.0</a></p>
     <p class="note">Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 et macOS Apple Silicon (Metal). Modèles et moteurs téléchargés avec vérification SHA-256.</p>
-    <figure class="hero-shot"><button type="button" class="shot-open"><img src="screenshots/fr-01-create.webp" alt="Créer : prompt, dictée vocale, références et paramètres du modèle." width="923" height="1024" fetchpriority="high" /></button></figure>
+    <div class="reel" role="region" aria-label="Créer" data-done="Terminé" data-busy="Génération" data-step="Étape">
+    <div class="reel-bar">
+      <strong><img src="favicon.png" width="22" height="22" alt="">Art Studio</strong>
+      <span class="reel-status">Terminé</span>
+      <div><span class="reel-index">01 / 10</span>
+        <button type="button" class="reel-play" data-play="Reprendre" data-pause="Pause" aria-label="Reprendre" hidden></button>
+      </div>
+    </div>
+    <div class="reel-body">
+      <div class="reel-strip"><a href="reel/0.webp" data-id="0" data-prompt="Une femme rousse en satin noir, un verre de vin à la main. Velours rouge, or et soleil couchant." aria-current="true"><img src="reel/0-thumb.webp" alt="Une femme rousse en satin noir, un verre de vin à la main. Velours rouge, or et soleil couchant." width="112" height="64"></a><a href="reel/1.webp" data-id="1" data-prompt="Une muscle car au bord du vide. Course-poursuite, soleil rasant et virage serré." aria-current="false"><img src="reel/1-thumb.webp" alt="Une muscle car au bord du vide. Course-poursuite, soleil rasant et virage serré." width="112" height="64"></a><a href="reel/2.webp" data-id="2" data-prompt="Une femme virevolte dans un bazar ensoleillé. Chapeau de paille et robe légère." aria-current="false"><img src="reel/2-thumb.webp" alt="Une femme virevolte dans un bazar ensoleillé. Chapeau de paille et robe légère." width="112" height="64"></a><a href="reel/8.webp" data-id="8" data-prompt="Un forgeron demi-orque dans une forge souterraine. Tatouages runiques et barbe tressée." aria-current="false"><img src="reel/8-thumb.webp" alt="Un forgeron demi-orque dans une forge souterraine. Tatouages runiques et barbe tressée." width="112" height="64"></a><a href="reel/3.webp" data-id="3" data-prompt="Guerrière aux cheveux roses, épée géante. Style anime, traits de néon." aria-current="false"><img src="reel/3-thumb.webp" alt="Guerrière aux cheveux roses, épée géante. Style anime, traits de néon." width="112" height="64"></a><a href="reel/4.webp" data-id="4" data-prompt="Portrait avec un ara rouge. Yeux verts, taches de rousseur et broderies dorées." aria-current="false"><img src="reel/4-thumb.webp" alt="Portrait avec un ara rouge. Yeux verts, taches de rousseur et broderies dorées." width="112" height="64"></a><a href="reel/6.webp" data-id="6" data-prompt="Un chevalier surplombe la ville. Armure étincelante, fantasy épique." aria-current="false"><img src="reel/6-thumb.webp" alt="Un chevalier surplombe la ville. Armure étincelante, fantasy épique." width="112" height="64"></a><a href="reel/7.webp" data-id="7" data-prompt="Gros plan. Boucles brunes, bijoux en or, velours bleu et lumière douce de la fenêtre." aria-current="false"><img src="reel/7-thumb.webp" alt="Gros plan. Boucles brunes, bijoux en or, velours bleu et lumière douce de la fenêtre." width="112" height="64"></a><a href="reel/9.webp" data-id="9" data-prompt="Un jeune forgeron frappe le métal incandescent. Chaleur, perles de sueur et étincelles." aria-current="false"><img src="reel/9-thumb.webp" alt="Un jeune forgeron frappe le métal incandescent. Chaleur, perles de sueur et étincelles." width="112" height="64"></a><a href="reel/5.webp" data-id="5" data-prompt="Guerrière à la ceinture rouge et deux singes. Cheveux noirs au vent." aria-current="false"><img src="reel/5-thumb.webp" alt="Guerrière à la ceinture rouge et deux singes. Cheveux noirs au vent." width="112" height="64"></a>
+      </div>
+      <div class="reel-stage">
+        <img class="reel-art" width="1344" height="768" fetchpriority="high" src="reel/0.webp" alt="Une femme rousse en satin noir, un verre de vin à la main. Velours rouge, or et soleil couchant.">
+        <div class="reel-track"><div></div></div>
+      </div>
+    </div>
+    <div class="reel-editor">
+      <div class="reel-text">Une femme rousse en satin noir, un verre de vin à la main. Velours rouge, or et soleil couchant.</div>
+      <div class="reel-controls"><span>Krea 2 Turbo</span><span>1344 × 768</span><span>12 étapes</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m10 3 2.6 8L20 14l-7.4 2.5L10 23l-2.5-6.5L1 14l6.5-3zM19 1v8m-4-4h8"/></svg>
+      </div>
+    </div>
+  </div>
+  <script src="site/reel.js" defer></script>
   </section>
 
   <section id="recent-work">
@@ -262,11 +349,11 @@ body:has(.viewer[open]) { overflow: hidden; }
       <details class="tile"><summary style="cursor:pointer"><strong>Montrez au modèle votre montage</strong></summary><p>Après la retouche, ouvrez <strong>Retoucher par IA</strong> au-dessus du canevas. La miniature montre la composition envoyée au modèle, avec les inscriptions, les dessins et les objets déplacés. La description de l’œuvre d’origine est déjà renseignée.</p><p>Commencez avec une faible <strong>intensité</strong> pour adoucir la jonction autour d’un objet découpé. Augmentez-la pour revoir toute la scène. Le modèle peut aussi redessiner les lettres : ajoutez donc la typographie précise à la fin. Pour agrandir le cadre, tirez sur un bord et choisissez quelle portion de la scène d’origine inclure dans le prolongement.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Ideogram : placez chaque élément de la scène</strong></summary><p>Au lieu d’écrire une longue explication comme « à gauche, un peu sous le milieu », tracez un cadre à l’endroit voulu. <strong>Chaque zone a sa propre description</strong>. Sur une affiche, réservez le haut au titre, le centre au produit et un coin à la légende.</p><p>Placez une photo sous les cadres pour positionner les éléments plus précisément. Un fond de traçage n’est pas une référence envoyée au modèle. Si vous utilisez déjà les prompts structurés d’Ideogram, vous pouvez toujours y accéder via <strong>JSON</strong>.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Pour ne pas partir d’un champ vide</strong></summary><p>Le dé à côté du prompt choisit un exemple parmi <strong>200 prompts détaillés de Civitai</strong>. Les liens vers les LoRA d’autres auteurs et les annotations techniques en ont été retirés. Un éclairage ou un angle vous plaît ? Gardez cette partie et changez le sujet.</p><p>Vous voulez vos propres exemples ? Ouvrez <code>prompts/examples.txt</code> dans le dossier de données du studio. Une ligne correspond à un prompt. Enregistrez le fichier et cliquez à nouveau sur le dé : inutile de redémarrer le studio.</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>Posez une question sur ce que vous voyez</strong></summary><p>Glissez une image du canevas ou de la galerie dans le chat. Une miniature de la pièce jointe apparaît. Demandez par exemple : « Comment décrire cet éclairage pour le reproduire le soir ? » <strong>Le simple glisser-déposer n’envoie rien.</strong></p><p>Choisissez un modèle visuel local ou connectez OpenRouter. La liste indique quels modèles acceptent les images et lesquels traitent le texte. L’assistant local peut réutiliser un encodeur déjà téléchargé avec un générateur ; l’interface indique lequel.</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>Posez une question sur ce que vous voyez</strong></summary><p>Glissez une image du canevas ou de la galerie dans le chat. Une miniature de la pièce jointe apparaît. Demandez par exemple : « Comment décrire cet éclairage pour le reproduire le soir ? » <strong>Le simple glisser-déposer n’envoie rien.</strong></p><p>Choisissez un modèle visuel local ou connectez OpenRouter. La liste indique quels modèles acceptent les images et lesquels traitent le texte. L’assistant local peut réutiliser un encodeur déjà téléchargé avec un générateur ; l’interface indique lequel.</p><p>Demandez à l’assistant de chercher des LoRA de pixel art sur Civitai et Hugging Face, de comparer le nombre de téléchargements et de montrer des exemples. Avant le téléchargement, vérifiez le modèle de base de la LoRA.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Dictez votre idée avant de l’oublier</strong></summary><p>Cliquez sur le <strong>microphone</strong> près du champ à remplir et décrivez la scène. Les mots reconnus s’ajoutent au texte saisi. Vous pouvez les corriger avant l’envoi, que vous dictiez une question à l’assistant ou la description d’une zone de l’affiche.</p><p>Dans <strong>Saisie vocale</strong>, choisissez le module linguistique et le périphérique. La reconnaissance s’effectue sur votre ordinateur. Si le module n’est pas encore téléchargé, le studio affiche sa taille et la progression de l’installation.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Choisissez le modèle, puis la taille adaptée</strong></summary><p>Dans <strong>Modèles de base</strong>, les versions sont regroupées par famille. Sélectionnez un modèle et comparez ses quantifications. Ce sont des versions des mêmes poids de tailles différentes : vous pouvez ainsi choisir l’espace à leur consacrer. Le générateur indique la variante sélectionnée et celles déjà présentes sur le disque.</p><p>Les réglages de départ varient selon le modèle. Essayez <strong>Rapide</strong>, <strong>Équilibré</strong> et <strong>Qualité</strong>. Pour affiner, dépliez les paramètres des étapes et du sampler. Sur Hugging Face, la recherche par modèle de base couvre aussi les versions affinées et les fusions.</p><p>La version <strong>1.0.0</strong> ajoute Q5_K_M, Q6_K et Q8_0 pour Ideogram 4.6, Q6_K_XL pour Qwen Image 2.1 et Turbo, ainsi que Q5_K_S et UD-Q5_K_XL pour MiniMax H3. Pour une ébauche, choisissez Krea 2 Turbo ou MOSS Image SFT, ouvrez <strong>LoRA</strong>, puis téléchargez et activez un adaptateur à 3 ou 4 étapes pour une nouvelle génération. Pour MOSS, limitez-vous à 1 Mpx (1024 × 1024). Le mode Auto ne télécharge pas ces options.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>D’un exemple Civitai à votre propre variante</strong></summary><p>Ouvrez un exemple qui vous plaît dans la fiche d’un modèle. Sous la description, cliquez sur <strong>Générer</strong>. Le studio choisit un modèle local disponible et reprend les paramètres compatibles de l’exemple. Avant de lancer, vous voyez quel modèle et quelle taille seront utilisés.</p><p>Si l’auteur n’a pas indiqué tous les réglages ou si vos poids diffèrent, vous obtiendrez une variante. Les extensions d’autres auteurs ne sont pas téléchargées automatiquement. Les miniatures floutées ont désormais un bouton distinct pour les afficher.</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>Suivez la série, pas seulement le compteur</strong></summary><p>Pendant la génération, des images intermédiaires apparaissent sur le canevas. Si vous êtes allé voir d’anciennes œuvres, cliquez sur <strong>Revenir à la génération</strong>. Les modèles compatibles peuvent calculer plusieurs variantes ensemble, chaque résultat conservant ses paramètres et sa seed.</p><p>Dans la file, survolez une miniature pour examiner le résultat ou dépliez la ligne pour copier le prompt. Vous pouvez arrêter après l’image en cours. Pour montrer comment l’image a pris forme, activez l’enregistrement des aperçus et exportez la progression en <strong>GIF, WebP ou MP4</strong>.</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>Suivez la série, pas seulement le compteur</strong></summary><p>Pendant la génération, des images intermédiaires apparaissent sur le canevas. Si vous êtes allé voir d’anciennes œuvres, cliquez sur <strong>Revenir à la génération</strong>. Les modèles compatibles peuvent calculer plusieurs variantes ensemble, chaque résultat conservant ses paramètres et sa seed.</p><p>Dans la file, survolez une miniature pour examiner le résultat ou dépliez la ligne pour copier le prompt. Vous pouvez arrêter après l’image en cours. Pour montrer comment l’image a pris forme, activez l’enregistrement des aperçus et exportez la progression en <strong>GIF, WebP ou MP4</strong>.</p><p><strong>Paramètres → Langue et apparence → Sons de notification</strong> — Orbit joue un son différent à l’envoi, à la fin de la génération et en cas d’erreur. Les sons sont activés par défaut. Réglez le volume, choisissez un fichier pour chaque événement ou désactivez les sons.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Retrouvez cette image grâce à ses couleurs</strong></summary><p>Vous vous souvenez de la mer bleu foncé et du manteau orange, mais pas du prompt ? Sélectionnez <strong>les deux couleurs</strong> dans les filtres de la bibliothèque. Vous pouvez en ajouter une troisième. Pour chercher par contenu, décrivez la scène ou ouvrez les œuvres similaires depuis une image connue.</p><p>Enregistrez un ensemble de filtres utile pour le retrouver plus tard. La bibliothèque charge d’autres œuvres au fil du défilement. Vous pouvez télécharger plusieurs originaux sélectionnés dans une seule archive ZIP.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Comment choisir les meilleures variantes d’une grande série</strong></summary><p>Dans la bibliothèque, filtrez par plage de <strong>score IA</strong> pour retrouver les œuvres examinées visuellement. Ce score provient d’un assistant visuel local facultatif et n’existe pas pour chaque image. Les mesures techniques de détail, luminosité et saturation sont distinctes.</p><p>Dans les réglages des détecteurs, choisissez les ensembles d’étiquettes. Activez-en plusieurs, créez le vôtre et analysez les œuvres existantes. Scores et étiquettes guident le choix ; vous décidez.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Comparez deux prises et agrandissez la meilleure</strong></summary><p>Dans le visualiseur, activez la <strong>comparaison</strong> et choisissez une deuxième image par sa miniature. Déplacez la séparation sur les cheveux, le bord d’une enseigne ou la texture d’un tissu. Pour des compositions différentes, mieux vaut placer les images côte à côte.</p><p>Pour l’agrandissement final, ouvrez <strong>OpenModelDB</strong> dans les modèles. Installez un agrandisseur ESRGAN ou MoSR adapté. Une grande image peut être traitée par tuiles, et vous pouvez régler l’intensité de l’amélioration avant de lancer.</p></details>
@@ -279,32 +366,32 @@ body:has(.viewer[open]) { overflow: hidden; }
     <div class="bento">
       <article class="tile">
         <h3>Prompts, références et dictée vocale</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-02-home.webp" alt="Accueil : démarrage rapide, projets récents et exemples." loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-02-home.webp" alt="Aperçu de l’image en cours de génération." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Écrivez ou dictez votre prompt au micro via Parakeet v3 local. Améliorez ou traduisez avec Qwen3.5 VLM intégré.</p>
       </article>
       <article class="tile">
         <h3>Familles de modèles et collections</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-03-models.webp" alt="Modèles : packs avec estimation VRAM et catalogues en direct." loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-03-models.webp" alt="Modèles : packs avec estimation VRAM et catalogues en direct." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Consultez la date de publication, la taille et la mémoire estimée avant de choisir une variante. Explorez la sélection ou recherchez sur Civitai, Hugging Face, CivArchive, ModelScope et OpenModelDB.</p>
       </article>
       <article class="tile">
         <h3>Bibliothèque avec palette et doublons</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-04-library.webp" alt="Bibliothèque : galerie, filtre de palette et recherches enregistrées." loading="lazy" width="923" height="1024" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-04-library.webp" alt="Bibliothèque : galerie, filtre de palette et recherches enregistrées." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Les variantes d’une même consigne forment une pile. Recherchez par mots, couleurs ou marqueurs, comparez deux images au curseur ou rechargez une recette sur le canevas. Exportez une période ou un dossier au format d’origine, en PNG, WebP ou JPEG.</p>
       </article>
       <article class="tile">
         <h3>Éditeur Canvas multicouche</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-05-canvas.webp" alt="Canevas : calques, masques, texte éditable et couleurs." loading="lazy" width="923" height="1024" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-05-canvas.webp" alt="Canevas : calques, masques, texte éditable et couleurs." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Peignez un masque ou cliquez sur un objet pour le sélectionner. Remplacez-le, affinez les détails ou prolongez le décor. Réglez le nombre de pas, la résolution de travail et la marge. Acceptez le résultat comme calque ou retrouvez le masque sans relancer la génération.</p>
       </article>
       <article class="tile">
         <h3>Assistant VLM et Agent (MCP)</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-06-assistant.webp" alt="Assistant : Qwen3.5 VLM intégré et mode Agent (MCP)." loading="lazy" width="923" height="1024" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-06-assistant.webp" alt="Assistant : Qwen3.5 VLM intégré et mode Agent (MCP)." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Exécutez Qwen3.5-4B localement avec bascule VRAM automatique ou utilisez Agent (MCP), OpenRouter ou une API OpenAI.</p>
       </article>
       <article class="tile">
         <h3>Moteur natif sur 9 cibles</h3>
-        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-07-settings.webp" alt="Paramètres : moteurs, CUDA/Vulkan/CPU, clés et raccourcis." loading="lazy" width="1024" height="640" /></button></figure>
+        <figure class="shot"><button type="button" class="shot-open"><img src="screenshots/fr-07-settings.webp" alt="Paramètres : moteurs, CUDA/Vulkan/CPU, clés et raccourcis." loading="lazy" width="1600" height="1000" /></button></figure>
         <p>Les moteurs CUDA, Vulkan, Metal et CPU et le catalogue se mettent à jour séparément de l’application. Choisissez le périphérique et la durée de maintien du modèle en mémoire dans les réglages.</p>
       </article>
     </div>
@@ -312,19 +399,23 @@ body:has(.viewer[open]) { overflow: hidden; }
 
   <section id="models">
     <h2>Vitesse et mémoire</h2>
-    <p class="sub">Mesuré sur NVIDIA RTX 4090 (24 Go VRAM) sous Windows 11 avec CUDA 13 en 1024×1024. Warm correspond au second passage en cache ; cold inclut le chargement ; la mémoire indique le pic VRAM.</p>
+    <p class="sub">Deux images de 1024×1024 à la suite pour chaque modèle, avec la même description sur RTX 4090 (24 Go), Windows 11 et CUDA 13. La première durée inclut le chargement du modèle. Les deux incluent la préparation, la génération et le décodage, hors attente et exportation. La VRAM est mesurée sur toute la carte.</p>
     <div class="scroll"><table>
-      <thead><tr><th>Modèle</th><th>Usage</th><th>1× 1024×1024 (warm / cold)</th><th>4× 1024×1024 (warm / cold)</th><th>Étapes</th><th>Téléchargement</th><th>Mémoire vidéo</th></tr></thead>
+      <thead><tr><th>Modèle</th><th>Poids</th><th>Étapes</th><th>Première image</th><th>Seconde image</th><th>Pic de VRAM</th></tr></thead>
       <tbody>
-        <tr><td><b>FLUX.3 Image Klein (Q4_K_M)</b></td><td>Génération rapide et retouche par références, dès 6–8 Go VRAM</td><td>6,1 s / 8,3 s</td><td>28,2 s / 30,3 s</td><td>16</td><td>6,5 Go</td><td>9,3 Go</td></tr>
-        <tr><td><b>Qwen-Image 2.1 Turbo (Q8_0)</b></td><td>Modèle rapide principal avec fidélité élevée au prompt</td><td>4,7 s / 9,4 s</td><td>20,2 s / 26,2 s</td><td>8</td><td>17,1 Go</td><td>20,9 Go</td></tr>
-        <tr><td><b>MiniMax H3-Image (Q6_K)</b></td><td>Qualité maximale en 6 étapes avec encodeur 32B VLM</td><td>4,1 s / 16,2 s</td><td>12,1 s / 30,3 s</td><td>6</td><td>36 Go</td><td>20,2 Go</td></tr>
-        <tr><td><b>Krea 2 Turbo (Q4_K_M)</b></td><td>Photoréalisme et portraits en 8 étapes</td><td>6,3 s / 9,3 s</td><td>26,2 s / 30,2 s</td><td>8</td><td>12,1 Go</td><td>13,1 Go</td></tr>
-        <tr><td><b>Ideogram 4.0 (Q4_0)</b></td><td>Texte dans l’image et typographie</td><td>21,7 s / 28,1 s</td><td>— / 94,4 s</td><td>20</td><td>20,3 Go</td><td>21,1 Go</td></tr>
+        <tr><th scope="row">Qwen-Image 2.1 Turbo</th><td>Q8_0</td><td>8</td><td>12,3 s</td><td>4,6 s</td><td>20,8 GiB</td></tr>
+        <tr><th scope="row">FLUX.3 Image Klein</th><td>Q8_0</td><td>16</td><td>9,9 s</td><td>5,0 s</td><td>12,5 GiB</td></tr>
+        <tr><th scope="row">Krea 2 Turbo</th><td>Q8_0</td><td>8</td><td>13,3 s</td><td>5,9 s</td><td>20,2 GiB</td></tr>
+        <tr><th scope="row">Ideogram 4.0</th><td>Q4_0</td><td>20</td><td>28 s</td><td>22,4 s</td><td>20,4 GiB</td></tr>
+        <tr><th scope="row">Ideogram 4.6 dev</th><td>Q4_K_M</td><td>12</td><td>13,2 s</td><td>7,6 s</td><td>13,4 GiB</td></tr>
+        <tr><th scope="row">P-H3-Image</th><td>Q6_K</td><td>8</td><td>15,3 s</td><td>4,0 s</td><td>20,7 GiB</td></tr>
+        <tr><th scope="row">MiniMax H3-Image</th><td>Q6_K</td><td>6</td><td>20,7 s</td><td>3,1 s</td><td>20,7 GiB</td></tr>
+        <tr><th scope="row">Fibo 2.0 Edit Turbo</th><td>Q4_K_M</td><td>4</td><td>6,4 s</td><td>3,4 s</td><td>12,4 GiB</td></tr>
+        <tr><th scope="row">Krea 2 Raw</th><td>Q8_0</td><td>52</td><td>79,1 s</td><td>77,3 s</td><td>18,2 GiB</td></tr>
       </tbody>
     </table></div>
     <h3>Moteurs</h3>
-    <p class="sub">FLUX.3 Image Klein (Q4_K_M, 1024×1024, 16 étapes) mesuré sur la même machine selon le moteur natif.</p>
+    <p class="sub">Comparaison antérieure avec des poids différents, distincte des mesures ci-dessus. FLUX.3 Image Klein (Q4_K_M, 1024×1024, 16 étapes) mesuré sur la même machine selon le moteur natif.</p>
     <div class="scroll"><table>
       <thead><tr><th>Moteur</th><th>1024×1024 (warm / cold)</th><th>Pic VRAM</th><th>Notes</th></tr></thead>
       <tbody>
@@ -336,6 +427,45 @@ body:has(.viewer[open]) { overflow: hidden; }
     </table></div>
   </section>
 
+  <section id="screenshots">
+    <h2>Captures d’écran</h2>
+    <p class="sub">L’interface du studio dans votre langue. <a href="screenshots/progress.gif">Voir l’image prendre forme (GIF)</a></p>
+    <h3>Génération à partir du bruit</h3>
+    <div class="gallery">
+      <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/macro.png"><img src="screenshots/macro.gif" alt="Voir l’image prendre forme · Krea 2 Turbo · 1024 × 1024" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1024 × 1024</figcaption></figure>
+      <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/orbit.png"><img src="screenshots/orbit.gif" alt="Voir l’image prendre forme · Krea 2 Turbo · 1344 × 768" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1344 × 768</figcaption></figure>
+    </div>
+    <h3>Sélection en un clic</h3>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-13-smart.webp" alt="Sélectionnez un objet d’un clic et ajustez son contour." loading="lazy" width="1600" height="1000" /></button><figcaption>Sélectionnez un objet d’un clic et ajustez son contour.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-18-wide-mask.webp" alt="Masque automatique de la voiture" loading="lazy" width="1600" height="1000" /></button><figcaption>Masque automatique de la voiture</figcaption></figure>
+    </div>
+    <h3>Retouche au masque</h3>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-10-color.webp" alt="Changez la couleur dans la zone peinte." loading="lazy" width="1600" height="1000" /></button><figcaption>Changez la couleur dans la zone peinte.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-09-compare.webp" alt="Déplacez le séparateur pour comparer la retouche à l’original." loading="lazy" width="1600" height="1000" /></button><figcaption>Déplacez le séparateur pour comparer la retouche à l’original.</figcaption></figure>
+    </div>
+    <h3>Retouche par instruction écrite</h3>
+    <fieldset class="paint-demo">
+      <legend>Repeins la voiture en vert émeraude. Garde la même voiture et le même décor.</legend>
+      <label><input type="radio" name="paint" value="before" />Original</label><label><input type="radio" name="paint" value="after" checked />Peinture verte</label>
+      <div><img src="screenshots/coupe-before.webp" alt="Original" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Peinture verte" loading="lazy" width="1344" height="768" /></div>
+    </fieldset>
+    <div class="gallery car-steps">
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-19-before.webp" alt="Voiture rouge d’origine" loading="lazy" width="1600" height="1000" /></button><figcaption>Voiture rouge d’origine</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-20-green.webp" alt="Retouche par instruction écrite · Qwen-Image 2.1 Turbo" loading="lazy" width="1600" height="1000" /></button><figcaption>Retouche par instruction écrite · Qwen-Image 2.1 Turbo</figcaption></figure>
+    </div>
+    <div class="gallery">
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-01-create.webp" alt="Créer : prompt, dictée vocale, références et paramètres du modèle." loading="lazy" width="1600" height="1000" /></button><figcaption>Créer : prompt, dictée vocale, références et paramètres du modèle.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-08-viewer.webp" alt="Ouvrez une image pour retrouver sa description et ses paramètres." loading="lazy" width="1600" height="1000" /></button><figcaption>Ouvrez une image pour retrouver sa description et ses paramètres.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-11-object.webp" alt="Remplacez un objet sans redessiner le reste de la scène." loading="lazy" width="1600" height="1000" /></button><figcaption>Remplacez un objet sans redessiner le reste de la scène.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-12-eyes.webp" alt="Affinez les yeux et les détails du visage en haute résolution." loading="lazy" width="1600" height="1000" /></button><figcaption>Affinez les yeux et les détails du visage en haute résolution.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-14-editor.webp" alt="Ouvrez l’image dans l’éditeur intégré." loading="lazy" width="1600" height="1000" /></button><figcaption>Ouvrez l’image dans l’éditeur intégré.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-15-layers.webp" alt="Appliquez la retouche sur un calque pour garder l’original en dessous." loading="lazy" width="1600" height="1000" /></button><figcaption>Appliquez la retouche sur un calque pour garder l’original en dessous.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-16-export.webp" alt="Exportez vos images par date, dossier ou thème." loading="lazy" width="1600" height="1000" /></button><figcaption>Exportez vos images par date, dossier ou thème.</figcaption></figure>
+      <figure><button type="button" class="shot-open"><img src="screenshots/fr-17-wide.webp" alt="Toile avec les volets latéraux repliés" loading="lazy" width="1600" height="1000" /></button><figcaption>Toile avec les volets latéraux repliés</figcaption></figure>
+    </div>
+  </section>
 
   <section id="privacy">
     <h2>Privé par défaut</h2>
