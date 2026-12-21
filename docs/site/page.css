@@ -210,3 +210,5 @@ body:has(.viewer[open]) { overflow: hidden; }
  #tools .tile:nth-child(n+4) {grid-column:span 3}
 }
 @media(max-width:920px){.explore-content{grid-template-columns:1fr;gap:20px}}
+
+.platforms a:not([hidden]) ~ a:not([hidden])::before { content: '·'; display: inline-block; color: var(--muted); margin: 0 .45em; }

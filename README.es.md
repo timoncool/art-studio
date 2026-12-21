@@ -38,6 +38,10 @@ CUDA o Vulkan. Forma parte de la misma familia que [YuE2 Studio](https://github.
 [Speech Studio](https://github.com/timoncool/speech-studio): comparten las convenciones de interfaz, el acceso por MCP
 para agentes y los modelos, que no hace falta descargar dos veces.
 
+> **WIP (Work in Progress) / Beta**
+>
+> Sigo trabajando en el proyecto. Queda muchísimo por hacer y muchas cosas todavía están en sitios raros o incómodos. Dale tiempo, va a quedar genial. Hacer que una aplicación tan grande y compleja sea fácil de usar lleva tiempo.
+
 ## Para agentes de IA
 
 Mientras está abierto, Art Studio ofrece MCP en `http://127.0.0.1:8798/mcp`. Un agente como Claude Code, Claude Desktop,

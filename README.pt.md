@@ -38,6 +38,10 @@ Faz parte da mesma família do [YuE2 Studio](https://github.com/timoncool/YuE2-S
 [Speech Studio](https://github.com/timoncool/speech-studio): as mesmas convenções de interface, o mesmo MCP para agentes
 e modelos compartilhados entre os estúdios, sem precisar baixá-los duas vezes.
 
+> **WIP (Work in Progress) / Beta**
+>
+> O projeto ainda está em desenvolvimento. Falta fazer muita coisa e muita coisa ainda está em lugares estranhos ou pouco práticos. Dá um tempo pro projeto, vai ficar muito legal. É que deixar um aplicativo tão grande e complexo fácil de usar leva tempo.
+
 ## Para agentes de IA
 
 Enquanto está aberto, o Art Studio disponibiliza o MCP em `http://127.0.0.1:8798/mcp`. Um agente como Claude Code,

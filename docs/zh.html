@@ -26,7 +26,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/art-studio/og-zh.jpg" />
 <link rel="preload" as="image" href="reel/0.webp" fetchpriority="high" />
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/zh.html","inLanguage":"zh","description":"面向 Windows、macOS 与 Linux 的免费开源原生桌面图像工作室：本地运行 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3 与 Z-Image Turbo。内置 Qwen3.5 VLM 助手、本地语音输入提示词、图层画布与 MCP。","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"0.0.1","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-zh.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/zh-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/zh.html","inLanguage":"zh","description":"面向 Windows、macOS 与 Linux 的免费开源原生桌面图像工作室：本地运行 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3 与 Z-Image Turbo。内置 Qwen3.5 VLM 助手、本地语音输入提示词、图层画布与 MCP。","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"1.0.0","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-zh.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/zh-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-21"}</script>
 <style>
 :root {
   --bg: #0b0b0e;
@@ -240,6 +240,8 @@ body:has(.viewer[open]) { overflow: hidden; }
  #tools .tile:nth-child(n+4) {grid-column:span 3}
 }
 @media(max-width:920px){.explore-content{grid-template-columns:1fr;gap:20px}}
+
+.platforms a:not([hidden]) ~ a:not([hidden])::before { content: '·'; display: inline-block; color: var(--muted); margin: 0 .45em; }
 .reel {
   margin: 32px auto 0;
   border: 1px solid #35343f;
@@ -326,7 +328,7 @@ body:has(.viewer[open]) { overflow: hidden; }
       <a class="btn" href="#features">核心功能</a>
       <a class="btn" href="donate.html?lang=zh">支持项目</a>
     </div>
-    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows 便携 ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_1.0.0_x64-setup.exe" data-package="windows">Windows</a><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-portable-windows-x64.zip" data-package="portable">Windows 便携 ZIP</a><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_1.0.0_aarch64.dmg" data-package="macos" hidden>macOS 13+ (Apple Silicon)</a><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-linux-x86_64-experimental.AppImage" data-package="appimage" hidden>Linux AppImage</a><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-linux-amd64-experimental.deb" data-package="deb" hidden>Linux .deb</a></p>
     <p class="note">支持 Windows 10/11 x64（CUDA 13、CUDA 12、Vulkan、CPU）、Linux x86-64 与 macOS Apple Silicon（Metal）。模型与引擎均在应用内下载并进行 SHA-256 校验。</p>
     <div class="reel" role="region" aria-label="创作" data-done="已完成" data-busy="生成中" data-step="步">
     <div class="reel-bar">
@@ -526,7 +528,7 @@ Rust axum ┘        │
 
   <footer>
     <p>Art Studio 采用 MIT 许可证。各下载模型遵循其原始许可证，商用前请确认条款。</p>
-    <p><a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">更新日志</a> · <a href="https://github.com/timoncool/art-studio/issues">反馈问题</a> · 更新于 <time datetime="2026-12-20">2026-12-20</time></p>
+    <p><a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">更新日志</a> · <a href="https://github.com/timoncool/art-studio/issues">反馈问题</a> · 更新于 <time datetime="2026-12-21">2026-12-21</time></p>
   </footer>
 </main>
 
@@ -556,7 +558,8 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
     const ends = {"windows":"-setup.exe","portable":"-portable-windows-x64.zip","macos":"_aarch64.dmg","appimage":".AppImage","deb":".deb"};
     document.querySelectorAll('[data-package]').forEach((link) => {
       const asset = release.assets.find((item) => item.name.endsWith(ends[link.dataset.package]));
-      link.href = asset ? asset.browser_download_url : release.html_url;
+      link.hidden = !asset;
+      if (asset) link.href = asset.browser_download_url;
     });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));

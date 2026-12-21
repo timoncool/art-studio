@@ -31,6 +31,10 @@
 
 这是一款**完全原生的应用**：Rust 服务与 React 界面都在 Tauri 中运行，[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) 引擎在同一进程内通过 CUDA 或 Vulkan 运行。它与 [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) 和 [Speech Studio](https://github.com/timoncool/speech-studio) 属于同一系列：界面操作一致，智能体都通过 MCP 接入，模型可在这些应用间共享，无需重复下载。
 
+> **WIP (Work in Progress) / Beta**
+>
+> 项目还在开发中。很多东西还没做完，还有很多功能放在了奇怪或不顺手的地方。给它一点时间，会变得很棒的。要让这么庞大、复杂的应用用起来顺手，确实需要时间。
+
 ## 面向 AI 智能体
 
 Art Studio 运行时会在 `http://127.0.0.1:8798/mcp` 提供 MCP 服务。Claude Code、Claude Desktop、Cursor 或 Codex 等客户端可以通过同一套代码执行界面上的操作：生成图像、浏览和安装模型、制作对比网格，以及查看作品库和任务队列。

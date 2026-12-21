@@ -38,6 +38,10 @@ avec CUDA ou Vulkan. Art Studio fait partie de la même famille que [YuE2 Studio
 et [Speech Studio](https://github.com/timoncool/speech-studio) : mêmes conventions d’interface, même accès MCP
 pour les agents et modèles partagés entre les studios pour éviter de les télécharger deux fois.
 
+> **WIP (Work in Progress) / Beta**
+>
+> Le projet est encore en chantier. Il reste beaucoup de choses à faire et beaucoup d’autres sont encore à des endroits bizarres ou peu pratiques. Laissez un peu de temps au projet, ça va être super. Il faut du temps pour rendre une application aussi vaste et complexe facile à utiliser.
+
 ## Pour les agents IA
 
 Lorsqu’Art Studio est en cours d’exécution, son service MCP est accessible à l’adresse `http://127.0.0.1:8798/mcp`.

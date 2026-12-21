@@ -26,7 +26,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/art-studio/og-pt.jpg" />
 <link rel="preload" as="image" href="reel/0.webp" fetchpriority="high" />
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/pt.html","inLanguage":"pt","description":"Estúdio nativo gratuito e open-source para Windows, macOS e Linux: gere e edite imagens localmente com FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 e MiniMax H3. Assistente VLM Qwen3.5 integrado, ditado por voz, tela em camadas e MCP.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"0.0.1","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-pt.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/pt-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/pt.html","inLanguage":"pt","description":"Estúdio nativo gratuito e open-source para Windows, macOS e Linux: gere e edite imagens localmente com FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 e MiniMax H3. Assistente VLM Qwen3.5 integrado, ditado por voz, tela em camadas e MCP.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"1.0.0","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-pt.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/pt-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-21"}</script>
 <style>
 :root {
   --bg: #0b0b0e;
@@ -240,6 +240,8 @@ body:has(.viewer[open]) { overflow: hidden; }
  #tools .tile:nth-child(n+4) {grid-column:span 3}
 }
 @media(max-width:920px){.explore-content{grid-template-columns:1fr;gap:20px}}
+
+.platforms a:not([hidden]) ~ a:not([hidden])::before { content: '·'; display: inline-block; color: var(--muted); margin: 0 .45em; }
 .reel {
   margin: 32px auto 0;
   border: 1px solid #35343f;
@@ -326,7 +328,7 @@ body:has(.viewer[open]) { overflow: hidden; }
       <a class="btn" href="#features">Recursos</a>
       <a class="btn" href="donate.html?lang=pt">Apoiar o projeto</a>
     </div>
-    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_1.0.0_x64-setup.exe" data-package="windows">Windows</a><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_1.0.0_aarch64.dmg" data-package="macos" hidden>macOS 13+ (Apple Silicon)</a><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-linux-x86_64-experimental.AppImage" data-package="appimage" hidden>Linux AppImage</a><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-linux-amd64-experimental.deb" data-package="deb" hidden>Linux .deb</a></p>
     <p class="note">Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 e macOS Apple Silicon (Metal). Modelos e motores baixados no app com verificação SHA-256.</p>
     <div class="reel" role="region" aria-label="Criar" data-done="Pronto" data-busy="A gerar" data-step="Passo">
     <div class="reel-bar">
@@ -526,7 +528,7 @@ Rust axum ┘        │
 
   <footer>
     <p>Art Studio possui licença MIT. Cada modelo baixado mantém sua própria licença.</p>
-    <p><a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">O que mudou</a> · <a href="https://github.com/timoncool/art-studio/issues">Relatar problema</a> · Atualizado <time datetime="2026-12-20">2026-12-20</time></p>
+    <p><a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">O que mudou</a> · <a href="https://github.com/timoncool/art-studio/issues">Relatar problema</a> · Atualizado <time datetime="2026-12-21">2026-12-21</time></p>
   </footer>
 </main>
 
@@ -556,7 +558,8 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
     const ends = {"windows":"-setup.exe","portable":"-portable-windows-x64.zip","macos":"_aarch64.dmg","appimage":".AppImage","deb":".deb"};
     document.querySelectorAll('[data-package]').forEach((link) => {
       const asset = release.assets.find((item) => item.name.endsWith(ends[link.dataset.package]));
-      link.href = asset ? asset.browser_download_url : release.html_url;
+      link.hidden = !asset;
+      if (asset) link.href = asset.browser_download_url;
     });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));

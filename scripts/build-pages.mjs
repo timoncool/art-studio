@@ -83,8 +83,8 @@ function page(lang) {
 
   const download = `<a class="btn primary" href="${REPO}/releases/latest">${escape(s.ctaDownload)}<small data-release></small></a>`;
   const platforms = `<p class="platforms">${PACKAGES.map(
-    ({ id, file: name }) => `<a href="${REPO}/releases/latest/download/${name}" data-package="${id}">${escape(s.platforms[id])}</a>`,
-  ).join(' · ')}</p>`;
+    ({ id, file: name }) => `<a href="${REPO}/releases/latest/download/${name}" data-package="${id}"${STUDIO.publishedPackages.includes(id) ? '' : ' hidden'}>${escape(s.platforms[id])}</a>`,
+  ).join('')}</p>`;
 
   const tiles = STUDIO.bento.filter(({feature})=>feature!==2)
     .map(({ feature, shot: name }) => {
@@ -347,7 +347,8 @@ fetch('https://api.github.com/repos/${REPO.replace('https://github.com/', '')}/r
     const ends = ${JSON.stringify(Object.fromEntries(PACKAGES.map(({ id, ends }) => [id, ends])))};
     document.querySelectorAll('[data-package]').forEach((link) => {
       const asset = release.assets.find((item) => item.name.endsWith(ends[link.dataset.package]));
-      link.href = asset ? asset.browser_download_url : release.html_url;
+      link.hidden = !asset;
+      if (asset) link.href = asset.browser_download_url;
     });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
