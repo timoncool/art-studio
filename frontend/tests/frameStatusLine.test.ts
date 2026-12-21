@@ -501,7 +501,9 @@ describe("the resource monitor", () => {
     await act(async () => tab.click());
     expect(tab.getAttribute("aria-pressed")).toBe("true");
     expect(dialog.querySelector("section h3 span")?.textContent).toBe("v1.0.0");
-    expect(dialog.textContent).toContain("Seven optional quants");
+    expect(dialog.textContent).toContain("Object selection and inpainting");
+    expect(dialog.textContent).toContain("Assistant and automation");
+    expect(JSON.stringify(bundled)).not.toContain("0.0.1");
     const version = dialog.querySelector('time[datetime="2026-12-06"]');
     expect(version?.parentElement?.querySelector("span")?.textContent).toBe("v0.0.1");
   });

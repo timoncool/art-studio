@@ -1,7 +1,8 @@
 # Changelog
 
-What a user can see, newest first. The format is the studios' own (`../CONTRACT.md`, "Release notes"): a section
-per version with `### Added`, `### Added
+## 2026-12-21 — 1.0.0
+
+### Added
 
 - **Image generation:** describe a scene, choose a model and watch the picture take shape. Use a reference image, dictate a prompt or queue several variations.
 - **Object selection and inpainting:** click the subject or paint a mask. Change a color, replace an object or refine a face. Adjust how much of the surrounding scene the model sees and accept the edit as a layer.
