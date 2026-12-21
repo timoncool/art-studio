@@ -35,7 +35,9 @@ Art Studio входит в то же семейство, что [Ultimate Music 
 >
 > Работа над проектом ещё идёт. Многое ещё не сделано, а некоторые функции пока находятся в странных или неудобных местах. Чтобы такое большое и сложное приложение стало удобным, нужно время. Всё будет круто.
 
-https://github.com/user-attachments/assets/b6b9a52c-a63a-4757-8959-4665a1e3eb60
+[![Русский трейлер Art Studio](docs/screenshots/ru-trailer.jpg)](https://timoncool.github.io/art-studio/art-studio-ru.mp4)
+
+[▶ Смотреть трейлер на русском · 0:55](https://timoncool.github.io/art-studio/art-studio-ru.mp4)
 
 ## Для ИИ-агентов
 
