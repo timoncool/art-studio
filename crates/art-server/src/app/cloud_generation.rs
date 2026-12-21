@@ -294,17 +294,7 @@ fn daily_limit(root: &std::path::Path) -> Result<u64, CloudError> {
     let settings = crate::engines::selection::try_selection(root).map_err(|_| CloudError::Invalid)?;
     let Some(raw) = settings.get("cloud_daily_limit_usd") else { return Ok(0) };
     let raw = raw.as_str().ok_or(CloudError::Invalid)?;
-    let dollars = raw.parse::<f64>().ok().filter(|v| (0.0..=10_000.0).contains(v)).ok_or(CloudError::Invalid)?;
-    // Historical API selections also accept scientific notation. Expand the
-    // decimal first, then take whole microdollars without binary multiplication.
-    if dollars == 0.0 { return Ok(0); }
-    let decimal = dollars.to_string();
-    let (whole, fraction) = decimal.split_once('.').unwrap_or((&decimal, ""));
-    let units = whole.parse::<u64>().map_err(|_| CloudError::Invalid)?;
-    let micros = fraction.bytes().chain(std::iter::repeat(b'0')).take(6)
-        .fold(0u64, |acc, digit| acc * 10 + u64::from(digit - b'0'));
-    let amount = units * 1_000_000 + micros;
-    Ok(amount.max(1))
+    crate::engines::selection::limit_micros(raw).ok_or(CloudError::Invalid)
 }
 
 #[cfg(test)]
@@ -316,11 +306,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("active.json");
         assert_eq!(daily_limit(root.path()).unwrap(), 0);
-        for invalid in ["{", "[]", r#"{"cloud_daily_limit_usd":null}"#, r#"{"cloud_daily_limit_usd":"NaN"}"#] {
+        for invalid in ["{", "[]", r#"{"cloud_daily_limit_usd":null}"#, r#"{"cloud_daily_limit_usd":"NaN"}"#, r#"{"cloud_daily_limit_usd":"10000.0000000000001"}"#] {
             std::fs::write(&path, invalid).unwrap();
             assert!(daily_limit(root.path()).is_err());
         }
-        for (value, expected) in [("2.01", 2_010_000), ("1e-3", 1000), ("0.1234567", 123456), ("0", 0)] {
+        for (value, expected) in [("2.0099999999999998", 2_009_999), ("2.01", 2_010_000), ("201E-2", 2_010_000), ("1e-400", 1), ("1e4", 10_000_000_000), ("1e-3", 1000), ("0.1234567", 123456), ("0", 0)] {
             std::fs::write(&path, serde_json::json!({"cloud_daily_limit_usd":value}).to_string()).unwrap();
             assert_eq!(daily_limit(root.path()).unwrap(), expected);
         }

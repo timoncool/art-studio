@@ -5,6 +5,39 @@
 use serde_json::Value;
 use std::path::Path;
 
+/// Convert a decimal dollar limit to whole microdollars, never rounding up.
+/// Zero means unlimited, so a positive sub-micro limit stays at one.
+pub(crate) fn limit_micros(raw: &str) -> Option<u64> {
+    let raw = raw.strip_prefix('+').unwrap_or(raw);
+    let (mantissa, exponent) = match raw.split_once(['e', 'E']) {
+        Some((value, power)) => (value, power.parse::<i64>().ok()?),
+        None => (raw, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let significant = digits.trim_start_matches('0');
+    if significant.is_empty() {
+        return Some(0);
+    }
+    let places = (significant.len() as i64 - fraction.len() as i64 + 6).saturating_add(exponent);
+    if places <= 0 {
+        return Some(1);
+    }
+    if places > 11 {
+        return None;
+    }
+    let n = places as usize;
+    let micros = significant.bytes().chain(std::iter::repeat(b'0')).take(n)
+        .fold(0u64, |acc, digit| acc * 10 + u64::from(digit - b'0'));
+    if micros > 10_000_000_000 || (micros == 10_000_000_000 && significant.bytes().skip(n).any(|b| b != b'0')) {
+        return None;
+    }
+    Some(micros)
+}
+
 pub fn load_selection(mroot: &Path) -> Value {
     try_selection(mroot).unwrap_or_else(|_| Value::Object(Default::default()))
 }
@@ -169,7 +202,7 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "local_backend" => matches!(value, "auto" | "gpu" | "vulkan" | "cpu"),
         "gpu_index" => value == "auto" || value.parse::<u32>().is_ok_and(|i| i < 64),
         "run_mode" => matches!(value, "local" | "cloud" | "mixed"),
-        "cloud_daily_limit_usd" => value.parse::<f64>().is_ok_and(|v| (0.0..=10_000.0).contains(&v)),
+        "cloud_daily_limit_usd" => limit_micros(value).is_some(),
         "stall_seconds" => value.parse::<u64>().is_ok_and(|seconds| (30..=86_400).contains(&seconds)),
         "storage_format" => matches!(value,"jph"|"jxl"|"webp"),
         "preview_mode" => matches!(value, "auto" | "proj" | "tae" | "vae" | "off"),
