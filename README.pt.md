@@ -27,7 +27,7 @@ cabe na memória da sua placa.
 
 É um **aplicativo totalmente nativo**: um serviço em Rust e uma interface em React no Tauri, com o motor
 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) rodando no mesmo processo via CUDA ou Vulkan.
-Faz parte da mesma família do [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) e do
+Faz parte da mesma família do [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) e do
 [Speech Studio](https://github.com/timoncool/speech-studio): as mesmas convenções de interface, o mesmo MCP para agentes
 e modelos compartilhados entre os estúdios, sem precisar baixá-los duas vezes.
 
@@ -180,11 +180,9 @@ A escolha não altera obras existentes. Selecione obras para baixar um ZIP ou co
 
 | Projeto | Descrição |
 |---|---|
-| [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) | Músicas completas com partitura editável na sua própria GPU |
+| [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) | Músicas completas com partitura editável na sua própria GPU |
 | [Speech Studio](https://github.com/timoncool/speech-studio) | Locução e transcrição offline com vozes clonadas |
 | [Dub Studio](https://github.com/timoncool/dub-studio) | Dublagem de vídeos para outro idioma com as vozes dos próprios falantes |
-| [ACE-Step Studio](https://github.com/timoncool/ACE-Step-Studio) | Estúdio musical com IA: músicas, vocais, covers e vídeos |
-| [MiniMax Music3 Studio](https://github.com/timoncool/MiniMax-Music3-Studio) | Faixas completas com MiniMax Music 3 |
 | [VideoSOS](https://github.com/timoncool/videosos) | Produção de vídeo com IA |
 | [civitai-mcp-ultimate](https://github.com/timoncool/civitai-mcp-ultimate) | API do Civitai como servidor MCP |
 
@@ -212,6 +210,16 @@ A escolha não altera obras existentes. Selecione obras para baixar um ZIP ou co
 <a href="DONATE.pt.md"><b>Todas as formas de apoiar, com instruções</b></a> · <a href="https://timoncool.github.io/art-studio/donate.html">no site</a>
 </p>
 <!-- donate:end -->
+
+## Histórico de estrelas
+
+<a href="https://github.com/timoncool/art-studio/stargazers">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="docs/stars-dark.svg" />
+   <source media="(prefers-color-scheme: light)" srcset="docs/stars-light.svg" />
+   <img alt="Histórico de estrelas" src="docs/stars-light.svg" />
+ </picture>
+</a>
 
 ## Licença
 

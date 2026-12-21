@@ -27,7 +27,7 @@ si el modelo cabe en la memoria de tu tarjeta.
 
 Es una **aplicación totalmente nativa**: un servicio en Rust y una interfaz en React dentro de Tauri, con el motor
 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) integrado en el mismo proceso y ejecutado con
-CUDA o Vulkan. Forma parte de la misma familia que [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) y
+CUDA o Vulkan. Forma parte de la misma familia que [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) y
 [Speech Studio](https://github.com/timoncool/speech-studio): comparten las convenciones de interfaz, el acceso por MCP
 para agentes y los modelos, que no hace falta descargar dos veces.
 
@@ -181,11 +181,9 @@ Cambiar el formato no modifica obras anteriores. Selecciona obras para descargar
 
 | Proyecto | Descripción |
 |---|---|
-| [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) | Canciones completas con partitura editable en tu propia GPU |
+| [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) | Canciones completas con partitura editable en tu propia GPU |
 | [Speech Studio](https://github.com/timoncool/speech-studio) | Locución y transcripción sin conexión con voces clonadas |
 | [Dub Studio](https://github.com/timoncool/dub-studio) | Dobla un video a otro idioma con las voces originales de quienes hablan |
-| [ACE-Step Studio](https://github.com/timoncool/ACE-Step-Studio) | Estudio musical con IA: canciones, voces, versiones y videos |
-| [MiniMax Music3 Studio](https://github.com/timoncool/MiniMax-Music3-Studio) | Pistas completas con MiniMax Music 3 |
 | [VideoSOS](https://github.com/timoncool/videosos) | Producción de video con IA |
 | [civitai-mcp-ultimate](https://github.com/timoncool/civitai-mcp-ultimate) | La API de Civitai como servidor MCP |
 
@@ -213,6 +211,16 @@ Cambiar el formato no modifica obras anteriores. Selecciona obras para descargar
 <a href="DONATE.es.md"><b>Todas las formas de apoyar, con instrucciones</b></a> · <a href="https://timoncool.github.io/art-studio/donate.html">en el sitio</a>
 </p>
 <!-- donate:end -->
+
+## Historial de estrellas
+
+<a href="https://github.com/timoncool/art-studio/stargazers">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="docs/stars-dark.svg" />
+   <source media="(prefers-color-scheme: light)" srcset="docs/stars-light.svg" />
+   <img alt="Historial de estrellas" src="docs/stars-light.svg" />
+ </picture>
+</a>
 
 ## Licencia
 

@@ -22,7 +22,7 @@
 
 **Art Studio** 是一款桌面图像工作室，让你用自己的显卡运行最新的开放图像模型。写下想要的画面，选择模型，就能在作品流中查看结果、对比效果、继续调整或保存。应用会自行下载模型、LoRA 和引擎，并在运行前估算显存需求，告诉你当前显卡能否运行所选模型。
 
-这是一款**完全原生的应用**：Rust 服务与 React 界面都在 Tauri 中运行，[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) 引擎在同一进程内通过 CUDA 或 Vulkan 运行。它与 [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) 和 [Speech Studio](https://github.com/timoncool/speech-studio) 属于同一系列：界面操作一致，智能体都通过 MCP 接入，模型可在这些应用间共享，无需重复下载。
+这是一款**完全原生的应用**：Rust 服务与 React 界面都在 Tauri 中运行，[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) 引擎在同一进程内通过 CUDA 或 Vulkan 运行。它与 [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) 和 [Speech Studio](https://github.com/timoncool/speech-studio) 属于同一系列：界面操作一致，智能体都通过 MCP 接入，模型可在这些应用间共享，无需重复下载。
 
 > **WIP (Work in Progress) / Beta**
 >
@@ -166,11 +166,9 @@ ART_STUDIO_ROOT=<folder> ART_STUDIO_PORT=8798 STUDIO_TELEMETRY=0 target/debug/ar
 
 | 项目 | 简介 |
 |---|---|
-| [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) | 在自己的显卡上生成完整歌曲，曲谱可编辑 |
+| [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) | 在自己的显卡上生成完整歌曲，曲谱可编辑 |
 | [Speech Studio](https://github.com/timoncool/speech-studio) | 离线配音和转录，支持克隆声音 |
 | [Dub Studio](https://github.com/timoncool/dub-studio) | 用原说话者的声音为视频配制其他语言的音轨 |
-| [ACE-Step Studio](https://github.com/timoncool/ACE-Step-Studio) | AI 音乐工作室，支持歌曲、人声、翻唱和视频 |
-| [MiniMax Music3 Studio](https://github.com/timoncool/MiniMax-Music3-Studio) | 用 MiniMax Music 3 生成完整曲目 |
 | [VideoSOS](https://github.com/timoncool/videosos) | AI 视频制作 |
 | [civitai-mcp-ultimate](https://github.com/timoncool/civitai-mcp-ultimate) | 以 MCP 服务的形式提供 Civitai API |
 
@@ -196,6 +194,16 @@ ART_STUDIO_ROOT=<folder> ART_STUDIO_PORT=8798 STUDIO_TELEMETRY=0 target/debug/ar
 <a href="DONATE.zh.md"><b>全部支持方式及说明</b></a> · <a href="https://timoncool.github.io/art-studio/donate.html">网站版</a>
 </p>
 <!-- donate:end -->
+
+## Star 历史
+
+<a href="https://github.com/timoncool/art-studio/stargazers">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="docs/stars-dark.svg" />
+   <source media="(prefers-color-scheme: light)" srcset="docs/stars-light.svg" />
+   <img alt="Star 历史" src="docs/stars-light.svg" />
+ </picture>
+</a>
 
 ## 许可证
 

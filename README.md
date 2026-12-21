@@ -27,7 +27,7 @@ card.
 
 It is a **fully native app**: a Rust service and a React window in Tauri, the
 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) engine inside the process on CUDA or Vulkan.
-It belongs to the same family as [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) and
+It belongs to the same family as [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) and
 [Speech Studio](https://github.com/timoncool/speech-studio): the same window conventions, the same MCP for agents,
 models shared between the studios instead of downloaded twice.
 
@@ -230,11 +230,9 @@ Automatic technical scores measure contrast, not taste. Optional visual review a
 
 | Project | Description |
 |---------|-------------|
-| [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) | Full songs with an editable score on your own GPU |
+| [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) | Full songs with an editable score on your own GPU |
 | [Speech Studio](https://github.com/timoncool/speech-studio) | Offline voicing and transcription with cloned voices |
 | [Dub Studio](https://github.com/timoncool/dub-studio) | Dub a video into another language with the speakers' own voices |
-| [ACE-Step Studio](https://github.com/timoncool/ACE-Step-Studio) | AI music studio — songs, vocals, covers, videos |
-| [MiniMax Music3 Studio](https://github.com/timoncool/MiniMax-Music3-Studio) | Full-length tracks with MiniMax Music 3 |
 | [VideoSOS](https://github.com/timoncool/videosos) | AI video production |
 | [civitai-mcp-ultimate](https://github.com/timoncool/civitai-mcp-ultimate) | Civitai API as an MCP server |
 
@@ -264,6 +262,16 @@ I build open-source software and do AI research. Most of what I create is free a
 <a href="DONATE.md"><b>All the ways to support, with instructions</b></a> · <a href="https://timoncool.github.io/art-studio/donate.html">on the site</a>
 </p>
 <!-- donate:end -->
+
+## Star History
+
+<a href="https://github.com/timoncool/art-studio/stargazers">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="docs/stars-dark.svg" />
+   <source media="(prefers-color-scheme: light)" srcset="docs/stars-light.svg" />
+   <img alt="Star History" src="docs/stars-light.svg" />
+ </picture>
+</a>
 
 ## License
 

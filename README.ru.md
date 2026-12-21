@@ -27,7 +27,7 @@
 
 Это **полностью нативное приложение**: сервис на Rust и окно на React в оболочке Tauri. Движок
 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) работает в том же процессе через CUDA или Vulkan.
-Art Studio входит в то же семейство, что [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) и
+Art Studio входит в то же семейство, что [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) и
 [Speech Studio](https://github.com/timoncool/speech-studio): у студий общие принципы интерфейса и работы с агентами
 через MCP, а общие модели не нужно скачивать дважды.
 
@@ -227,11 +227,9 @@ WebP удобен, если вы открываете файлы из библи
 
 | Проект | Описание |
 |---|---|
-| [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) | Полноценные песни с редактируемой партитурой на своей видеокарте |
+| [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) | Полноценные песни с редактируемой партитурой на своей видеокарте |
 | [Speech Studio](https://github.com/timoncool/speech-studio) | Офлайн-озвучка с клонированием голосов и транскрибация |
 | [Dub Studio](https://github.com/timoncool/dub-studio) | Дубляж видео на другой язык с сохранением голосов говорящих |
-| [ACE-Step Studio](https://github.com/timoncool/ACE-Step-Studio) | Музыкальная ИИ-студия: песни, вокал, каверы и видео |
-| [MiniMax Music3 Studio](https://github.com/timoncool/MiniMax-Music3-Studio) | Полноразмерные треки с MiniMax Music 3 |
 | [VideoSOS](https://github.com/timoncool/videosos) | Создание видео с помощью ИИ |
 | [civitai-mcp-ultimate](https://github.com/timoncool/civitai-mcp-ultimate) | API Civitai в виде MCP-сервера |
 
@@ -259,6 +257,16 @@ WebP удобен, если вы открываете файлы из библи
 <a href="DONATE.ru.md"><b>Все способы поддержки с инструкциями</b></a> · <a href="https://timoncool.github.io/art-studio/donate.html">на сайте</a>
 </p>
 <!-- donate:end -->
+
+## История звёзд
+
+<a href="https://github.com/timoncool/art-studio/stargazers">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="docs/stars-dark.svg" />
+   <source media="(prefers-color-scheme: light)" srcset="docs/stars-light.svg" />
+   <img alt="История звёзд" src="docs/stars-light.svg" />
+ </picture>
+</a>
 
 ## Лицензия
 

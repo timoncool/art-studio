@@ -27,7 +27,7 @@ les LoRA et le moteur. Avant chaque génération, elle vous indique si le modèl
 
 C’est une **application entièrement native** : un service Rust et une interface React dans Tauri, avec le
 moteur [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) qui tourne dans le même processus
-avec CUDA ou Vulkan. Art Studio fait partie de la même famille que [YuE2 Studio](https://github.com/timoncool/YuE2-Studio)
+avec CUDA ou Vulkan. Art Studio fait partie de la même famille que [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio)
 et [Speech Studio](https://github.com/timoncool/speech-studio) : mêmes conventions d’interface, même accès MCP
 pour les agents et modèles partagés entre les studios pour éviter de les télécharger deux fois.
 
@@ -180,11 +180,9 @@ Le réglage ne modifie pas les images existantes. Sélectionnez des images pour 
 
 | Projet | Description |
 |---|---|
-| [YuE2 Studio](https://github.com/timoncool/YuE2-Studio) | Chansons complètes avec partition modifiable, sur votre propre carte graphique |
+| [Ultimate Music Studio](https://github.com/timoncool/YuE2-Studio) | Chansons complètes avec partition modifiable, sur votre propre carte graphique |
 | [Speech Studio](https://github.com/timoncool/speech-studio) | Synthèse vocale et transcription hors ligne avec des voix clonées |
 | [Dub Studio](https://github.com/timoncool/dub-studio) | Doublage d’une vidéo dans une autre langue avec les voix des personnes qui y parlent |
-| [ACE-Step Studio](https://github.com/timoncool/ACE-Step-Studio) | Studio de musique par IA : chansons, voix, reprises et vidéos |
-| [MiniMax Music3 Studio](https://github.com/timoncool/MiniMax-Music3-Studio) | Morceaux complets avec MiniMax Music 3 |
 | [VideoSOS](https://github.com/timoncool/videosos) | Production vidéo par IA |
 | [civitai-mcp-ultimate](https://github.com/timoncool/civitai-mcp-ultimate) | L’API de Civitai sous forme de serveur MCP |
 
@@ -212,6 +210,16 @@ Le réglage ne modifie pas les images existantes. Sélectionnez des images pour 
 <a href="DONATE.fr.md"><b>Toutes les façons de soutenir, avec les instructions</b></a> · <a href="https://timoncool.github.io/art-studio/donate.html">sur le site</a>
 </p>
 <!-- donate:end -->
+
+## Historique des étoiles
+
+<a href="https://github.com/timoncool/art-studio/stargazers">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="docs/stars-dark.svg" />
+   <source media="(prefers-color-scheme: light)" srcset="docs/stars-light.svg" />
+   <img alt="Historique des étoiles" src="docs/stars-light.svg" />
+ </picture>
+</a>
 
 ## Licence
 
