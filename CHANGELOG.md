@@ -1,135 +1,16 @@
 # Changelog
 
 What a user can see, newest first. The format is the studios' own (`../CONTRACT.md`, "Release notes"): a section
-per version with `### Added`, `### Changed`, `### Fixed`, each item starting with a bold phrase.
+per version with `### Added`, `### Added
 
-## 2026-12-21 — 1.0.0
-
-### Changed
-
-- **Community models.** The signed catalogue now delivers featured fine-tunes and previews without an app update. Use the installed base automatically or choose a different one in My models when the author specifies it. The engine checks compatibility at load time instead of requiring identical tensor names and shapes.
-- **Readable descriptions.** Model pages, installed files, LoRA details and assistant replies now display Markdown headings, emphasis, lists, links and tables.
-- **OpenRouter generation and editing.** Choose local or cloud separately for each stage. The model picker uses the provider’s input schema to show supported controls. For masked edits the studio composites the patch onto your source, keeping pixels outside the mask and blend area intact.
-- **Library and export.** Expand a prompt stack in place, compare two pictures from thumbnails and copy a prompt from the preview. Export by date, folder or search in the original format, PNG, WebP or JPEG. Follow progress in the floating downloads panel.
-- **Finding components.** Search within grouped downloads, change the Hugging Face mirror under Network and manage engine updates under Engines.
-
-- **Queue at a glance.** A slim colour strip marks job status. Long prompts no longer squeeze operation names into vertical text.
-- **Model browser.** The list of families uses the available height. On Civitai, bases without a matching filter can be searched by name.
-- **Seven optional quants and four speed adapters.** The catalogue adds seven optional GGUF choices across Ideogram 4.6, Qwen Image 2.1 / Turbo and MiniMax H3, plus three- and four-step LoRAs for Krea 2 Turbo and MOSS Image SFT. Automatic model selection is unchanged.
-- **Resume from the latest picture.** A fresh window shows the newest available picture. Opening an inpainted result no longer prompts you to reload models. Restore the last mask without running a new job.
-
-- **Random prompts.** Edit `prompts/examples.txt` in the studio data folder, one UTF-8 prompt per line. Rolls read the latest file, without restarting the studio.
-- **Spot removal.** MI-GAN restores the brushed area on a new layer, indicates the first load and keeps pixels outside the brush intact. Undo restores the original stack.
-- **One inspector.** Switch between generation and editing on the right, or detach individual sections. The toolbox has one handle to move or dock it.
-- **One send button.** The pencil picks the current composite without submitting it. Generation and inpainting use the same sparkles button.
-- **Live preview.** An open quick editor no longer covers incoming frames while a job is running.
-- **Detector refresh.** A replaced graph or changed preset invalidates stale reports before they reach the library.
-
-- **Model defaults.** The catalogue and its quantization choices show the active generation profile, including the correct steps and guidance for Qwen Omni.
-- **Editing a selection.** The prompt stays below the canvas by default. Undock it to place it over the image, or dock it again without losing keyboard focus.
-- **Selection controls.** Choose Auto, CUDA, CPU or optional Vulkan for supported image encoders. Hover previews stay out of the library; click to select, adjust the outline, recolour it or resize it from a corner.
-- **Spot healing.** Repair small defects from nearby texture on a separate layer with one-step undo.
-- **Masked edits.** Adjust crop resolution, padding, feathering, steps and strength. Restore a mask without generating again, or accept the result as a layer and draw the next mask on the edited picture.
-- **Library shortcuts.** Filter by model or tag from a picture, and pick a popular colour without opening the manual colour picker.
-- **Queue cleanup.** Clearing completed generations keeps errors, cancellations and mixed results.
-- **Memory between jobs.** Local models are released when the queue empties by default. Keep a model ready for the next job by choosing a retention interval or pinning it.
-- **Full editor updates** can now arrive independently through the signed component catalogue.
-
-- **Object selection** prefers SAM 2.1 Tiny on CUDA when its complete verified model is installed. Existing EdgeTAM installations continue to work.
-
-### Added
-
-- **Generation sounds.** Orbit signals submission, completion and errors. Under Settings → Language and look → Notification sounds, adjust the volume, replace each sound or turn them off.
-- **Catalogue tools for agents.** The built-in assistant and external MCP clients can search for LoRAs, compare popularity and inspect example images and prompts when available. HTTP clients can discover request fields at `/api/openapi.json`.
-
-- **Full editor.** Open a full miniPaint editor over the studio from a picture's menu: it installs on first use as a separate downloadable component, follows the studio theme and language, and returns to the studio.
-- **Cutout modes.** Cut an object into its own layer and leave a transparent hole in the layers below, or cut and fill the hole with the chosen background colour, like Photoshop's cut and fill; the background colour sits beside the brush colours.
-- **Refine the edited canvas.** A clear button in the composer row, next to the main launch button, sends the current edited canvas to img2img with the form's prompt and starts the refinement at once.
-- **Picture selection.** The selection tool selects the clicked or boxed object as a tinted silhouette, selects what a typed word names (SAM 3), and works on an edited canvas using the current composite.
-- **Copy picture and delete layer.** Copy the picture to the clipboard from the picture menu, the viewer or the command palette; layers can be deleted from the Layers panel.
-- **Semantic search.** Search the Library by the meaning of a phrase with the local text encoder; the toggle sits in the search bar and is saved with saved searches.
-- **Artifact filters.** Filter the Library by overexposure, underexposure, oversaturation, blur, noise, compression artifacts, low contrast and odd colour, with preset chips and saved searches.
-- **Canvas editor in place.** Edit a document where the picture is shown, in the Stage or inside the viewer, without leaving it. Cut the selection out to a new layer and resize it with corner handles, type text directly on the canvas, and send cutouts to img2img.
-- **Upscaler models.** Upscale with an installed ESRGAN or MoSR model from the OpenModelDB catalogue (search, install, tile size and overlap), keeping transparency and the exact target size.
-- **Inpainting on any model.** Models without a native mask inpaint and edit through a tiled img2img pass with the same selection and blending.
-- **Voice recognition packs.** TinyASR packs for Russian and English install on first use with pause and resume, a download progress widget and a pack choice in Settings.
-- **Image detector.** Optional local detection of new pictures: rating level, categories, facet tags, signals, boxes and a 512-number vector in the Library, with model and preset assets updated from the signed component catalogue and switches in Settings. The detector classifies only; it does not hide, block or moderate.
-- **Detector presets.** Copy the active detector preset into your own (`user-*.json`), choose it in Settings, and roll back the signed preset pack or user preset versions to their previous files.
-- **Detector limits.** Set how many detector tags and boxes are kept per picture in Settings; the limits override the active preset.
-- **Detector runs on demand.** Queue one work or every work that has no detector report yet for detection, from Settings or MCP (`work_detect`, `library_detect`).
-- **Full library rescan.** Settings can queue every work in the Library for detection with the active detector models and preset (`POST /library/detect {all:true}`, MCP `library_detect {all:true}`); the detector worker pool runs several works in parallel and Settings shows scan progress.
-- **Custom detector labels and several presets.** A user preset can define label sets such as animals (sheep, dog, cat) or colours (white, black, red) scored against each picture by MobileCLIP text prompts, edited in Settings. Extra presets can run beside the primary preset: every work is scanned by all active presets, each report is kept per preset, Details shows them separately and Library filters, tags and similar works use their union.
-- **Detector workers.** The detector pool now runs one worker per physical CPU core, each with a single-threaded ONNX session and no spin-wait, bounded by half of free memory; a full rescan uses the whole CPU.
-- **Ready-made detector presets.** Seven built-in presets ship with label clouds: Style & medium, Photorealism, Anime, Subject, Lighting, Palette and Framing. Each label is matched by several MobileCLIP text prompts; a ready preset can run beside the primary one or be copied into a user preset and tuned.
-- **Queue cleanup.** Clear errors and clear all actions sit beside clear finished in the Queue; active tasks and pictures already made stay intact.
-- **Library layout.** Search, filters, saved searches and the gallery are grouped by task: search and help in one bar, tabs and filter counts in the next, compact quick actions, and results with sort and gallery settings on the right. Saved searches, gallery settings and colour open as overlays instead of pushing the gallery, and the filter drawer carries every filter.
-- **Library quick cleanup.** One-click presets for duplicates (delete extra copies of one group or across all groups while keeping one), low detector quality, low AI score, low technical score, 18+ and unreviewed works. Cleanup presets select the matched works so the batch delete bar opens at once, and deletion keeps its Undo window.
-- **Detector navigation.** Rating, category and tag clouds with live counts, clickable detector chips inside a work's details, detector filters and quality-score sorting in the Library, and similar works by detector vector.
-- **Ideogram zones.** Draw, move and resize regions on a photo or an existing work, write a separate prompt or lettering for each and reopen the layout from the prompt on 4.0 and 4.6. On 4.6 the photo is attached as a reference; on 4.0 it stays a tracing underlay. The prompt stays a readable scene description with a zones list, optional style fields and a Configure action instead of raw JSON, and can be converted back to plain text.
-
-- **Generation recovery.** Finish the current image, stop immediately, or reset only the isolated SDCPP runtime if native code stops responding. The window and unrelated queued work stay open.
-- **Creation workspace.** A quick gallery, adjustable panels, stable model covers and inline quality presets keep controls close to the artwork.
-
-- **Library originals:** Save new works as lossless HTJ2K (default), JPEG XL or WebP. Convert selected originals after verification or export copies to a folder or ZIP, including PNG and JPEG for compatibility.
-- **Batch downloads:** Download a PNG grid of the results on demand. Enable local technical measurements to sort new works by detail.
-- **Generation previews:** See actual frames from the engine instead of simulated noise. Choose preview settings and optionally save the progress as a GIF.
-- **Hugging Face:** Browse Ideogram 4.6 dev derivatives. Checkpoint searches by base now include fine-tunes and merges alongside quantized files. Browsing is not a guarantee of generation support.
-- **Discuss an image:** Reopen a generation’s conversation in the library. Completed text pairs are stored locally, separately from the original image and recipe. You can clear the discussion or return to general chat.
-- **Library color search:** Filter generated images by swatch or hex value and save the tolerance with the view.
-- **Pose references:** Pick a skeleton, adjust joints and add the rendered image to the generation references.
-- **Animation previews:** Request up to 120 consecutive frames in one MCP call, including audio-driven values and exact playback times.
-
-### Fixed
-
-- **Cloud requests.** Automatic OpenRouter seeds now fit a 32-bit signed integer for generation, grids and masked edits. A provider refusal no longer sends you looking for missing local weights.
-- **Video memory.** Model cards, download prompts and grid plans use the same units as the hardware monitor. Download sizes still use decimal units.
-
-- **Report language.** The report form uses the language of its own window, even when another window checks for news.
-- **Complete model list for agents.** MCP returns the full structured catalogue and generation recipe even when the text preview is shortened.
-- **Restoring from the recycle bin.** A new picture with the same filename as a discarded work no longer triggers a false recovery error on every launch.
-- **Image comparison.** The two pictures now show their actual settings in all six interface languages.
-- **Component search.** You can type while the model list loads. The results keep your query.
-- **Generation requests** show immediate feedback and reject duplicate submissions while keeping the queue available after acknowledgement.
-- **Editor panels** no longer squeeze tool settings down to an empty header when a document has many layers. The layer list scrolls independently.
-- **Opening a picture** restores the selected frame and series rather than the first gallery item. A compact gallery closes when a picture is selected.
-- **Voice input** keeps the active model in place during recording and transcription. A delayed result cannot replace a different project's prompt.
-- **Detector updates** release idle workers and invalidate cached search embeddings when model or tokenizer files change.
-- **Canvas cutouts** preserve original layers and group the cut and fill into one undo step.
-- **Detector presets and library search** retain indexed reports, reset filters consistently and protect marked copies during duplicate cleanup.
-- **Tiled model upscaling** keeps details aligned across odd overlaps and checks intermediate dimensions before allocation.
-- **Queue history** asks before clearing resumable work and rejects malformed cleanup requests.
-- **Object selection** reuses SAM 3 image features across text prompts and accepts edited inputs through MCP.
-
-- **EdgeTAM selection.** The selection now covers the whole clicked or boxed object with a filled silhouette: the vision encoder runs in full precision, because the quantized one returned broken fragment masks.
-- **Voice dictation.** Stopping the microphone now waits for the recording file to be finalized, so real speech is transcribed instead of reporting that no speech was detected; the dictation control is a single microphone icon, and recording shows a live level pill with timer and cancel.
-- **Upscaler on its own.** Upscaling with an installed ESRGAN or MoSR model now runs in the engine worker without loading a generation model, and native console progress no longer corrupts the worker channel.
-- **Strength control.** The refine strength slider moves in whole percents up to the model's maximum and matches its number field for every step count.
-- **Upscaler files.** Installed OpenModelDB upscaler files are recognised as usable by the standalone upscaler.
-- **Generation statistics.** Confirmed Ideogram 4.0 refusal notices and incomplete batches no longer count as completed work in Hub or contribute timing samples.
-
-- **Installed LoRAs.** The picker recognises optional catalogue adapters by exact file hash and size, and uses their model family and display name when unambiguous.
-
-- **LoRA search.** When Civitai cannot filter by the selected base, the picker switches to Hugging Face with the same model and LoRA filter.
-
-- **Library review.** Filter chips now name the same groups as the picker. Trash is a filter, not a command to discard a picture.
-
-- **Quick gallery.** Keep the collapse control on the same row as the title in narrow and detached panels.
-
-- **Reference cards.** Keep crop sizes together and let reference roles and actions fit narrow settings panels.
-
-- **Local SDCPP builds.** Recognize the VAE cancellation fix in e018b8b without losing joint batches or access to compatible Ideogram recipes.
-
-- **Ideogram 4.0:** Report known 880×1184 safety notices as failed generations instead of adding them to the library.
-- **Ideogram 4.0 at 1024×1024:** Report the same safety-filter notice when the model renders it at 1024×1024 instead of saving it as a finished picture.
-- **Progress recordings:** Keep every step of runs up to 35 frames at 1024 and 1184 px in the saved animation instead of thinning them to 24 or 17 frames.
-- **Creation:** The reference count reflects the layer switch without losing individual settings. The floating gallery follows its measured width.
-- **Library:** Long grids render nearby rows rather than every loaded image. Hover previews close when their tile leaves the grid.
-- **Studio connection:** Brief delays and waking the computer no longer count as repeated failures. Reconnect without reloading an open workspace.
-- **Plugins:** Recheck declarative action permissions and validate Animation frame order, dimensions and exact timestamps before returning a preview.
-
-- **Project copies:** Finishing a copy no longer switches away from a newly opened project or borrows its settings.
-- **Idle models:** Recheck inactivity while holding the engine lock so a fresh run cannot lose its model to an earlier idle check.
-- **Model trigger words:** Keep trigger words and report malformed external sidecars when an installed model has its own metadata. Match recorded word frequencies regardless of case and surrounding Unicode whitespace while preserving the original prompt spelling.
+- **Image generation:** describe a scene, choose a model and watch the picture take shape. Use a reference image, dictate a prompt or queue several variations.
+- **Object selection and inpainting:** click the subject or paint a mask. Change a color, replace an object or refine a face. Adjust how much of the surrounding scene the model sees and accept the edit as a layer.
+- **Canvas and layers:** move a cutout, restore the background, add text and compare the result with the original. Open the full editor for detailed work.
+- **Model catalogue:** compare download sizes and memory requirements, browse community fine-tunes and find LoRAs on Civitai and Hugging Face. The catalogue and engine packages update independently of the app.
+- **Library:** group variations by prompt, compare two images, search by color or description and mark favorites. Reuse a picture’s prompt and settings or export a selection.
+- **Progress recordings:** save the generation steps as an animated PNG. With compatible FFmpeg encoders installed, export GIF, WebP or MP4.
+- **Local and cloud workflows:** run on your own computer or connect OpenRouter for generation and editing. Choose local or cloud processing separately for each stage.
+- **Assistant and automation:** discuss an image, search the catalogue or use the local HTTP API and MCP tools from other applications.
 
 ## 2026-12-06 — 0.0.1
 

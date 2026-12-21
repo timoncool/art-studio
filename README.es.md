@@ -223,7 +223,7 @@ Cambiar el formato no modifica obras anteriores. Selecciona obras para descargar
 
 - Revisión: filtra por nota y dos colores, abre un resultado y compáralo. Elige carpetas en Auto o Ctrl+P.
 
-### Sin cuenta / Flujos recientes
+### Sin cuenta
 
 En la configuración inicial la casilla de estadísticas está marcada. Solo se envían datos tras confirmar el asistente. Se respetan la desactivación guardada y la prohibición del entorno.
 

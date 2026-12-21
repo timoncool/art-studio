@@ -81,12 +81,10 @@ function page(lang) {
     (code) => `      <a href="${file(code)}" hreflang="${code}"${code === lang ? ' aria-current="page"' : ''}>${escape(STRINGS[code].label)}</a>`,
   ).join('\n');
 
-  const download = `<a class="btn primary" href="${REPO}/releases/latest">${escape(s.ctaDownload)}<small data-release>v${VERSION}</small></a>`;
-  const preview = VERSION === BUILD_VERSION ? '' :
-    ` · <a href="${REPO}/blob/main/CHANGELOG.md">${escape(STUDIO.previewLabel[lang])} v${BUILD_VERSION}</a>`;
+  const download = `<a class="btn primary" href="${REPO}/releases/latest">${escape(s.ctaDownload)}<small data-release></small></a>`;
   const platforms = `<p class="platforms">${PACKAGES.map(
     ({ id, file: name }) => `<a href="${REPO}/releases/latest/download/${name}" data-package="${id}">${escape(s.platforms[id])}</a>`,
-  ).join(' · ')}${preview}</p>`;
+  ).join(' · ')}</p>`;
 
   const tiles = STUDIO.bento
     .map(({ feature, shot: name }) => {
@@ -101,8 +99,7 @@ function page(lang) {
     .join('\n');
 
   const shown = new Set(STUDIO.bento.map((b) => b.shot));
-  const carSteps = ['19-before', '20-green'];
-  const extraShots = s.shots.filter(([name]) => !shown.has(name) && ![...carSteps, '13-smart', '18-wide-mask', '10-color', '09-compare'].includes(name));
+  const extraShots = s.shots.filter(([name]) => !shown.has(name) && !['13-smart', '10-color', '09-compare'].includes(name));
   const gallery = extraShots.length
     ? `  <section id="screenshots">
     <h2>${escape(s.shotsTitle)}</h2>
@@ -116,8 +113,8 @@ ${['macro','orbit'].map((id,i) => {
   }).join('\n')}
     </div>
     <h3>${escape(s.carTitle[1])}</h3>
-    <div class="gallery car-steps">
-${['13-smart','18-wide-mask'].map((key) => s.shots.find(([id]) => id === key))
+    <div class="gallery single-selection">
+${['13-smart'].map((key) => s.shots.find(([id]) => id === key))
   .map(([name, caption]) => {
     const [width, height] = pictureSize(lang, name);
     return `      <figure><button type="button" class="shot-open"><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /></button><figcaption>${escape(caption)}</figcaption></figure>`;
@@ -134,19 +131,13 @@ ${['10-color','09-compare'].map((key) => s.shots.find(([id]) => id === key))
   .join('\n')}
     </div>
     <h3>${escape(s.carTitle[3])}</h3>
-    <fieldset class="paint-demo">
-      <legend>${escape(s.paint[2])}</legend>
-      ${['before','after'].map((key, i) => `<label><input type="radio" name="paint" value="${key}"${i ? ' checked' : ''} />${escape(s.paint[i])}</label>`).join('')}
-      <div>${['before','after'].map((key, i) => `<img src="screenshots/coupe-${key}.webp" alt="${escape(s.paint[i])}" loading="lazy" width="1344" height="768" />`).join('')}</div>
-    </fieldset>
-    <div class="gallery car-steps">
-${carSteps.map((key) => s.shots.find(([id]) => id === key))
-  .map(([name, caption]) => {
-    const [width, height] = pictureSize(lang, name);
-    return `      <figure><button type="button" class="shot-open"><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /></button><figcaption>${escape(caption)}</figcaption></figure>`;
-  })
-  .join('\n')}
-    </div>
+    <figure class="paint-demo">
+      <figcaption>${escape(s.paint[2])}</figcaption>
+      <button type="button" class="paint-toggle" aria-label="${escape(s.paint[0])} ↔ ${escape(s.paint[1])}">
+        ${['before','after'].map((key, i) => `<img src="screenshots/coupe-${key}.webp" alt="${escape(s.paint[i])}" loading="lazy" width="1344" height="768" />`).join('')}
+        <span aria-hidden="true">${escape(s.paint[0])}</span><span aria-hidden="true">${escape(s.paint[1])}</span>
+      </button>
+    </figure>
     <div class="gallery">
 ${extraShots
   .map(([name, caption]) => {
@@ -346,7 +337,7 @@ fetch('https://api.github.com/repos/${REPO.replace('https://github.com/', '')}/r
   .then((release) => {
     const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
     if (!installer) throw new Error('the latest release has no installer');
-    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    const label = Math.round(installer.size / 1048576) + ' MB';
     document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
     const ends = ${JSON.stringify(Object.fromEntries(PACKAGES.map(({ id, ends }) => [id, ends])))};
     document.querySelectorAll('[data-package]').forEach((link) => {
@@ -355,6 +346,28 @@ fetch('https://api.github.com/repos/${REPO.replace('https://github.com/', '')}/r
     });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
+</script>
+<script>
+{
+  const button = document.querySelector('.paint-toggle');
+  if (button) {
+    let timer;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const flip = () => button.classList.toggle('after');
+    let manual = false;
+    button.addEventListener('click', () => { manual = true; clearInterval(timer); flip(); });
+    const watch = new IntersectionObserver(([entry]) => {
+      clearInterval(timer);
+      if (entry.isIntersecting) button.querySelectorAll('img').forEach(img => { img.loading = 'eager'; });
+      if (entry.intersectionRatio >= 0.4 && !manual && !reduced.matches) {
+        timer = setInterval(() => {
+          if (Array.from(button.querySelectorAll('img')).every(img => img.naturalWidth)) flip();
+        }, 2600);
+      }
+    }, {threshold: 0.4});
+    watch.observe(button);
+  }
+}
 </script>
 </body>
 </html>

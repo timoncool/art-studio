@@ -206,7 +206,7 @@ ART_STUDIO_ROOT=<folder> ART_STUDIO_PORT=8798 STUDIO_TELEMETRY=0 target/debug/ar
 
 - 筛选：按评分和两种颜色筛选，打开结果并与旧作品比较。用“自动”或 Ctrl+P 选择文件夹。
 
-### 无需账号 / 近期工作流程
+### 无需账号
 
 初始设置中统计复选框默认勾选。只有确认设置后才会发送。已保存的关闭选项和环境禁令始终生效。
 

@@ -214,15 +214,16 @@ body:has(.viewer[open]) { overflow: hidden; }
 #screenshots h3 { margin: 2rem 0 1rem; }
 #screenshots .gallery + .gallery { margin-top: 2rem; }
 
-.paint-demo { min-width: 0; padding: 0; margin: 1rem auto 1.5rem; border: 0; text-align: center; }
-.paint-demo legend { margin: auto; padding: 0 0 .75rem; }
-.paint-demo label { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; cursor: pointer; border: 1px solid transparent; border-radius: 2rem; }
-.paint-demo input { margin: 0; accent-color: var(--accent); }
-.paint-demo label:has(:checked) { border-color: var(--accent); }
-.paint-demo div { display: grid; margin: 1rem auto 0; max-width: 900px; }
-.paint-demo img { grid-area: 1 / 1; width: 100%; height: auto; border-radius: 14px; }
-.paint-demo:has([value=before]:checked) img:last-child,
-.paint-demo:has([value=after]:checked) img:first-child { visibility: hidden; }
+
+.gallery.single-selection { grid-template-columns: 1fr; max-width: 900px; margin-inline: auto; }
+.paint-demo { max-width: 900px; margin: 1rem auto 2rem; text-align: center; }
+.paint-toggle { display: grid; position: relative; width: 100%; margin-top: 1rem; padding: 0; border: 0; border-radius: 14px; overflow: hidden; cursor: pointer; background: var(--bg); }
+.paint-toggle img { grid-area: 1/1; width: 100%; height: auto; }
+.paint-toggle img + img { clip-path: inset(0 100% 0 0); transition: clip-path .65s ease-in-out; }
+.paint-toggle.after img + img { clip-path: inset(0); }
+.paint-toggle span { position: absolute; left: 3%; bottom: 5%; padding: .35em .8em; color: white; background: #101014cc; border-radius: 2em; font: 500 .9rem system-ui; }
+.paint-toggle:not(.after) span:last-child, .paint-toggle.after span:first-of-type { display: none; }
+@media(prefers-reduced-motion:reduce) { .paint-toggle img + img { transition: none; } }
 .reel {
   margin: 32px auto 0;
   border: 1px solid #35343f;
@@ -305,11 +306,11 @@ body:has(.viewer[open]) { overflow: hidden; }
     <h1>Crie e edite imagens localmente.</h1>
     <p class="lead">Um aplicativo nativo para famílias de modelos abertos, edição em camadas no Canvas, grades comparativas, assistente VLM integrado e ditado de prompts por voz.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Baixar para Windows<small data-release>v0.0.1</small></a>
-      <a class="btn" href="#recent-work">Novos fluxos</a>
+      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Baixar para Windows<small data-release></small></a>
+      <a class="btn" href="#recent-work">O que fazer no Art Studio</a>
       <a class="btn" href="donate.html?lang=pt">Apoiar o projeto</a>
     </div>
-    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">Versão de teste v1.0.0</a></p>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
     <p class="note">Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 e macOS Apple Silicon (Metal). Modelos e motores baixados no app com verificação SHA-256.</p>
     <div class="reel" role="region" aria-label="Criar" data-done="Pronto" data-busy="A gerar" data-step="Passo">
     <div class="reel-bar">
@@ -338,8 +339,8 @@ body:has(.viewer[open]) { overflow: hidden; }
   </section>
 
   <section id="recent-work">
-    <h2>Novos fluxos</h2>
-    <h3>Continue a partir de qualquer imagem</h3><p>Desde a versão <strong>0.0.1</strong>, a geração, a edição e a biblioteca trabalham juntas. Selecione uma imagem da faixa para recuperar o prompt, o modelo e os ajustes salvos. Crie outra versão ou retoque um detalhe na tela. O original continua na biblioteca.</p><p class="note">A Biblioteca é uma seção separada. Gerencie motores em Configurações → Motores e abra o assistente pela barra superior. Treinamento, Cenários, Plugins e Animações são páginas de anúncio, não ferramentas ativas.</p>
+    <h2>O que fazer no Art Studio</h2>
+    <h3>Da ideia à imagem final</h3><p>Descreva uma cena e escolha um modelo. Gere algumas versões e abra a sua favorita na tela.</p><p>Quer mudar a cor de um carro? Selecione o carro com um clique e escreva “carroceria verde-esmeralda”. Aceite o resultado como uma camada separada. A imagem original fica na biblioteca.</p><p class="note">A Biblioteca é uma seção separada. Gerencie motores em Configurações → Motores e abra o assistente pela barra superior. Treinamento, Cenários, Plugins e Animações são páginas de anúncio, não ferramentas ativas.</p>
     <div class="bento" style="align-items:start">
       <details class="tile"><summary style="cursor:pointer"><strong>Mude a cor sem alterar o fundo</strong></summary><p>Pinte uma máscara sobre uma xícara e escreva “xícara de cerâmica verde”. Nos ajustes do modelo, a <strong>margem</strong> define quanto da cena em volta do recorte o modelo vê. A <strong>suavização</strong> mescla o resultado nas bordas. Aumente a resolução do recorte para refinar a estampa.</p><p>Compare o resultado com o original. Restaure a máscara para ajustar a seleção sem gerar de novo. Aceite o resultado como camada e desenhe a próxima máscara na imagem editada.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Crie e edite com o OpenRouter</strong></summary><p>Gere na sua GPU e use a nuvem apenas para editar. Em <strong>Nuvem</strong>, adicione sua chave e escolha quais operações enviar ao provedor. Para editar, escolha um modelo que aceite imagens de entrada.</p><p>O provedor recebe o texto, os ajustes e, na edição, a imagem ou o recorte. A geração na nuvem é paga. O modo local não exige chave.</p></details>
@@ -436,9 +437,8 @@ body:has(.viewer[open]) { overflow: hidden; }
       <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/orbit.png"><img src="screenshots/orbit.gif" alt="Veja a imagem ganhar forma · Krea 2 Turbo · 1344 × 768" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1344 × 768</figcaption></figure>
     </div>
     <h3>Seleção com um clique</h3>
-    <div class="gallery car-steps">
+    <div class="gallery single-selection">
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-13-smart.webp" alt="Selecione um objeto com um clique e ajuste o contorno." loading="lazy" width="1600" height="1000" /></button><figcaption>Selecione um objeto com um clique e ajuste o contorno.</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/pt-18-wide-mask.webp" alt="Máscara automática do carro" loading="lazy" width="1600" height="1000" /></button><figcaption>Máscara automática do carro</figcaption></figure>
     </div>
     <h3>Retoque com máscara</h3>
     <div class="gallery car-steps">
@@ -446,21 +446,18 @@ body:has(.viewer[open]) { overflow: hidden; }
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-09-compare.webp" alt="Arraste o divisor para comparar a edição com o original." loading="lazy" width="1600" height="1000" /></button><figcaption>Arraste o divisor para comparar a edição com o original.</figcaption></figure>
     </div>
     <h3>Edição por texto</h3>
-    <fieldset class="paint-demo">
-      <legend>Pinta o carro de verde-esmeralda. Mantém o mesmo carro e o fundo.</legend>
-      <label><input type="radio" name="paint" value="before" />Original</label><label><input type="radio" name="paint" value="after" checked />Pintura verde</label>
-      <div><img src="screenshots/coupe-before.webp" alt="Original" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Pintura verde" loading="lazy" width="1344" height="768" /></div>
-    </fieldset>
-    <div class="gallery car-steps">
-      <figure><button type="button" class="shot-open"><img src="screenshots/pt-19-before.webp" alt="Carro vermelho original" loading="lazy" width="1600" height="1000" /></button><figcaption>Carro vermelho original</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/pt-20-green.webp" alt="Edição por texto · Qwen-Image 2.1 Turbo" loading="lazy" width="1600" height="1000" /></button><figcaption>Edição por texto · Qwen-Image 2.1 Turbo</figcaption></figure>
-    </div>
+    <figure class="paint-demo">
+      <figcaption>Pinta o carro de verde-esmeralda. Mantém o mesmo carro e o fundo.</figcaption>
+      <button type="button" class="paint-toggle" aria-label="Original ↔ Pintura verde">
+        <img src="screenshots/coupe-before.webp" alt="Original" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Pintura verde" loading="lazy" width="1344" height="768" />
+        <span aria-hidden="true">Original</span><span aria-hidden="true">Pintura verde</span>
+      </button>
+    </figure>
     <div class="gallery">
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-01-create.webp" alt="Criar: prompt, ditado por voz, referências e ajustes do modelo." loading="lazy" width="1600" height="1000" /></button><figcaption>Criar: prompt, ditado por voz, referências e ajustes do modelo.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-08-viewer.webp" alt="Abra a imagem para ver a descrição e os ajustes de geração." loading="lazy" width="1600" height="1000" /></button><figcaption>Abra a imagem para ver a descrição e os ajustes de geração.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-11-object.webp" alt="Substitua um objeto sem redesenhar toda a cena." loading="lazy" width="1600" height="1000" /></button><figcaption>Substitua um objeto sem redesenhar toda a cena.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-12-eyes.webp" alt="Realce os olhos e os detalhes do rosto em uma resolução maior." loading="lazy" width="1600" height="1000" /></button><figcaption>Realce os olhos e os detalhes do rosto em uma resolução maior.</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/pt-14-editor.webp" alt="Abra a imagem no editor integrado." loading="lazy" width="1600" height="1000" /></button><figcaption>Abra a imagem no editor integrado.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-15-layers.webp" alt="Aceite a edição como uma camada e mantenha o original por baixo." loading="lazy" width="1600" height="1000" /></button><figcaption>Aceite a edição como uma camada e mantenha o original por baixo.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-16-export.webp" alt="Exporte imagens por data, pasta ou tema." loading="lazy" width="1600" height="1000" /></button><figcaption>Exporte imagens por data, pasta ou tema.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/pt-17-wide.webp" alt="Tela com painéis laterais recolhidos" loading="lazy" width="1600" height="1000" /></button><figcaption>Tela com painéis laterais recolhidos</figcaption></figure>
@@ -496,7 +493,7 @@ Rust axum ┘        │
       <li><b>Escreva ou dite</b><span>digite o prompt, fale no microfone ou anexe imagens de referência.</span></li>
       <li><b>Gere e refine</b><span>compare resultados e edite detalhes no Canvas.</span></li>
     </ol>
-    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Baixar para Windows<small data-release>v0.0.1</small></a></div>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Baixar para Windows<small data-release></small></a></div>
   </section>
 
   <section id="faq">
@@ -547,7 +544,7 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
   .then((release) => {
     const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
     if (!installer) throw new Error('the latest release has no installer');
-    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    const label = Math.round(installer.size / 1048576) + ' MB';
     document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
     const ends = {"windows":"-setup.exe","portable":"-portable-windows-x64.zip","macos":"_aarch64.dmg","appimage":".AppImage","deb":".deb"};
     document.querySelectorAll('[data-package]').forEach((link) => {
@@ -556,6 +553,28 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
     });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
+</script>
+<script>
+{
+  const button = document.querySelector('.paint-toggle');
+  if (button) {
+    let timer;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const flip = () => button.classList.toggle('after');
+    let manual = false;
+    button.addEventListener('click', () => { manual = true; clearInterval(timer); flip(); });
+    const watch = new IntersectionObserver(([entry]) => {
+      clearInterval(timer);
+      if (entry.isIntersecting) button.querySelectorAll('img').forEach(img => { img.loading = 'eager'; });
+      if (entry.intersectionRatio >= 0.4 && !manual && !reduced.matches) {
+        timer = setInterval(() => {
+          if (Array.from(button.querySelectorAll('img')).every(img => img.naturalWidth)) flip();
+        }, 2600);
+      }
+    }, {threshold: 0.4});
+    watch.observe(button);
+  }
+}
 </script>
 </body>
 </html>

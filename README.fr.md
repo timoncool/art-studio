@@ -224,7 +224,7 @@ Le réglage ne modifie pas les images existantes. Sélectionnez des images pour 
 
 - Tri : filtrez par score et deux couleurs, ouvrez un résultat et comparez-le. Choisissez les dossiers dans Auto ou Ctrl+P.
 
-### Sans compte / Nouveaux usages
+### Sans compte
 
 La case des statistiques est cochée au premier démarrage. L’envoi ne commence qu’après confirmation de l’assistant. Un refus enregistré ou une interdiction d’environnement est respecté.
 

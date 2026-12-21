@@ -224,7 +224,7 @@ A escolha não altera obras existentes. Selecione obras para baixar um ZIP ou co
 
 - Revisão: filtre por nota e duas cores, abra um resultado e compare. Escolha pastas em Auto ou Ctrl+P.
 
-### Sem conta / Novos fluxos
+### Sem conta
 
 Na configuração inicial, a caixa de estatísticas vem marcada. O envio só ocorre após confirmar o assistente. A recusa salva e a proibição pelo ambiente são respeitadas.
 

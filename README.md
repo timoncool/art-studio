@@ -274,7 +274,7 @@ I build open-source software and do AI research. Most of what I create is free a
 
 - Review: filter Library by score and two colours, open a result and compare it with an earlier work. Choose folders in Auto or Ctrl+P.
 
-### No account / Recent workflows
+### No account
 
 Initial setup shows the statistics box checked. Sending starts only after setup is confirmed. A saved opt-out or an environment prohibition is respected.
 

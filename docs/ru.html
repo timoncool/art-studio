@@ -214,15 +214,16 @@ body:has(.viewer[open]) { overflow: hidden; }
 #screenshots h3 { margin: 2rem 0 1rem; }
 #screenshots .gallery + .gallery { margin-top: 2rem; }
 
-.paint-demo { min-width: 0; padding: 0; margin: 1rem auto 1.5rem; border: 0; text-align: center; }
-.paint-demo legend { margin: auto; padding: 0 0 .75rem; }
-.paint-demo label { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; cursor: pointer; border: 1px solid transparent; border-radius: 2rem; }
-.paint-demo input { margin: 0; accent-color: var(--accent); }
-.paint-demo label:has(:checked) { border-color: var(--accent); }
-.paint-demo div { display: grid; margin: 1rem auto 0; max-width: 900px; }
-.paint-demo img { grid-area: 1 / 1; width: 100%; height: auto; border-radius: 14px; }
-.paint-demo:has([value=before]:checked) img:last-child,
-.paint-demo:has([value=after]:checked) img:first-child { visibility: hidden; }
+
+.gallery.single-selection { grid-template-columns: 1fr; max-width: 900px; margin-inline: auto; }
+.paint-demo { max-width: 900px; margin: 1rem auto 2rem; text-align: center; }
+.paint-toggle { display: grid; position: relative; width: 100%; margin-top: 1rem; padding: 0; border: 0; border-radius: 14px; overflow: hidden; cursor: pointer; background: var(--bg); }
+.paint-toggle img { grid-area: 1/1; width: 100%; height: auto; }
+.paint-toggle img + img { clip-path: inset(0 100% 0 0); transition: clip-path .65s ease-in-out; }
+.paint-toggle.after img + img { clip-path: inset(0); }
+.paint-toggle span { position: absolute; left: 3%; bottom: 5%; padding: .35em .8em; color: white; background: #101014cc; border-radius: 2em; font: 500 .9rem system-ui; }
+.paint-toggle:not(.after) span:last-child, .paint-toggle.after span:first-of-type { display: none; }
+@media(prefers-reduced-motion:reduce) { .paint-toggle img + img { transition: none; } }
 .reel {
   margin: 32px auto 0;
   border: 1px solid #35343f;
@@ -305,11 +306,11 @@ body:has(.viewer[open]) { overflow: hidden; }
     <h1>Генерируйте и редактируйте картинки локально.</h1>
     <p class="lead">Нативное приложение для семейств открытых моделей картинок: слоистый холст, сетки сравнения, встроенный VLM-ассистент и голосовой ввод промпта. Без Python и подписок.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Скачать для Windows<small data-release>v0.0.1</small></a>
-      <a class="btn" href="#recent-work">Новые возможности</a>
+      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Скачать для Windows<small data-release></small></a>
+      <a class="btn" href="#recent-work">Что можно сделать в Art Studio</a>
       <a class="btn" href="donate.html?lang=ru">Поддержать проект</a>
     </div>
-    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">Тестовая версия v1.0.0</a></p>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
     <p class="note">Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 (CUDA 13, CUDA 12, Vulkan, CPU) и macOS Apple Silicon (Metal). Модели и движки скачиваются внутри программы с проверкой SHA-256.</p>
     <div class="reel" role="region" aria-label="Создание" data-done="Готово" data-busy="Генерация" data-step="Шаг">
     <div class="reel-bar">
@@ -338,8 +339,8 @@ body:has(.viewer[open]) { overflow: hidden; }
   </section>
 
   <section id="recent-work">
-    <h2>Новые возможности</h2>
-    <h3>Работу теперь можно продолжить с любого кадра</h3><p>После <strong>0.0.1</strong> мы объединили генерацию, редактор и библиотеку. Выберите готовый кадр в ленте — студия вернёт его запрос, модель и сохранённые параметры. Можно сразу сделать ещё один вариант или поправить конкретную деталь прямо на холсте. Исходник останется в библиотеке.</p><p class="note">Библиотека — отдельный раздел. Движки доступны в настройках своего раздела, помощник — в верхней панели. Обучение, Сценарии, Плагины и Анимации пока показывают анонсы, а не рабочие инструменты.</p>
+    <h2>Что можно сделать в Art Studio</h2>
+    <h3>От запроса до готовой картинки</h3><p>Опишите сцену и выберите модель. Сгенерируйте несколько вариантов и откройте понравившийся на холсте.</p><p>Хотите поменять цвет машины? Выделите её одним кликом и напишите «изумрудно-зелёный кузов». Примите результат отдельным слоем. Исходник останется в библиотеке.</p><p class="note">Библиотека — отдельный раздел. Движки доступны в настройках своего раздела, помощник — в верхней панели. Обучение, Сценарии, Плагины и Анимации пока показывают анонсы, а не рабочие инструменты.</p>
     <div class="bento" style="align-items:start">
       <details class="tile"><summary style="cursor:pointer"><strong>Как поменять цвет, не меняя фон</strong></summary><p>Закрасьте чашку кистью маски и напишите «зелёная керамическая чашка». Откройте настройки рядом с моделью. <strong>Отступ</strong> определяет, сколько окружения увидит модель при обработке выделенной области. <strong>Растушёвка</strong> смягчает границу при наложении результата. Если нужно проработать узор, увеличьте разрешение области.</p><p>Сравните вариант с оригиналом. <strong>Вернуть маску</strong> позволяет изменить выделение без нового запуска. Примите удачный вариант слоем: следующую маску можно рисовать уже поверх изменённой картинки.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Создание и правка через OpenRouter</strong></summary><p>Можно создавать картинки на своей видеокарте, а для отдельной правки выбрать облачную модель. В разделе <strong>Облако</strong> подключите свой ключ и выберите, какие операции отправлять провайдеру. Для правки нужна модель, которая принимает изображение.</p><p>Провайдер получит запрос, выбранные настройки и при правке — изображение или его фрагмент. Это платная генерация. Для локальной работы ключ не нужен.</p></details>
@@ -352,7 +353,7 @@ body:has(.viewer[open]) { overflow: hidden; }
       <details class="tile"><summary style="cursor:pointer"><strong>Спросите о том, что видите</strong></summary><p>Перетащите картинку с холста или из галереи в чат. Увидите миниатюру вложения. Спросите, например: «Как описать этот свет, чтобы повторить его вечером?» <strong>Перетаскивание само по себе ничего не отправляет.</strong></p><p>Выберите локальную модель со зрением или подключите OpenRouter. В списке видно, какие модели принимают изображения, а какие работают с текстом. Локальный ассистент может использовать уже скачанный энкодер из комплекта генератора — рядом указано, из какого именно.</p><p>Попросите ассистента найти LoRA для пиксель-арта на Civitai и Hugging Face, сравнить число скачиваний и показать примеры. Перед загрузкой проверьте, для какой базовой модели сделана LoRA.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Продиктуйте идею, пока она не забылась</strong></summary><p>Нажмите <strong>микрофон</strong> у нужного поля и опишите сцену. Распознанные слова добавятся к набранному тексту. Можно поправить результат перед отправкой, даже если вы диктуете вопрос ассистенту или описание одной зоны на плакате.</p><p>В разделе <strong>«Голосовой ввод»</strong> выберите языковой пакет и устройство. Распознавание работает на компьютере. Если пакет ещё не скачан, студия покажет размер и ход установки.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Сначала модель, потом подходящий размер</strong></summary><p>В <strong>«Базовых моделях»</strong> версии собраны по семействам. Выберите модель и сравните кванты. Это варианты одних весов разного размера: так проще решить, сколько места отдать модели. В генераторе видно, какой вариант выбран и какие уже лежат на диске.</p><p>У разных моделей свои настройки старта. Попробуйте кнопки <strong>«Быстро», «Баланс» и «Качество»</strong>. Для более точного контроля раскройте параметры шагов и сэмплера. В каталоге Hugging Face поиск по базовой модели охватывает также дообученные варианты и слияния.</p><p>В <strong>1.0.0</strong> у Ideogram 4.6 появились Q5_K_M, Q6_K и Q8_0, у Qwen Image 2.1 и Turbo — Q6_K_XL, у MiniMax H3 — Q5_K_S и UD-Q5_K_XL. Если нужен быстрый набросок, выберите Krea 2 Turbo или MOSS Image SFT и откройте <strong>LoRA</strong>. Скачайте адаптер на 3 или 4 шага и включите его для новой генерации. Для MOSS выберите размер до 1 Мп (например, 1024 × 1024). В режиме «Авто» ничего дополнительно не скачивается.</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>От примера на Civitai — к своему варианту</strong></summary><p>В карточке модели откройте понравившийся пример. Под описанием нажмите <strong>«Сгенерировать»</strong>. Студия подберёт доступную локальную модель и перенесёт совместимые параметры из примера. До запуска видно, какая модель и какой размер будут использованы.</p><p>Если автор не указал все настройки или у вас другой набор весов, получится вариация. Чужие дополнения не скачиваются автоматически. У размытых миниатюр теперь есть отдельная кнопка показа.</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>От примера на Civitai — к своему варианту</strong></summary><p>В карточке модели откройте понравившийся пример. Под описанием нажмите <strong>«Сгенерировать»</strong>. Студия подберёт доступную локальную модель и перенесёт совместимые параметры из примера. До запуска видно, какая модель и какой размер будут использованы.</p><p>Если автор не указал все настройки или у вас другой набор весов, получится вариация. Чужие дополнения не скачиваются автоматически. Чтобы рассмотреть размытую миниатюру, нажмите кнопку показа.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Следите за серией, а не за счётчиком</strong></summary><p>Во время генерации на холсте появляются промежуточные кадры. Если вы ушли смотреть прошлые работы, нажмите <strong>«К текущей генерации»</strong>. На совместимых моделях несколько вариантов можно считать вместе, а у каждого результата останутся свои параметры и сид.</p><p>В очереди наведите курсор на миниатюру, чтобы рассмотреть результат, или раскройте строку, чтобы скопировать запрос. Можно остановиться после текущей картинки. А чтобы показать, как возникал кадр, включите запись превью и экспортируйте ход генерации в <strong>GIF, WebP или MP4</strong>.</p><p><strong>Настройки → Язык и вид → Звуки уведомлений</strong> — Orbit подаёт разные сигналы при отправке задания, завершении генерации и ошибке. Звуки включены по умолчанию. Здесь можно изменить громкость, выбрать свой файл для каждого события или отключить звуки.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Найдите тот самый кадр по цветам</strong></summary><p>Помните тёмно-синее море и оранжевый плащ, но забыли запрос? Отметьте <strong>оба цвета</strong> в фильтрах библиотеки. Можно добавить третий. Для поиска по содержанию введите описание сцены или откройте похожие работы у знакомой картинки.</p><p>Сохраните удачный набор фильтров, чтобы вернуться к нему позже. Библиотека подгружает следующие работы по мере прокрутки. Сразу несколько отобранных оригиналов можно скачать одним ZIP-архивом.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Как отобрать удачные варианты из большой серии</strong></summary><p>В библиотеке задайте диапазон <strong>«Оценки ИИ»</strong>, чтобы отобрать работы с визуальным разбором. Оценку даёт опциональный локальный помощник со зрением; она есть не у каждой картинки. Технические измерения — детализация, яркость и насыщенность — не равны оценке привлекательности.</p><p>В настройках детекторов выберите наборы меток, включите несколько пресетов или создайте свой и просканируйте существующие работы. Оценки и метки помогают отобрать кадры, но решение остаётся за вами.</p></details>
@@ -436,9 +437,8 @@ body:has(.viewer[open]) { overflow: hidden; }
       <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/orbit.png"><img src="screenshots/orbit.gif" alt="Посмотреть, как появляется картинка · Krea 2 Turbo · 1344 × 768" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1344 × 768</figcaption></figure>
     </div>
     <h3>Выделение объекта одним кликом</h3>
-    <div class="gallery car-steps">
+    <div class="gallery single-selection">
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-13-smart.webp" alt="Выделите объект кликом и поправьте контур." loading="lazy" width="1600" height="1000" /></button><figcaption>Выделите объект кликом и поправьте контур.</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/ru-18-wide-mask.webp" alt="Автомаска по контуру машины" loading="lazy" width="1600" height="1000" /></button><figcaption>Автомаска по контуру машины</figcaption></figure>
     </div>
     <h3>Инпейнтинг по маске</h3>
     <div class="gallery car-steps">
@@ -446,21 +446,18 @@ body:has(.viewer[open]) { overflow: hidden; }
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-09-compare.webp" alt="Сдвиньте разделитель и сравните результат с исходником." loading="lazy" width="1600" height="1000" /></button><figcaption>Сдвиньте разделитель и сравните результат с исходником.</figcaption></figure>
     </div>
     <h3>Редактирование по тексту</h3>
-    <fieldset class="paint-demo">
-      <legend>Перекрась кузов в изумрудно-зелёный. Сохрани машину и фон.</legend>
-      <label><input type="radio" name="paint" value="before" />Исходник</label><label><input type="radio" name="paint" value="after" checked />Зелёный кузов</label>
-      <div><img src="screenshots/coupe-before.webp" alt="Исходник" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Зелёный кузов" loading="lazy" width="1344" height="768" /></div>
-    </fieldset>
-    <div class="gallery car-steps">
-      <figure><button type="button" class="shot-open"><img src="screenshots/ru-19-before.webp" alt="Исходное изображение машины" loading="lazy" width="1600" height="1000" /></button><figcaption>Исходное изображение машины</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/ru-20-green.webp" alt="По текстовому запросу · Qwen-Image 2.1 Turbo" loading="lazy" width="1600" height="1000" /></button><figcaption>По текстовому запросу · Qwen-Image 2.1 Turbo</figcaption></figure>
-    </div>
+    <figure class="paint-demo">
+      <figcaption>Перекрась кузов в изумрудно-зелёный. Сохрани машину и фон.</figcaption>
+      <button type="button" class="paint-toggle" aria-label="Исходник ↔ Зелёный кузов">
+        <img src="screenshots/coupe-before.webp" alt="Исходник" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Зелёный кузов" loading="lazy" width="1344" height="768" />
+        <span aria-hidden="true">Исходник</span><span aria-hidden="true">Зелёный кузов</span>
+      </button>
+    </figure>
     <div class="gallery">
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-01-create.webp" alt="Создать: промпт, голосовой ввод, референсы, живое превью и настройки модели." loading="lazy" width="1600" height="1000" /></button><figcaption>Создать: промпт, голосовой ввод, референсы, живое превью и настройки модели.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-08-viewer.webp" alt="Откройте работу, чтобы увидеть запрос и настройки генерации." loading="lazy" width="1600" height="1000" /></button><figcaption>Откройте работу, чтобы увидеть запрос и настройки генерации.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-11-object.webp" alt="Замените предмет, не перерисовывая остальную сцену." loading="lazy" width="1600" height="1000" /></button><figcaption>Замените предмет, не перерисовывая остальную сцену.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-12-eyes.webp" alt="Проработайте глаза и детали лица в более высоком разрешении." loading="lazy" width="1600" height="1000" /></button><figcaption>Проработайте глаза и детали лица в более высоком разрешении.</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/ru-14-editor.webp" alt="Откройте работу во встроенном редакторе." loading="lazy" width="1600" height="1000" /></button><figcaption>Откройте работу во встроенном редакторе.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-15-layers.webp" alt="Примите правку отдельным слоем. Исходник останется под ним." loading="lazy" width="1600" height="1000" /></button><figcaption>Примите правку отдельным слоем. Исходник останется под ним.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-16-export.webp" alt="Выгрузите картинки за нужные даты, по папке или по теме." loading="lazy" width="1600" height="1000" /></button><figcaption>Выгрузите картинки за нужные даты, по папке или по теме.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/ru-17-wide.webp" alt="Холст со свёрнутыми панелями" loading="lazy" width="1600" height="1000" /></button><figcaption>Холст со свёрнутыми панелями</figcaption></figure>
@@ -496,7 +493,7 @@ Rust axum ┘        │
       <li><b>Напишите или скажите</b><span>введите промпт, надиктуйте голосом или прикрепите референс.</span></li>
       <li><b>Генерируйте и дорабатывайте</b><span>сравнивайте варианты в ленте или сетках, правьте области на Холсте.</span></li>
     </ol>
-    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Скачать для Windows<small data-release>v0.0.1</small></a></div>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Скачать для Windows<small data-release></small></a></div>
   </section>
 
   <section id="faq">
@@ -547,7 +544,7 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
   .then((release) => {
     const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
     if (!installer) throw new Error('the latest release has no installer');
-    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    const label = Math.round(installer.size / 1048576) + ' MB';
     document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
     const ends = {"windows":"-setup.exe","portable":"-portable-windows-x64.zip","macos":"_aarch64.dmg","appimage":".AppImage","deb":".deb"};
     document.querySelectorAll('[data-package]').forEach((link) => {
@@ -556,6 +553,28 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
     });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
+</script>
+<script>
+{
+  const button = document.querySelector('.paint-toggle');
+  if (button) {
+    let timer;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const flip = () => button.classList.toggle('after');
+    let manual = false;
+    button.addEventListener('click', () => { manual = true; clearInterval(timer); flip(); });
+    const watch = new IntersectionObserver(([entry]) => {
+      clearInterval(timer);
+      if (entry.isIntersecting) button.querySelectorAll('img').forEach(img => { img.loading = 'eager'; });
+      if (entry.intersectionRatio >= 0.4 && !manual && !reduced.matches) {
+        timer = setInterval(() => {
+          if (Array.from(button.querySelectorAll('img')).every(img => img.naturalWidth)) flip();
+        }, 2600);
+      }
+    }, {threshold: 0.4});
+    watch.observe(button);
+  }
+}
 </script>
 </body>
 </html>

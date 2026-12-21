@@ -214,15 +214,16 @@ body:has(.viewer[open]) { overflow: hidden; }
 #screenshots h3 { margin: 2rem 0 1rem; }
 #screenshots .gallery + .gallery { margin-top: 2rem; }
 
-.paint-demo { min-width: 0; padding: 0; margin: 1rem auto 1.5rem; border: 0; text-align: center; }
-.paint-demo legend { margin: auto; padding: 0 0 .75rem; }
-.paint-demo label { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; cursor: pointer; border: 1px solid transparent; border-radius: 2rem; }
-.paint-demo input { margin: 0; accent-color: var(--accent); }
-.paint-demo label:has(:checked) { border-color: var(--accent); }
-.paint-demo div { display: grid; margin: 1rem auto 0; max-width: 900px; }
-.paint-demo img { grid-area: 1 / 1; width: 100%; height: auto; border-radius: 14px; }
-.paint-demo:has([value=before]:checked) img:last-child,
-.paint-demo:has([value=after]:checked) img:first-child { visibility: hidden; }
+
+.gallery.single-selection { grid-template-columns: 1fr; max-width: 900px; margin-inline: auto; }
+.paint-demo { max-width: 900px; margin: 1rem auto 2rem; text-align: center; }
+.paint-toggle { display: grid; position: relative; width: 100%; margin-top: 1rem; padding: 0; border: 0; border-radius: 14px; overflow: hidden; cursor: pointer; background: var(--bg); }
+.paint-toggle img { grid-area: 1/1; width: 100%; height: auto; }
+.paint-toggle img + img { clip-path: inset(0 100% 0 0); transition: clip-path .65s ease-in-out; }
+.paint-toggle.after img + img { clip-path: inset(0); }
+.paint-toggle span { position: absolute; left: 3%; bottom: 5%; padding: .35em .8em; color: white; background: #101014cc; border-radius: 2em; font: 500 .9rem system-ui; }
+.paint-toggle:not(.after) span:last-child, .paint-toggle.after span:first-of-type { display: none; }
+@media(prefers-reduced-motion:reduce) { .paint-toggle img + img { transition: none; } }
 .reel {
   margin: 32px auto 0;
   border: 1px solid #35343f;
@@ -305,11 +306,11 @@ body:has(.viewer[open]) { overflow: hidden; }
     <h1>Create and edit images locally.</h1>
     <p class="lead">One native desktop app for open image model families, layered canvas editing, comparison grids, built-in VLM assistant and local voice dictation. No Python, no cloud required.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v0.0.1</small></a>
-      <a class="btn" href="#recent-work">Recent workflows</a>
+      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release></small></a>
+      <a class="btn" href="#recent-work">What you can do in Art Studio</a>
       <a class="btn" href="donate.html?lang=en">Support the project</a>
     </div>
-    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">Preview v1.0.0</a></p>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
     <p class="note">Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 (CUDA 13, CUDA 12, Vulkan, CPU) and macOS Apple Silicon (Metal). Models and engines download inside the app with SHA-256 verification.</p>
     <div class="reel" role="region" aria-label="Create" data-done="Ready" data-busy="Generating" data-step="Step">
     <div class="reel-bar">
@@ -338,8 +339,8 @@ body:has(.viewer[open]) { overflow: hidden; }
   </section>
 
   <section id="recent-work">
-    <h2>Recent workflows</h2>
-    <h3>Pick up from any frame</h3><p>Since <strong>0.0.1</strong> we’ve brought generation, editing and the library together. Choose a finished image in the strip to restore its prompt, model and saved settings. Make another variation or edit a detail on the canvas. The original stays in your library.</p><p class="note">Library is a separate section. Manage engines in Settings → Engines; open the assistant from the top bar. Training, Scenarios, Plugins and Animations are announcement pages, not working tools.</p>
+    <h2>What you can do in Art Studio</h2>
+    <h3>From a prompt to a finished image</h3><p>Describe a scene and choose a model. Generate a few variations and open your favorite on the canvas.</p><p>Want to change the color of a car? Select it with one click and type “emerald green paint”. Accept the result as a separate layer. The original stays in your library.</p><p class="note">Library is a separate section. Manage engines in Settings → Engines; open the assistant from the top bar. Training, Scenarios, Plugins and Animations are announcement pages, not working tools.</p>
     <div class="bento" style="align-items:start">
       <details class="tile"><summary style="cursor:pointer"><strong>Change a colour without changing the background</strong></summary><p>Paint a mask over a cup and type “green ceramic cup”. In the settings next to the model, <strong>padding</strong> controls how much of the surrounding scene the model sees when working on the crop. <strong>Feathering</strong> blends the result along the edge. Increase the crop resolution to refine a pattern.</p><p>Compare the result with the original. Restore the mask to change the selection without another run. Accept a result as a layer to draw the next mask over the edited picture.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Create and edit with OpenRouter</strong></summary><p>Generate on your own GPU and use a cloud model just for editing. In <strong>Cloud</strong>, add your key and choose which operations go to the provider. For edits, choose a model that accepts an image.</p><p>The provider receives the prompt, settings and, for edits, the image or crop. Cloud generation costs money. Local generation needs no key.</p></details>
@@ -352,7 +353,7 @@ body:has(.viewer[open]) { overflow: hidden; }
       <details class="tile"><summary style="cursor:pointer"><strong>Ask about what you see</strong></summary><p>Drag a picture from the canvas or gallery into chat. You'll see an attachment thumbnail. Ask, for example, “How would I describe this lighting to recreate it in the evening?” <strong>Dragging alone sends nothing.</strong></p><p>Choose a local vision model or connect OpenRouter. The list shows which models accept images and which work with text. The local assistant can reuse an encoder already downloaded with a generator; the interface shows which one.</p><p>Ask the assistant to find pixel art LoRAs on Civitai and Hugging Face, compare download counts and show examples. Before downloading, check which base model the LoRA was trained for.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Dictate the idea before you forget it</strong></summary><p>Click the <strong>microphone</strong> next to the field you want to fill and describe the scene. Recognised words are appended to the text you've typed. You can edit them before sending, whether you're dictating a question to the assistant or a description for one poster zone.</p><p>In <strong>Voice input</strong>, select the language pack and device. Recognition runs on your computer. If the pack hasn't been downloaded yet, the studio shows its size and installation progress.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Choose the model first, then the right size</strong></summary><p>In <strong>Base models</strong>, versions are grouped by family. Select a model and compare its quantizations. These are differently sized versions of the same weights, making it easier to decide how much space to give the model. The generator shows which variant is selected and which are already on disk.</p><p>Different models have different starting settings. Try <strong>Fast</strong>, <strong>Balanced</strong> and <strong>Quality</strong>. For finer control, expand the steps and sampler settings. On Hugging Face, searching by base model also covers fine-tunes and merges.</p><p><strong>1.0.0</strong> adds Q5_K_M, Q6_K and Q8_0 for Ideogram 4.6, Q6_K_XL for Qwen Image 2.1 and Turbo, and Q5_K_S and UD-Q5_K_XL for MiniMax H3. For a quick draft, choose Krea 2 Turbo or MOSS Image SFT, open <strong>LoRA</strong>, then download and select a 3- or 4-step adapter for a new generation. Keep MOSS at or below 1024 × 1024 pixels in total. Auto does not download these extras.</p></details>
-      <details class="tile"><summary style="cursor:pointer"><strong>From a Civitai example to your own variation</strong></summary><p>Open an example you like in a model card. Under the description, click <strong>Generate</strong>. The studio selects an available local model and transfers compatible settings from the example. Before launching, you can see which model and size will be used.</p><p>If the creator didn't specify every setting, or you have a different set of weights, the result will be a variation. Other people's add-ons aren't downloaded automatically. Blurred thumbnails now have a separate reveal button.</p></details>
+      <details class="tile"><summary style="cursor:pointer"><strong>From a Civitai example to your own variation</strong></summary><p>Open an example you like in a model card. Under the description, click <strong>Generate</strong>. The studio selects an available local model and transfers compatible settings from the example. Before launching, you can see which model and size will be used.</p><p>If the creator didn't specify every setting, or you have a different set of weights, the result will be a variation. Other people's add-ons aren't downloaded automatically. Blurred thumbnails have a separate reveal button.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Follow the batch, not just the counter</strong></summary><p>During generation, intermediate frames appear on the canvas. If you leave to view earlier works, click <strong>Back to generation</strong>. Compatible models can compute several variations together, while each result retains its own settings and seed.</p><p>In the queue, hover over a thumbnail to inspect the result, or expand the row to copy the prompt. You can stop after the current image. To show how the image took shape, enable preview recording and export the generation progress as <strong>GIF, WebP or MP4</strong>.</p><p><strong>Settings → Language and look → Notification sounds</strong> — Orbit plays a different sound when a job is submitted, finishes or fails. Sounds are on by default. Adjust the volume, choose your own file for each event or turn sounds off.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>Find that image by its colours</strong></summary><p>Remember the dark blue sea and orange coat, but not the prompt? Select <strong>both colours</strong> in the Library filters. You can add a third. To search by content, type a description of the scene or open similar works from a familiar picture.</p><p>Save a useful set of filters to return to it later. The Library loads more works as you scroll. You can download several selected originals together in one ZIP archive.</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>How to pick the best variations from a large batch</strong></summary><p>Use the Library’s <strong>AI score</strong> range to narrow works with a visual review. The score comes from an optional local vision assistant; it is not present on every image. Technical measurements such as detail, brightness and saturation are separate from that judgement.</p><p>In detector settings, choose the label sets to run on images. You can enable several presets, create your own and scan existing works. Review the results yourself; scores and tags are aids, not a verdict.</p></details>
@@ -436,9 +437,8 @@ body:has(.viewer[open]) { overflow: hidden; }
       <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/orbit.png"><img src="screenshots/orbit.gif" alt="Watch an image take shape · Krea 2 Turbo · 1344 × 768" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1344 × 768</figcaption></figure>
     </div>
     <h3>One-click object selection</h3>
-    <div class="gallery car-steps">
+    <div class="gallery single-selection">
       <figure><button type="button" class="shot-open"><img src="screenshots/en-13-smart.webp" alt="Select an object with a click, then adjust the outline." loading="lazy" width="1600" height="1000" /></button><figcaption>Select an object with a click, then adjust the outline.</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/en-18-wide-mask.webp" alt="Automatic mask around the car" loading="lazy" width="1600" height="1000" /></button><figcaption>Automatic mask around the car</figcaption></figure>
     </div>
     <h3>Masked inpainting</h3>
     <div class="gallery car-steps">
@@ -446,21 +446,18 @@ body:has(.viewer[open]) { overflow: hidden; }
       <figure><button type="button" class="shot-open"><img src="screenshots/en-09-compare.webp" alt="Move the divider to compare the edit with its source." loading="lazy" width="1600" height="1000" /></button><figcaption>Move the divider to compare the edit with its source.</figcaption></figure>
     </div>
     <h3>Editing with a prompt</h3>
-    <fieldset class="paint-demo">
-      <legend>Repaint the car emerald green. Keep the same car and background.</legend>
-      <label><input type="radio" name="paint" value="before" />Original</label><label><input type="radio" name="paint" value="after" checked />Green paint</label>
-      <div><img src="screenshots/coupe-before.webp" alt="Original" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Green paint" loading="lazy" width="1344" height="768" /></div>
-    </fieldset>
-    <div class="gallery car-steps">
-      <figure><button type="button" class="shot-open"><img src="screenshots/en-19-before.webp" alt="Original red car" loading="lazy" width="1600" height="1000" /></button><figcaption>Original red car</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/en-20-green.webp" alt="Edited by text prompt · Qwen-Image 2.1 Turbo" loading="lazy" width="1600" height="1000" /></button><figcaption>Edited by text prompt · Qwen-Image 2.1 Turbo</figcaption></figure>
-    </div>
+    <figure class="paint-demo">
+      <figcaption>Repaint the car emerald green. Keep the same car and background.</figcaption>
+      <button type="button" class="paint-toggle" aria-label="Original ↔ Green paint">
+        <img src="screenshots/coupe-before.webp" alt="Original" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="Green paint" loading="lazy" width="1344" height="768" />
+        <span aria-hidden="true">Original</span><span aria-hidden="true">Green paint</span>
+      </button>
+    </figure>
     <div class="gallery">
       <figure><button type="button" class="shot-open"><img src="screenshots/en-01-create.webp" alt="Create: prompt, voice dictation, references, live preview and model settings." loading="lazy" width="1600" height="1000" /></button><figcaption>Create: prompt, voice dictation, references, live preview and model settings.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/en-08-viewer.webp" alt="Open a picture to see its prompt and generation settings." loading="lazy" width="1600" height="1000" /></button><figcaption>Open a picture to see its prompt and generation settings.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/en-11-object.webp" alt="Replace an object without redrawing the whole scene." loading="lazy" width="1600" height="1000" /></button><figcaption>Replace an object without redrawing the whole scene.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/en-12-eyes.webp" alt="Refine eyes and facial details at a higher resolution." loading="lazy" width="1600" height="1000" /></button><figcaption>Refine eyes and facial details at a higher resolution.</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/en-14-editor.webp" alt="Open the picture in the built-in editor." loading="lazy" width="1600" height="1000" /></button><figcaption>Open the picture in the built-in editor.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/en-15-layers.webp" alt="Accept an edit as a layer and keep the original underneath." loading="lazy" width="1600" height="1000" /></button><figcaption>Accept an edit as a layer and keep the original underneath.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/en-16-export.webp" alt="Export pictures by date, folder or subject." loading="lazy" width="1600" height="1000" /></button><figcaption>Export pictures by date, folder or subject.</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/en-17-wide.webp" alt="Canvas with side panels collapsed" loading="lazy" width="1600" height="1000" /></button><figcaption>Canvas with side panels collapsed</figcaption></figure>
@@ -496,7 +493,7 @@ Rust axum ┘        │
       <li><b>Write or dictate</b><span>type a prompt, speak it into the mic, or attach a reference image.</span></li>
       <li><b>Generate &amp; refine</b><span>compare results in the feed or grids, edit regions on the Canvas and export.</span></li>
     </ol>
-    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v0.0.1</small></a></div>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release></small></a></div>
   </section>
 
   <section id="faq">
@@ -547,7 +544,7 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
   .then((release) => {
     const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
     if (!installer) throw new Error('the latest release has no installer');
-    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    const label = Math.round(installer.size / 1048576) + ' MB';
     document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
     const ends = {"windows":"-setup.exe","portable":"-portable-windows-x64.zip","macos":"_aarch64.dmg","appimage":".AppImage","deb":".deb"};
     document.querySelectorAll('[data-package]').forEach((link) => {
@@ -556,6 +553,28 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
     });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
+</script>
+<script>
+{
+  const button = document.querySelector('.paint-toggle');
+  if (button) {
+    let timer;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const flip = () => button.classList.toggle('after');
+    let manual = false;
+    button.addEventListener('click', () => { manual = true; clearInterval(timer); flip(); });
+    const watch = new IntersectionObserver(([entry]) => {
+      clearInterval(timer);
+      if (entry.isIntersecting) button.querySelectorAll('img').forEach(img => { img.loading = 'eager'; });
+      if (entry.intersectionRatio >= 0.4 && !manual && !reduced.matches) {
+        timer = setInterval(() => {
+          if (Array.from(button.querySelectorAll('img')).every(img => img.naturalWidth)) flip();
+        }, 2600);
+      }
+    }, {threshold: 0.4});
+    watch.observe(button);
+  }
+}
 </script>
 </body>
 </html>

@@ -1,27 +1,27 @@
 [
   {
     "id": "studio-dec-20",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
-      "ru": "Работу теперь можно продолжить с любого кадра",
-      "en": "Pick up from any frame",
-      "es": "Retoma el trabajo desde cualquier imagen",
-      "fr": "Repartez de l’image de votre choix",
-      "pt": "Continue a partir de qualquer imagem",
-      "zh": "从任意一张作品继续创作"
+      "ru": "От запроса до готовой картинки",
+      "en": "From a prompt to a finished image",
+      "es": "De la idea a la imagen final",
+      "fr": "De la description à l’image finale",
+      "pt": "Da ideia à imagem final",
+      "zh": "从提示词到成图"
     },
     "body": {
-      "ru": "После **0.0.1** мы объединили генерацию, редактор и библиотеку. Выберите готовый кадр в ленте — студия вернёт его запрос, модель и сохранённые параметры. Можно сразу сделать ещё один вариант или поправить конкретную деталь прямо на холсте. Исходник останется в библиотеке.",
-      "en": "Since **0.0.1** we’ve brought generation, editing and the library together. Choose a finished image in the strip to restore its prompt, model and saved settings. Make another variation or edit a detail on the canvas. The original stays in your library.",
-      "es": "Desde la versión **0.0.1** hemos unido la generación, la edición y la biblioteca. Elige una imagen de la tira para recuperar su prompt, modelo y ajustes guardados. Crea otra versión o retoca un detalle en el lienzo. El original se conserva en la biblioteca.",
-      "fr": "Depuis la version **0.0.1**, la création, la retouche et la bibliothèque sont réunies. Cliquez sur une image du bandeau pour retrouver sa requête, son modèle et ses paramètres. Créez une variante ou retouchez un détail sur le canevas. L’original reste dans la bibliothèque.",
-      "pt": "Desde a versão **0.0.1**, a geração, a edição e a biblioteca trabalham juntas. Selecione uma imagem da faixa para recuperar o prompt, o modelo e os ajustes salvos. Crie outra versão ou retoque um detalhe na tela. O original continua na biblioteca.",
-      "zh": "自 **0.0.1** 以来，我们打通了生成、编辑和图库。在缩略图栏中选择一张已生成的图片，即可恢复它的提示词、模型和保存的参数。你可以再生成一个版本，也可以直接在画布上修改细节，原图仍保留在图库中。"
+      "ru": "Опишите сцену и выберите модель. Сгенерируйте несколько вариантов и откройте понравившийся на холсте.\n\nХотите поменять цвет машины? Выделите её одним кликом и напишите «изумрудно-зелёный кузов». Примите результат отдельным слоем. Исходник останется в библиотеке.",
+      "en": "Describe a scene and choose a model. Generate a few variations and open your favorite on the canvas.\n\nWant to change the color of a car? Select it with one click and type “emerald green paint”. Accept the result as a separate layer. The original stays in your library.",
+      "es": "Describe una escena y elige un modelo. Genera varias versiones y abre la que más te guste en el lienzo.\n\n¿Quieres cambiar el color de un coche? Selecciónalo con un clic y escribe «carrocería verde esmeralda». Acepta el resultado como una capa aparte. El original se conserva en la biblioteca.",
+      "fr": "Décrivez une scène et choisissez un modèle. Générez plusieurs variantes et ouvrez votre préférée sur la toile.\n\nEnvie de changer la couleur d’une voiture ? Sélectionnez-la en un clic et écrivez « carrosserie vert émeraude ». Acceptez le résultat sur un calque distinct. L’original reste dans la bibliothèque.",
+      "pt": "Descreva uma cena e escolha um modelo. Gere algumas versões e abra a sua favorita na tela.\n\nQuer mudar a cor de um carro? Selecione o carro com um clique e escreva “carroceria verde-esmeralda”. Aceite o resultado como uma camada separada. A imagem original fica na biblioteca.",
+      "zh": "描述场景，选择模型，生成几张图片，然后在画布上打开最喜欢的一张。\n\n想给汽车换个颜色？单击选中汽车，输入“祖母绿色车身”，把结果作为独立图层添加到画布。原图会保留在图库中。"
     }
   },
   {
     "id": "mask-context",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Как поменять цвет, не меняя фон",
       "en": "Change a colour without changing the background",
@@ -41,7 +41,7 @@
   },
   {
     "id": "openrouter-images",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Создание и правка через OpenRouter",
       "en": "Create and edit with OpenRouter",
@@ -61,7 +61,7 @@
   },
   {
     "id": "select",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Выделите предмет кликом. Или назовите его",
       "en": "Select an object by clicking it. Or name it",
@@ -81,7 +81,7 @@
   },
   {
     "id": "repair",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Сдвинуть героя и восстановить фон",
       "en": "Move the subject and restore the background",
@@ -101,7 +101,7 @@
   },
   {
     "id": "canvas",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Примерьте надпись прямо на картинке",
       "en": "Try lettering directly on the picture",
@@ -121,7 +121,7 @@
   },
   {
     "id": "refine",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Покажите модели свой монтаж",
       "en": "Show the model your composite",
@@ -141,7 +141,7 @@
   },
   {
     "id": "zones",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Ideogram: разложите сцену по местам",
       "en": "Ideogram: give each part of the scene its place",
@@ -161,7 +161,7 @@
   },
   {
     "id": "ideas",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Когда не хочется начинать с пустого поля",
       "en": "When you don't want to start with an empty field",
@@ -181,7 +181,7 @@
   },
   {
     "id": "assistant",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Спросите о том, что видите",
       "en": "Ask about what you see",
@@ -201,7 +201,7 @@
   },
   {
     "id": "voice",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Продиктуйте идею, пока она не забылась",
       "en": "Dictate the idea before you forget it",
@@ -221,7 +221,7 @@
   },
   {
     "id": "weights",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Сначала модель, потом подходящий размер",
       "en": "Choose the model first, then the right size",
@@ -241,7 +241,7 @@
   },
   {
     "id": "examples",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "От примера на Civitai — к своему варианту",
       "en": "From a Civitai example to your own variation",
@@ -251,8 +251,8 @@
       "zh": "从 Civitai 示例出发，做出自己的版本"
     },
     "body": {
-      "ru": "В карточке модели откройте понравившийся пример. Под описанием нажмите **«Сгенерировать»**. Студия подберёт доступную локальную модель и перенесёт совместимые параметры из примера. До запуска видно, какая модель и какой размер будут использованы.\n\nЕсли автор не указал все настройки или у вас другой набор весов, получится вариация. Чужие дополнения не скачиваются автоматически. У размытых миниатюр теперь есть отдельная кнопка показа.",
-      "en": "Open an example you like in a model card. Under the description, click **Generate**. The studio selects an available local model and transfers compatible settings from the example. Before launching, you can see which model and size will be used.\n\nIf the creator didn't specify every setting, or you have a different set of weights, the result will be a variation. Other people's add-ons aren't downloaded automatically. Blurred thumbnails now have a separate reveal button.",
+      "ru": "В карточке модели откройте понравившийся пример. Под описанием нажмите **«Сгенерировать»**. Студия подберёт доступную локальную модель и перенесёт совместимые параметры из примера. До запуска видно, какая модель и какой размер будут использованы.\n\nЕсли автор не указал все настройки или у вас другой набор весов, получится вариация. Чужие дополнения не скачиваются автоматически. Чтобы рассмотреть размытую миниатюру, нажмите кнопку показа.",
+      "en": "Open an example you like in a model card. Under the description, click **Generate**. The studio selects an available local model and transfers compatible settings from the example. Before launching, you can see which model and size will be used.\n\nIf the creator didn't specify every setting, or you have a different set of weights, the result will be a variation. Other people's add-ons aren't downloaded automatically. Blurred thumbnails have a separate reveal button.",
       "es": "En la ficha del modelo, abre el ejemplo que te guste. Pulsa **«Generar»** debajo de la descripción. El estudio elegirá un modelo local disponible y copiará los ajustes compatibles del ejemplo. Antes de empezar verás qué modelo y qué tamaño se van a usar.\n\nSi el autor no especificó todos los ajustes o tus pesos son distintos, obtendrás una variación. Los complementos de terceros no se descargan automáticamente. Las miniaturas difuminadas ahora tienen su propio botón para mostrarlas sin desenfoque.",
       "fr": "Ouvrez un exemple qui vous plaît dans la fiche d’un modèle. Sous la description, cliquez sur **Générer**. Le studio choisit un modèle local disponible et reprend les paramètres compatibles de l’exemple. Avant de lancer, vous voyez quel modèle et quelle taille seront utilisés.\n\nSi l’auteur n’a pas indiqué tous les réglages ou si vos poids diffèrent, vous obtiendrez une variante. Les extensions d’autres auteurs ne sont pas téléchargées automatiquement. Les miniatures floutées ont désormais un bouton distinct pour les afficher.",
       "pt": "Na ficha do modelo, abra um exemplo de que gostou. Clique em **«Gerar»** abaixo da descrição. O estúdio vai escolher um modelo local disponível e copiar os parâmetros compatíveis do exemplo. Antes de começar, você verá qual modelo e qual tamanho serão usados.\n\nSe o autor não informou todos os ajustes ou se os seus pesos forem diferentes, o resultado será uma variação. Os complementos de terceiros não são baixados automaticamente. Agora as miniaturas desfocadas têm um botão próprio para exibir a imagem sem desfoque.",
@@ -261,7 +261,7 @@
   },
   {
     "id": "queue",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Следите за серией, а не за счётчиком",
       "en": "Follow the batch, not just the counter",
@@ -281,7 +281,7 @@
   },
   {
     "id": "library",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Найдите тот самый кадр по цветам",
       "en": "Find that image by its colours",
@@ -301,7 +301,7 @@
   },
   {
     "id": "scores",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Как отобрать удачные варианты из большой серии",
       "en": "How to pick the best variations from a large batch",
@@ -321,7 +321,7 @@
   },
   {
     "id": "compare",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Сравните два дубля и увеличьте лучший",
       "en": "Compare two takes and upscale the better one",
@@ -341,7 +341,7 @@
   },
   {
     "id": "workspace",
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "title": {
       "ru": "Соберите рабочее место под себя",
       "en": "Arrange the workspace your way",

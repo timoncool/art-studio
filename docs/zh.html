@@ -214,15 +214,16 @@ body:has(.viewer[open]) { overflow: hidden; }
 #screenshots h3 { margin: 2rem 0 1rem; }
 #screenshots .gallery + .gallery { margin-top: 2rem; }
 
-.paint-demo { min-width: 0; padding: 0; margin: 1rem auto 1.5rem; border: 0; text-align: center; }
-.paint-demo legend { margin: auto; padding: 0 0 .75rem; }
-.paint-demo label { display: inline-flex; align-items: center; gap: .45rem; padding: .45rem .8rem; cursor: pointer; border: 1px solid transparent; border-radius: 2rem; }
-.paint-demo input { margin: 0; accent-color: var(--accent); }
-.paint-demo label:has(:checked) { border-color: var(--accent); }
-.paint-demo div { display: grid; margin: 1rem auto 0; max-width: 900px; }
-.paint-demo img { grid-area: 1 / 1; width: 100%; height: auto; border-radius: 14px; }
-.paint-demo:has([value=before]:checked) img:last-child,
-.paint-demo:has([value=after]:checked) img:first-child { visibility: hidden; }
+
+.gallery.single-selection { grid-template-columns: 1fr; max-width: 900px; margin-inline: auto; }
+.paint-demo { max-width: 900px; margin: 1rem auto 2rem; text-align: center; }
+.paint-toggle { display: grid; position: relative; width: 100%; margin-top: 1rem; padding: 0; border: 0; border-radius: 14px; overflow: hidden; cursor: pointer; background: var(--bg); }
+.paint-toggle img { grid-area: 1/1; width: 100%; height: auto; }
+.paint-toggle img + img { clip-path: inset(0 100% 0 0); transition: clip-path .65s ease-in-out; }
+.paint-toggle.after img + img { clip-path: inset(0); }
+.paint-toggle span { position: absolute; left: 3%; bottom: 5%; padding: .35em .8em; color: white; background: #101014cc; border-radius: 2em; font: 500 .9rem system-ui; }
+.paint-toggle:not(.after) span:last-child, .paint-toggle.after span:first-of-type { display: none; }
+@media(prefers-reduced-motion:reduce) { .paint-toggle img + img { transition: none; } }
 .reel {
   margin: 32px auto 0;
   border: 1px solid #35343f;
@@ -305,11 +306,11 @@ body:has(.viewer[open]) { overflow: hidden; }
     <h1>在本地创作与编辑图像。</h1>
     <p class="lead">原生桌面应用，支持 开源图像模型家族、图层画布编辑、对比网格、内置 VLM 助手与本地语音口述提示词，无需 Python 或云端订阅。</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">下载 Windows 版<small data-release>v0.0.1</small></a>
-      <a class="btn" href="#recent-work">近期工作流程</a>
+      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">下载 Windows 版<small data-release></small></a>
+      <a class="btn" href="#recent-work">Art Studio 能做什么</a>
       <a class="btn" href="donate.html?lang=zh">支持项目</a>
     </div>
-    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows 便携 ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">预览版 v1.0.0</a></p>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows 便携 ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
     <p class="note">支持 Windows 10/11 x64（CUDA 13、CUDA 12、Vulkan、CPU）、Linux x86-64 与 macOS Apple Silicon（Metal）。模型与引擎均在应用内下载并进行 SHA-256 校验。</p>
     <div class="reel" role="region" aria-label="创作" data-done="已完成" data-busy="生成中" data-step="步">
     <div class="reel-bar">
@@ -338,8 +339,8 @@ body:has(.viewer[open]) { overflow: hidden; }
   </section>
 
   <section id="recent-work">
-    <h2>近期工作流程</h2>
-    <h3>从任意一张作品继续创作</h3><p>自 <strong>0.0.1</strong> 以来，我们打通了生成、编辑和图库。在缩略图栏中选择一张已生成的图片，即可恢复它的提示词、模型和保存的参数。你可以再生成一个版本，也可以直接在画布上修改细节，原图仍保留在图库中。</p><p class="note">图库是独立区段。在设置的引擎区段管理引擎，从顶部栏打开助手。训练、场景、插件和动画目前是公告页面，并非可用工具。</p>
+    <h2>Art Studio 能做什么</h2>
+    <h3>从提示词到成图</h3><p>描述场景，选择模型，生成几张图片，然后在画布上打开最喜欢的一张。</p><p>想给汽车换个颜色？单击选中汽车，输入“祖母绿色车身”，把结果作为独立图层添加到画布。原图会保留在图库中。</p><p class="note">图库是独立区段。在设置的引擎区段管理引擎，从顶部栏打开助手。训练、场景、插件和动画目前是公告页面，并非可用工具。</p>
     <div class="bento" style="align-items:start">
       <details class="tile"><summary style="cursor:pointer"><strong>只改杯子的颜色，不改变背景</strong></summary><p>用蒙版画笔涂满杯子，输入“绿色陶瓷杯”。打开模型旁的设置。处理选区时，<strong>边距</strong>决定模型能看到多少周围场景，<strong>羽化</strong>让合成边缘过渡更自然。要细化杯身花纹，可以提高局部处理的分辨率。</p><p>将结果与原图对比。恢复蒙版即可修改选区，无需再次生成。将满意的结果作为图层接受后，就能在修改后的画面上绘制下一张蒙版。</p></details>
       <details class="tile"><summary style="cursor:pointer"><strong>通过 OpenRouter 生成和编辑</strong></summary><p>可以在本机显卡上生成，只用云端模型编辑。在<strong>云端</strong>设置中添加自己的密钥，选择哪些操作交给服务商。编辑时需选择支持图片输入的模型。</p><p>服务商会收到提示词、设置，以及编辑所需的图片或局部画面。云端生成需要付费。本地生成无需密钥。</p></details>
@@ -436,9 +437,8 @@ body:has(.viewer[open]) { overflow: hidden; }
       <figure><button type="button" class="shot-open"><picture><source media="(prefers-reduced-motion: reduce)" srcset="screenshots/orbit.png"><img src="screenshots/orbit.gif" alt="观看图像生成过程 · Krea 2 Turbo · 1344 × 768" width="960" height="600" loading="lazy"></picture></button><figcaption>Krea 2 Turbo · 1344 × 768</figcaption></figure>
     </div>
     <h3>一键选择对象</h3>
-    <div class="gallery car-steps">
+    <div class="gallery single-selection">
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-13-smart.webp" alt="单击选中物体，再调整轮廓。" loading="lazy" width="1600" height="1000" /></button><figcaption>单击选中物体，再调整轮廓。</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/zh-18-wide-mask.webp" alt="自动选中整辆车" loading="lazy" width="1600" height="1000" /></button><figcaption>自动选中整辆车</figcaption></figure>
     </div>
     <h3>蒙版局部重绘</h3>
     <div class="gallery car-steps">
@@ -446,21 +446,18 @@ body:has(.viewer[open]) { overflow: hidden; }
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-09-compare.webp" alt="拖动分隔线，对比编辑前后的效果。" loading="lazy" width="1600" height="1000" /></button><figcaption>拖动分隔线，对比编辑前后的效果。</figcaption></figure>
     </div>
     <h3>文字指令编辑</h3>
-    <fieldset class="paint-demo">
-      <legend>将车身改为祖母绿，保留原车和背景。</legend>
-      <label><input type="radio" name="paint" value="before" />原图</label><label><input type="radio" name="paint" value="after" checked />绿色车身</label>
-      <div><img src="screenshots/coupe-before.webp" alt="原图" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="绿色车身" loading="lazy" width="1344" height="768" /></div>
-    </fieldset>
-    <div class="gallery car-steps">
-      <figure><button type="button" class="shot-open"><img src="screenshots/zh-19-before.webp" alt="原图中的红色汽车" loading="lazy" width="1600" height="1000" /></button><figcaption>原图中的红色汽车</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/zh-20-green.webp" alt="文字指令编辑 · Qwen-Image 2.1 Turbo" loading="lazy" width="1600" height="1000" /></button><figcaption>文字指令编辑 · Qwen-Image 2.1 Turbo</figcaption></figure>
-    </div>
+    <figure class="paint-demo">
+      <figcaption>将车身改为祖母绿，保留原车和背景。</figcaption>
+      <button type="button" class="paint-toggle" aria-label="原图 ↔ 绿色车身">
+        <img src="screenshots/coupe-before.webp" alt="原图" loading="lazy" width="1344" height="768" /><img src="screenshots/coupe-after.webp" alt="绿色车身" loading="lazy" width="1344" height="768" />
+        <span aria-hidden="true">原图</span><span aria-hidden="true">绿色车身</span>
+      </button>
+    </figure>
     <div class="gallery">
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-01-create.webp" alt="创作：提示词、语音输入、参考图、实时预览与模型设置。" loading="lazy" width="1600" height="1000" /></button><figcaption>创作：提示词、语音输入、参考图、实时预览与模型设置。</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-08-viewer.webp" alt="打开作品，查看提示词和生成参数。" loading="lazy" width="1600" height="1000" /></button><figcaption>打开作品，查看提示词和生成参数。</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-11-object.webp" alt="替换物体，无需重绘整个场景。" loading="lazy" width="1600" height="1000" /></button><figcaption>替换物体，无需重绘整个场景。</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-12-eyes.webp" alt="以更高的分辨率细化眼睛和面部细节。" loading="lazy" width="1600" height="1000" /></button><figcaption>以更高的分辨率细化眼睛和面部细节。</figcaption></figure>
-      <figure><button type="button" class="shot-open"><img src="screenshots/zh-14-editor.webp" alt="在内置编辑器中打开图像。" loading="lazy" width="1600" height="1000" /></button><figcaption>在内置编辑器中打开图像。</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-15-layers.webp" alt="将修改保存为新图层，原图保留在下方。" loading="lazy" width="1600" height="1000" /></button><figcaption>将修改保存为新图层，原图保留在下方。</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-16-export.webp" alt="按日期、文件夹或主题导出图像。" loading="lazy" width="1600" height="1000" /></button><figcaption>按日期、文件夹或主题导出图像。</figcaption></figure>
       <figure><button type="button" class="shot-open"><img src="screenshots/zh-17-wide.webp" alt="收起侧栏的画布" loading="lazy" width="1600" height="1000" /></button><figcaption>收起侧栏的画布</figcaption></figure>
@@ -496,7 +493,7 @@ Rust axum ┘        │
       <li><b>输入或口述</b><span>输入提示词、点击麦克风语音口述，或添加参考图。</span></li>
       <li><b>生成与精修</b><span>在信息流或对比网格中筛选效果，并在画布中局部精修。</span></li>
     </ol>
-    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">下载 Windows 版<small data-release>v0.0.1</small></a></div>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">下载 Windows 版<small data-release></small></a></div>
   </section>
 
   <section id="faq">
@@ -547,7 +544,7 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
   .then((release) => {
     const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
     if (!installer) throw new Error('the latest release has no installer');
-    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    const label = Math.round(installer.size / 1048576) + ' MB';
     document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
     const ends = {"windows":"-setup.exe","portable":"-portable-windows-x64.zip","macos":"_aarch64.dmg","appimage":".AppImage","deb":".deb"};
     document.querySelectorAll('[data-package]').forEach((link) => {
@@ -556,6 +553,28 @@ fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
     });
   })
   .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
+</script>
+<script>
+{
+  const button = document.querySelector('.paint-toggle');
+  if (button) {
+    let timer;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const flip = () => button.classList.toggle('after');
+    let manual = false;
+    button.addEventListener('click', () => { manual = true; clearInterval(timer); flip(); });
+    const watch = new IntersectionObserver(([entry]) => {
+      clearInterval(timer);
+      if (entry.isIntersecting) button.querySelectorAll('img').forEach(img => { img.loading = 'eager'; });
+      if (entry.intersectionRatio >= 0.4 && !manual && !reduced.matches) {
+        timer = setInterval(() => {
+          if (Array.from(button.querySelectorAll('img')).every(img => img.naturalWidth)) flip();
+        }, 2600);
+      }
+    }, {threshold: 0.4});
+    watch.observe(button);
+  }
+}
 </script>
 </body>
 </html>
