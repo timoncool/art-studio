@@ -1,22 +1,22 @@
 [
   {
-    "id": "studio-dec-20",
+    "id": "art-studio-1-0-0",
     "date": "2026-12-21",
     "title": {
-      "ru": "От запроса до готовой картинки",
-      "en": "From a prompt to a finished image",
-      "es": "De la idea a la imagen final",
-      "fr": "De la description à l’image finale",
-      "pt": "Da ideia à imagem final",
-      "zh": "从提示词到成图"
+      "ru": "Art Studio 1.0.0 — первый публичный выпуск",
+      "en": "Art Studio 1.0.0 — the first public release",
+      "es": "Art Studio 1.0.0 — primera versión pública",
+      "fr": "Art Studio 1.0.0 — première version publique",
+      "pt": "Art Studio 1.0.0 — primeira versão pública",
+      "zh": "Art Studio 1.0.0 首次公开发布"
     },
     "body": {
-      "ru": "Опишите сцену и выберите модель. Сгенерируйте несколько вариантов и откройте понравившийся на холсте.\n\nХотите поменять цвет машины? Выделите её одним кликом и напишите «изумрудно-зелёный кузов». Примите результат отдельным слоем. Исходник останется в библиотеке.",
-      "en": "Describe a scene and choose a model. Generate a few variations and open your favorite on the canvas.\n\nWant to change the color of a car? Select it with one click and type “emerald green paint”. Accept the result as a separate layer. The original stays in your library.",
-      "es": "Describe una escena y elige un modelo. Genera varias versiones y abre la que más te guste en el lienzo.\n\n¿Quieres cambiar el color de un coche? Selecciónalo con un clic y escribe «carrocería verde esmeralda». Acepta el resultado como una capa aparte. El original se conserva en la biblioteca.",
-      "fr": "Décrivez une scène et choisissez un modèle. Générez plusieurs variantes et ouvrez votre préférée sur la toile.\n\nEnvie de changer la couleur d’une voiture ? Sélectionnez-la en un clic et écrivez « carrosserie vert émeraude ». Acceptez le résultat sur un calque distinct. L’original reste dans la bibliothèque.",
-      "pt": "Descreva uma cena e escolha um modelo. Gere algumas versões e abra a sua favorita na tela.\n\nQuer mudar a cor de um carro? Selecione o carro com um clique e escreva “carroceria verde-esmeralda”. Aceite o resultado como uma camada separada. A imagem original fica na biblioteca.",
-      "zh": "描述场景，选择模型，生成几张图片，然后在画布上打开最喜欢的一张。\n\n想给汽车换个颜色？单击选中汽车，输入“祖母绿色车身”，把结果作为独立图层添加到画布。原图会保留在图库中。"
+      "ru": "Есть идея для картинки? Опишите её, сделайте несколько вариантов и сравните их в библиотеке. Если в лучшем кадре хочется изменить всего одну деталь, выделите её на холсте и напишите, что должно быть на её месте.\n\nСпасибо всем, кто поддерживает разработку донатами. Благодаря вам у меня есть время писать код, проверять модели и делать Art Studio доступной бесплатно. Без вас этого выпуска не было бы. Ваша поддержка бесценна.\n\n[Поддержать Art Studio](https://timoncool.github.io/art-studio/donate.html)",
+      "en": "Start with an idea, generate a few variations and compare them in the library. If your favorite is one detail away from what you imagined, select it on the canvas and describe what you want instead.\n\nThank you to everyone who donates. Your support gives me time to write code, test models and keep Art Studio free. This release would not have been possible without you. Your support means the world to me.\n\n[Support Art Studio](https://timoncool.github.io/art-studio/donate.html)",
+      "es": "Describe una idea, genera varias versiones y compáralas en la biblioteca. Si solo quieres cambiar un detalle de tu imagen favorita, selecciónalo en el lienzo y describe qué quieres en su lugar.\n\nGracias a quienes apoyan el desarrollo con sus donaciones. Me dan tiempo para programar, probar modelos y mantener Art Studio gratis. Sin ustedes, esta versión no habría sido posible. Su apoyo no tiene precio.\n\n[Apoyar a Art Studio](https://timoncool.github.io/art-studio/donate.html)",
+      "fr": "Décrivez votre idée, générez quelques variantes et comparez-les dans la bibliothèque. Si un seul détail vous gêne sur votre image préférée, sélectionnez-le sur la toile et décrivez ce que vous aimeriez voir à la place.\n\nMerci à toutes les personnes qui font un don. Grâce à vous, je peux consacrer du temps au développement, tester les modèles et garder Art Studio gratuit. Sans vous, cette version n’aurait pas vu le jour. Votre soutien est inestimable.\n\n[Soutenir Art Studio](https://timoncool.github.io/art-studio/donate.html)",
+      "pt": "Descreva uma ideia, gere algumas variações e compare os resultados na biblioteca. Se quiser mudar só um detalhe da sua imagem favorita, selecione-o na tela e descreva o que quer no lugar.\n\nAgradeço a todos que contribuem com doações. Graças a vocês, tenho tempo para programar, testar modelos e manter o Art Studio gratuito. Sem vocês, esta versão não teria sido possível. Seu apoio não tem preço.\n\n[Apoiar o Art Studio](https://timoncool.github.io/art-studio/donate.html)",
+      "zh": "写下你的创意，生成几个版本，在图库中对比。如果最喜欢的那张图只差一个细节，在画布上选中它，再描述你希望换成什么就好。\n\n感谢每一位捐助者。有了你们的帮助，我才能投入时间编写代码、测试模型，让大家免费使用 Art Studio。没有你们，就没有这次发布。你们的支持对我而言无比珍贵。\n\n[支持 Art Studio](https://timoncool.github.io/art-studio/donate.html)"
     }
   },
   {

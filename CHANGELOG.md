@@ -13,6 +13,10 @@
 - **Local and cloud workflows:** run on your own computer or connect OpenRouter for generation and editing. Choose local or cloud processing separately for each stage.
 - **Assistant and automation:** discuss an image, search the catalogue or use the local HTTP API and MCP tools from other applications.
 
+### Thank you
+
+- Thank you to everyone who donates. Your support gives me time to write code, test models and keep Art Studio free. This release would not have been possible without you. Your support means the world to me. [Support Art Studio](https://timoncool.github.io/art-studio/donate.html)
+
 ## 2026-12-06 — 0.0.1
 
 ### Added

@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 tempfile = "3"
 tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"   # авто-обновление: качает подписанный NSIS с GitHub-релиза, ставит в один клик
-tauri-plugin-dialog = "2"    # нативный диалог «Обновить? [Обновить] [Позже]»
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }    # нативный диалог «Обновить? [Обновить] [Позже]»
 tauri-plugin-opener = "2"    # opener:default окна; страницу релиза оболочка открывает сама, вне job (spawn_update_check)
 tauri-plugin-single-instance = "2"  # второй запуск отдаёт фокус уже открытому окну
 rfd = "0.18"                 # диалог ошибки старта, когда окна Tauri ещё нет

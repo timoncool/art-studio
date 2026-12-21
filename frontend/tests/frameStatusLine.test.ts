@@ -492,6 +492,9 @@ describe("the resource monitor", () => {
     const dialog = newsDialog()!;
     expect(dialog.querySelectorAll("article")).toHaveLength(bundled.length);
     expect(dialog.querySelector("article h3")?.textContent).toBe(bundled[0].title.en);
+    const support = "https://timoncool.github.io/art-studio/donate.html";
+    for (const body of Object.values(bundled[0].body)) expect(body).toContain("](" + support + ")");
+    expect(dialog.querySelector("article a")?.getAttribute("href")).toBe(support);
     expect(dialog.querySelectorAll("article time")).toHaveLength(new Set(bundled.map(item => item.date)).size);
     expect(dialog.textContent).toContain("EdgeTAM");
     expect(dialog.textContent).toContain("OpenRouter");
